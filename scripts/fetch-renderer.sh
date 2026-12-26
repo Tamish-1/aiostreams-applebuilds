@@ -16,7 +16,8 @@ if [ -n "${RENDERER_LIBS:-}" ]; then
 fi
 
 pin="$here/pins.env"
-url="https://github.com/AIOStreams/renderer/releases/download/$(sed -n 's/^RENDERER_RELEASE=//p' "$pin")/renderer-apple.zip"
+repo=$(sed -n 's/^RENDERER_REPO=//p' "$pin")
+url="https://github.com/$repo/releases/download/$(sed -n 's/^RENDERER_RELEASE=//p' "$pin")/renderer-apple.zip"
 sha=$(sed -n 's/^RENDERER_SHA256=//p' "$pin")
 stamp="$here/build/renderer.sha256"
 if [ -d "$out" ] && [ "$(cat "$stamp" 2>/dev/null)" = "$sha" ]; then

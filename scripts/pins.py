@@ -17,6 +17,7 @@ FORMS = {
     "ENGINE_TAG": r"v[0-9]+(\.[0-9]+)+\S*",
     "ENGINE_COMMIT": COMMIT,
     "AETHER_COMMIT": COMMIT,
+    "RENDERER_REPO": r"[\w.-]+/[\w.-]+",
     "RENDERER_RELEASE": r"\S+",
     "RENDERER_SHA256": r"[0-9a-f]{64}",
 }

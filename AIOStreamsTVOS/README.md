@@ -455,9 +455,10 @@ What changed from the WebKit builds, on this branch:
   - **The field's hint** ("Hold to dictate") shows while the field is empty and makes way for what's typed (`fitField`).
   - **Focus the page moves itself:** it puts focus on its tab, or on a first result, each time what's typed goes into
     its address. While the keys have the remote the bridge undoes that.
-- **Where it comes from:** `scripts/fetch-renderer.sh` downloads `renderer-apple.zip` from a release of
-  [AIOStreams/renderer](https://github.com/AIOStreams/renderer) (`v0.7.0`, which has the fixes the app first took
-  from the fork mickey2266/renderer). It checks it against the release's `SHA256SUMS`, and puts
+- **Where it comes from:** `scripts/fetch-renderer.sh` downloads `renderer-apple.zip` from the release `pins.env` names, of
+  [mickey2266/renderer](https://github.com/mickey2266/renderer): a fork of
+  [AIOStreams/renderer](https://github.com/AIOStreams/renderer) with fixes to scrolling, taps and the time subtitles
+  show at (its `fix/touch-scrolling`). It checks it against the hash pinned with it, and puts
   `Renderer.xcframework` and its `renderer-licenses.json` in `build/`, which `project.yml` embeds; CI runs it before generating the
   project. The renderer's own build takes a Mac with Xcode and Rust nightly. It's AGPL-3.0-only, like the
   torrent and usenet engine.

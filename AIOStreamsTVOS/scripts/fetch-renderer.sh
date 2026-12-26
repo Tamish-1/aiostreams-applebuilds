@@ -10,7 +10,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
-repo="${RENDERER_REPO:-AIOStreams/renderer}"
+repo="${RENDERER_REPO:-$(sed -n 's/^RENDERER_REPO=//p' "$here/../pins.env")}"
 version="${RENDERER_VERSION:-$(sed -n 's/^RENDERER_RELEASE=//p' "$here/../pins.env")}"
 base="https://github.com/$repo/releases/download/$version"
 out="$here/build"
