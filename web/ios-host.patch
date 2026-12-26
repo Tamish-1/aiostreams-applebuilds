@@ -2200,10 +2200,10 @@ index 8ec8e3c3a..7e428ac22 100644
        return tizenAppHost;
      case 'webos':
 diff --git a/packages/web/src/lib/hosts/shell/ios.ts b/packages/web/src/lib/hosts/shell/ios.ts
-index db494a560..8a9783a3a 100644
+index db494a560..e0faa6522 100644
 --- a/packages/web/src/lib/hosts/shell/ios.ts
 +++ b/packages/web/src/lib/hosts/shell/ios.ts
-@@ -1,78 +1,129 @@
+@@ -1,78 +1,131 @@
  import { t } from '@lingui/core/macro';
 -import type { StatusColumn } from '..';
 -import { youTubeResolver } from '@/lib/hosts/youtube';
@@ -2357,7 +2357,9 @@ index db494a560..8a9783a3a 100644
 +    get label() {
 +      return iosAppName();
 +    },
-+    description: 'Update notices, and diagnostics for a problem report',
++    get description() {
++      return t`Update notices, and diagnostics for a problem report`;
++    },
 +    get help() {
 +      return t`Shares the app's logs and device details, for a problem report.`;
 +    },
@@ -3273,10 +3275,10 @@ index 6a1c43c67..dfc30f394 100644
      this.last = found;
      if (!found?.confident) {
 diff --git a/packages/web/src/locales/ar.po b/packages/web/src/locales/ar.po
-index 849d3c936..325af4e9a 100644
+index 849d3c936..846e19e26 100644
 --- a/packages/web/src/locales/ar.po
 +++ b/packages/web/src/locales/ar.po
-@@ -6694,3 +6694,163 @@ msgstr "سجل مشاهدتك وإجمالياتها."
+@@ -6694,3 +6694,167 @@ msgstr "سجل مشاهدتك وإجمالياتها."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -3440,11 +3442,15 @@ index 849d3c936..325af4e9a 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "يشارك سجلات التطبيق وتفاصيل الجهاز، لتقرير عن مشكلة."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "إشعارات التحديث، والتشخيصات لتقرير عن مشكلة"
 diff --git a/packages/web/src/locales/ca.po b/packages/web/src/locales/ca.po
-index efafa6a75..d64d925cb 100644
+index efafa6a75..656f20425 100644
 --- a/packages/web/src/locales/ca.po
 +++ b/packages/web/src/locales/ca.po
-@@ -6584,3 +6584,27 @@ msgstr "El teu historial de visualitzacions i totals."
+@@ -6584,3 +6584,31 @@ msgstr "El teu historial de visualitzacions i totals."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Vídeo de Youtube"
@@ -3472,11 +3478,15 @@ index efafa6a75..d64d925cb 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Comparteix els registres de l'app i els detalls del dispositiu, per a un informe de problema."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Avisos d'actualització i diagnòstics per a un informe de problema"
 diff --git a/packages/web/src/locales/de.po b/packages/web/src/locales/de.po
-index 2c8142d1e..db42f9a4b 100644
+index 2c8142d1e..410403566 100644
 --- a/packages/web/src/locales/de.po
 +++ b/packages/web/src/locales/de.po
-@@ -6677,3 +6677,163 @@ msgstr "Dein Wiedergabeverlauf und deine Gesamtstatistiken."
+@@ -6677,3 +6677,167 @@ msgstr "Dein Wiedergabeverlauf und deine Gesamtstatistiken."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -3640,11 +3650,15 @@ index 2c8142d1e..db42f9a4b 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Teilt die Protokolle der App und Gerätedetails, für einen Problembericht."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Update-Hinweise und Diagnosedaten für einen Problembericht"
 diff --git a/packages/web/src/locales/el.po b/packages/web/src/locales/el.po
-index 8e6312628..fd820c203 100644
+index 8e6312628..bbb004090 100644
 --- a/packages/web/src/locales/el.po
 +++ b/packages/web/src/locales/el.po
-@@ -6605,3 +6605,163 @@ msgstr "Το ιστορικό παρακολούθησης και τα συνο
+@@ -6605,3 +6605,167 @@ msgstr "Το ιστορικό παρακολούθησης και τα συνο
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Βίντεο YouTube"
@@ -3808,11 +3822,15 @@ index 8e6312628..fd820c203 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Μοιράζεται τα αρχεία καταγραφής της εφαρμογής και τις λεπτομέρειες της συσκευής, για αναφορά προβλήματος."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Ειδοποιήσεις ενημερώσεων και διαγνωστικά για αναφορά προβλήματος"
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 06ab76f55..aef37f03b 100644
+index 06ab76f55..9c4d5da52 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
-@@ -6823,3 +6823,163 @@ msgstr "Your watch history and totals."
+@@ -6823,3 +6823,167 @@ msgstr "Your watch history and totals."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "YouTube video"
@@ -3976,11 +3994,15 @@ index 06ab76f55..aef37f03b 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Shares the app's logs and device details, for a problem report."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Update notices, and diagnostics for a problem report"
 diff --git a/packages/web/src/locales/en.po b/packages/web/src/locales/en.po
-index a5fc3591a..e27dbbd2f 100644
+index a5fc3591a..c16796371 100644
 --- a/packages/web/src/locales/en.po
 +++ b/packages/web/src/locales/en.po
-@@ -6667,3 +6667,27 @@ msgstr "Your watch history and totals."
+@@ -6667,3 +6667,31 @@ msgstr "Your watch history and totals."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4008,11 +4030,15 @@ index a5fc3591a..e27dbbd2f 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Shares the app's logs and device details, for a problem report."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Update notices, and diagnostics for a problem report"
 diff --git a/packages/web/src/locales/es.po b/packages/web/src/locales/es.po
-index b6c555950..fa3e2da1b 100644
+index b6c555950..822bd24ec 100644
 --- a/packages/web/src/locales/es.po
 +++ b/packages/web/src/locales/es.po
-@@ -6649,3 +6649,163 @@ msgstr "Tu historial de visualizaciones y totales."
+@@ -6649,3 +6649,167 @@ msgstr "Tu historial de visualizaciones y totales."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video de Youtube"
@@ -4176,11 +4202,15 @@ index b6c555950..fa3e2da1b 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Comparte los registros de la app y los datos del dispositivo, para un informe de problema."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Avisos de actualización y diagnósticos para un informe de problema"
 diff --git a/packages/web/src/locales/fi.po b/packages/web/src/locales/fi.po
-index 18e3b0e97..89d34dc99 100644
+index 18e3b0e97..53c46cca7 100644
 --- a/packages/web/src/locales/fi.po
 +++ b/packages/web/src/locales/fi.po
-@@ -6579,3 +6579,27 @@ msgstr ""
+@@ -6579,3 +6579,31 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4208,11 +4238,15 @@ index 18e3b0e97..89d34dc99 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Jakaa sovelluksen lokit ja laitteen tiedot ongelmaraporttia varten."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Päivitysilmoitukset ja vianmääritystiedot ongelmaraporttia varten"
 diff --git a/packages/web/src/locales/fr.po b/packages/web/src/locales/fr.po
-index b7418631c..3b83dc742 100644
+index b7418631c..5ce01d393 100644
 --- a/packages/web/src/locales/fr.po
 +++ b/packages/web/src/locales/fr.po
-@@ -6750,3 +6750,163 @@ msgstr "Votre historique de visionnage et totaux."
+@@ -6750,3 +6750,167 @@ msgstr "Votre historique de visionnage et totaux."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4376,11 +4410,15 @@ index b7418631c..3b83dc742 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Partage les journaux de l'app et les détails de l'appareil, pour signaler un problème."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Avis de mise à jour et diagnostics pour signaler un problème"
 diff --git a/packages/web/src/locales/he.po b/packages/web/src/locales/he.po
-index 3efabbb62..cd1b57fcc 100644
+index 3efabbb62..ea7081c53 100644
 --- a/packages/web/src/locales/he.po
 +++ b/packages/web/src/locales/he.po
-@@ -6579,3 +6579,27 @@ msgstr "היסטוריית הצפייה והסיכומים שלך."
+@@ -6579,3 +6579,31 @@ msgstr "היסטוריית הצפייה והסיכומים שלך."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "סרטון YouTube"
@@ -4408,11 +4446,15 @@ index 3efabbb62..cd1b57fcc 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "משתף את יומני האפליקציה ופרטי המכשיר, לדיווח על בעיה."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "התראות עדכון, ואבחון לדיווח על בעיה"
 diff --git a/packages/web/src/locales/id.po b/packages/web/src/locales/id.po
-index e18a1559f..6226c4be9 100644
+index e18a1559f..de0bfc98e 100644
 --- a/packages/web/src/locales/id.po
 +++ b/packages/web/src/locales/id.po
-@@ -6717,3 +6717,163 @@ msgstr "Riwayat tontonan dan total aktivitas menonton Anda."
+@@ -6717,3 +6717,167 @@ msgstr "Riwayat tontonan dan total aktivitas menonton Anda."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4576,11 +4618,15 @@ index e18a1559f..6226c4be9 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Membagikan log aplikasi dan detail perangkat, untuk laporan masalah."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Pemberitahuan pembaruan, dan diagnostik untuk laporan masalah"
 diff --git a/packages/web/src/locales/it.po b/packages/web/src/locales/it.po
-index 31f80b6a2..f50061bfc 100644
+index 31f80b6a2..81c8feb8a 100644
 --- a/packages/web/src/locales/it.po
 +++ b/packages/web/src/locales/it.po
-@@ -6600,3 +6600,163 @@ msgstr "Cronologia di visione e totali."
+@@ -6600,3 +6600,167 @@ msgstr "Cronologia di visione e totali."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video YouTube"
@@ -4744,11 +4790,15 @@ index 31f80b6a2..f50061bfc 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Condivide i registri dell'app e i dettagli del dispositivo, per segnalare un problema."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Avvisi di aggiornamento e diagnostica per segnalare un problema"
 diff --git a/packages/web/src/locales/ms.po b/packages/web/src/locales/ms.po
-index 247ebdaaf..28bd2c555 100644
+index 247ebdaaf..146d910c9 100644
 --- a/packages/web/src/locales/ms.po
 +++ b/packages/web/src/locales/ms.po
-@@ -6592,3 +6592,163 @@ msgstr "Sejarah tontonan dan jumlah anda."
+@@ -6592,3 +6592,167 @@ msgstr "Sejarah tontonan dan jumlah anda."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video YouTube"
@@ -4912,11 +4962,15 @@ index 247ebdaaf..28bd2c555 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Berkongsi log aplikasi dan butiran peranti, untuk laporan masalah."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Notis kemas kini, dan diagnostik untuk laporan masalah"
 diff --git a/packages/web/src/locales/nb.po b/packages/web/src/locales/nb.po
-index 0eb536d3b..ee8eec4bd 100644
+index 0eb536d3b..bf31a72ab 100644
 --- a/packages/web/src/locales/nb.po
 +++ b/packages/web/src/locales/nb.po
-@@ -6668,3 +6668,27 @@ msgstr "Seerhistorikken og totalene dine."
+@@ -6668,3 +6668,31 @@ msgstr "Seerhistorikken og totalene dine."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4944,11 +4998,15 @@ index 0eb536d3b..ee8eec4bd 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Deler appens logger og enhetsdetaljer, for en problemrapport."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Oppdateringsvarsler og diagnostikk for en problemrapport"
 diff --git a/packages/web/src/locales/nl.po b/packages/web/src/locales/nl.po
-index 0135564a9..a503a056b 100644
+index 0135564a9..ffa1b4802 100644
 --- a/packages/web/src/locales/nl.po
 +++ b/packages/web/src/locales/nl.po
-@@ -6587,3 +6587,27 @@ msgstr ""
+@@ -6587,3 +6587,31 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4976,11 +5034,15 @@ index 0135564a9..a503a056b 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Deelt de logboeken van de app en apparaatgegevens, voor een probleemrapport."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Updatemeldingen en diagnostiek voor een probleemrapport"
 diff --git a/packages/web/src/locales/pl.po b/packages/web/src/locales/pl.po
-index c22342fac..ea8db9b7e 100644
+index c22342fac..0dc724220 100644
 --- a/packages/web/src/locales/pl.po
 +++ b/packages/web/src/locales/pl.po
-@@ -6594,3 +6594,163 @@ msgstr "Twoja historia oglądania i podsumowania."
+@@ -6594,3 +6594,167 @@ msgstr "Twoja historia oglądania i podsumowania."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Wideo z YouTube"
@@ -5144,11 +5206,15 @@ index c22342fac..ea8db9b7e 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Udostępnia dzienniki aplikacji i dane urządzenia do zgłoszenia problemu."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Powiadomienia o aktualizacjach i diagnostyka do zgłoszenia problemu"
 diff --git a/packages/web/src/locales/pt-BR.po b/packages/web/src/locales/pt-BR.po
-index 05786a4cd..a8ce19718 100644
+index 05786a4cd..2a0eb19b4 100644
 --- a/packages/web/src/locales/pt-BR.po
 +++ b/packages/web/src/locales/pt-BR.po
-@@ -6600,3 +6600,163 @@ msgstr "Seu histórico de exibição e totais."
+@@ -6600,3 +6600,167 @@ msgstr "Seu histórico de exibição e totais."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Vídeo do YouTube"
@@ -5312,11 +5378,15 @@ index 05786a4cd..a8ce19718 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Compartilha os registros do app e os detalhes do dispositivo, para um relatório de problema."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Avisos de atualização e diagnósticos para um relatório de problema"
 diff --git a/packages/web/src/locales/pt.po b/packages/web/src/locales/pt.po
-index adf16bc3a..0c5004a7f 100644
+index adf16bc3a..78a397fbc 100644
 --- a/packages/web/src/locales/pt.po
 +++ b/packages/web/src/locales/pt.po
-@@ -6597,3 +6597,163 @@ msgstr "O seu histórico e totais."
+@@ -6597,3 +6597,167 @@ msgstr "O seu histórico e totais."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Vídeo do YouTube"
@@ -5480,11 +5550,15 @@ index adf16bc3a..0c5004a7f 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Partilha os registos da app e os detalhes do dispositivo, para um relatório de problema."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Avisos de atualização e diagnósticos para um relatório de problema"
 diff --git a/packages/web/src/locales/ro.po b/packages/web/src/locales/ro.po
-index 15ed8d11b..5f0648144 100644
+index 15ed8d11b..fd74ff0fa 100644
 --- a/packages/web/src/locales/ro.po
 +++ b/packages/web/src/locales/ro.po
-@@ -6694,3 +6694,163 @@ msgstr "Istoricul tău de vizionare și totalurile."
+@@ -6694,3 +6694,167 @@ msgstr "Istoricul tău de vizionare și totalurile."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5648,11 +5722,15 @@ index 15ed8d11b..5f0648144 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Partajează jurnalele aplicației și detaliile dispozitivului, pentru un raport de problemă."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Notificări de actualizare și diagnosticare pentru un raport de problemă"
 diff --git a/packages/web/src/locales/ru.po b/packages/web/src/locales/ru.po
-index b813ce6ff..a44530293 100644
+index b813ce6ff..bc495c1e3 100644
 --- a/packages/web/src/locales/ru.po
 +++ b/packages/web/src/locales/ru.po
-@@ -6585,3 +6585,27 @@ msgstr ""
+@@ -6585,3 +6585,31 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5680,11 +5758,15 @@ index b813ce6ff..a44530293 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Отправляет журналы приложения и сведения об устройстве для отчёта о проблеме."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Уведомления об обновлениях и диагностика для отчёта о проблеме"
 diff --git a/packages/web/src/locales/sl.po b/packages/web/src/locales/sl.po
-index d24356fb2..a09bec9b2 100644
+index d24356fb2..311110671 100644
 --- a/packages/web/src/locales/sl.po
 +++ b/packages/web/src/locales/sl.po
-@@ -6578,3 +6578,27 @@ msgstr ""
+@@ -6578,3 +6578,31 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5712,11 +5794,15 @@ index d24356fb2..a09bec9b2 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Deli dnevnike aplikacije in podrobnosti naprave za poročilo o težavi."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Obvestila o posodobitvah in diagnostika za poročilo o težavi"
 diff --git a/packages/web/src/locales/sv.po b/packages/web/src/locales/sv.po
-index 4d8bc60a5..c68ceca88 100644
+index 4d8bc60a5..6b299887c 100644
 --- a/packages/web/src/locales/sv.po
 +++ b/packages/web/src/locales/sv.po
-@@ -6592,3 +6592,27 @@ msgstr "Din visningshistorik och statistik."
+@@ -6592,3 +6592,31 @@ msgstr "Din visningshistorik och statistik."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "YouTube-video"
@@ -5744,11 +5830,15 @@ index 4d8bc60a5..c68ceca88 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Delar appens loggar och enhetsuppgifter, för en problemrapport."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Uppdateringsaviseringar och diagnostik för en problemrapport"
 diff --git a/packages/web/src/locales/tr.po b/packages/web/src/locales/tr.po
-index ad67b68a8..7ca4429f0 100644
+index ad67b68a8..a5cfd29e3 100644
 --- a/packages/web/src/locales/tr.po
 +++ b/packages/web/src/locales/tr.po
-@@ -6746,3 +6746,163 @@ msgstr "İzleme geçmişin ve toplamların."
+@@ -6746,3 +6746,167 @@ msgstr "İzleme geçmişin ve toplamların."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5912,11 +6002,15 @@ index ad67b68a8..7ca4429f0 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Bir sorun bildirimi için uygulamanın günlüklerini ve cihaz ayrıntılarını paylaşır."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Güncelleme bildirimleri ve sorun bildirimi için tanılama"
 diff --git a/packages/web/src/locales/vi.po b/packages/web/src/locales/vi.po
-index 5f251ad5e..d828af7ed 100644
+index 5f251ad5e..e79d16983 100644
 --- a/packages/web/src/locales/vi.po
 +++ b/packages/web/src/locales/vi.po
-@@ -6617,3 +6617,27 @@ msgstr ""
+@@ -6617,3 +6617,31 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5944,11 +6038,15 @@ index 5f251ad5e..d828af7ed 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "Chia sẻ nhật ký của ứng dụng và thông tin thiết bị, để báo cáo sự cố."
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "Thông báo cập nhật và chẩn đoán để báo cáo sự cố"
 diff --git a/packages/web/src/locales/zh-Hans.po b/packages/web/src/locales/zh-Hans.po
-index cb3e6894f..c6bf77125 100644
+index cb3e6894f..434425376 100644
 --- a/packages/web/src/locales/zh-Hans.po
 +++ b/packages/web/src/locales/zh-Hans.po
-@@ -6755,3 +6755,163 @@ msgstr "你的观看历史和统计数据。"
+@@ -6755,3 +6755,167 @@ msgstr "你的观看历史和统计数据。"
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -6112,6 +6210,10 @@ index cb3e6894f..c6bf77125 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "Shares the app's logs and device details, for a problem report."
 +msgstr "分享应用的日志和设备信息，用于问题报告。"
++
++#: src/lib/hosts/shell/ios.ts
++msgid "Update notices, and diagnostics for a problem report"
++msgstr "更新提示，以及用于问题报告的诊断信息"
 diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
 index 00fbc2e4f..405b20dc2 100644
 --- a/packages/web/src/styles.css
