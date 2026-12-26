@@ -9,7 +9,9 @@ import PackageDescription
  * The commit is pins.env's, in the repository's root, which both apps share: change it there and run
  * scripts/pins.py, which writes it here, in the iOS packages and in both apps' licence links.
  *
- * The commit is the app's fork's `main` (mickey2266/AetherEngine, 96973c6d): upstream's release 7.87.0 merged into
+ * The commit is the app's fork's `main` (mickey2266/AetherEngine, 38a9534f). In it, ASS subtitles in the software
+ * player's Picture in Picture window, which iPhone and iPad have, are plain text, where they were the raw event line.
+ * Before it, the fork's `main` (96973c6d) was upstream's release 7.87.0 merged into
  * the fork's commits, which keep its 32 MB forward-seek read. Since the last pin, 7.86.0 and 7.87.0 add prewarming at
  * a resume point, one Picture in Picture window across items, Dolby Vision on the software host, TrueHD on time after
  * a seek, Atmos and DTS:X that stay with the picture after missing packets, CEA-708 captions and fewer requests for
@@ -109,7 +111,7 @@ let package = Package(
         .library(name: "AetherHost", targets: ["AetherHost"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/mickey2266/AetherEngine", revision: "96973c6dae896c9c059090435dafa72f3fb0c0e5",
+        .package(url: "https://github.com/mickey2266/AetherEngine", revision: "38a9534fe1845ed60adbd22b73d9dc5685bea8cc",
                  traits: ["TrueHDObjectAudio", "DTSXObjectAudio", "DolbyVisionFelCurves", "BitstreamMediaClock"]),
     ],
     targets: [
