@@ -30,7 +30,7 @@ let package = Package(
     ],
     dependencies: [
         .package(
-            // Mickey's fork, as AIOStreamsTVOS plays through: upstream AetherEngine's main after 7.85.0 with his streaming
+            // Mickey's fork, as AIOStreamsTVOS plays through: upstream AetherEngine's 7.87.0 with his streaming
             // and audio fixes (its main).
             url: "https://github.com/mickey2266/AetherEngine",
             revision: "96973c6dae896c9c059090435dafa72f3fb0c0e5",
