@@ -94,6 +94,11 @@ enum AppLog {
         return try? FileHandle(forWritingTo: now)
     }()
 
+    /// Swift traps go to this run's file too (`SwiftTraps`).
+    static func watchTraps() {
+        if let file { SwiftTraps.log(to: file.fileDescriptor) }
+    }
+
     /// The last lines of a log file in `folder`, such as the last run's.
     static func tail(_ name: String, lines count: Int) -> String {
         guard let text = try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8) else { return "" }
