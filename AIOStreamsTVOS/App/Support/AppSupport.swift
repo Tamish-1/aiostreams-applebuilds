@@ -143,7 +143,7 @@ enum AppAnswers {
             "mpv": NSNull(),
             "ffmpeg": "FFmpeg in AetherEngine \(AetherPlayer.version)",
             "player": "AetherEngine \(AetherPlayer.version)",
-            // The torrent and usenet engine's release (Engine/), as the other apps send it.
+            // The torrent and usenet engine's release (native/engine), as the other apps send it.
             "engine": EngineHost.version,
             "ac3Encoder": false,
         ]

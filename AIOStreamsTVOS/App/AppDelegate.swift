@@ -12,7 +12,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
         // A write to a socket the other end closed raises SIGPIPE, which ends the app, unless the socket
-        // has SO_NOSIGPIPE. The torrent and usenet engine (Engine/) opens its sockets through mio and
+        // has SO_NOSIGPIPE. The torrent and usenet engine (native/engine) opens its sockets through mio and
         // socket2, which don't set it, and Rust's runtime only ignores the signal for a program's own
         // main, not a library linked into an app. Ignored, such a write fails with EPIPE instead.
         signal(SIGPIPE, SIG_IGN)

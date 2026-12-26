@@ -48,12 +48,13 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             native/engine/target
-          key: engine-${{ runner.os }}-${{ hashFiles('native/engine/Cargo.lock', 'native/engine/src/**') }}
-          restore-keys: engine-${{ runner.os }}-
+            native/engine/vendor
+          key: ios-engine-${{ hashFiles('native/engine/Cargo.toml', 'native/engine/Cargo.lock', 'native/engine/rust-toolchain.toml', 'native/engine/src/**', 'native/engine/patches/**', 'scripts/build-engine.sh', 'pins.env') }}
+          restore-keys: ios-engine-
       - name: Build the engine
         run: |
           command -v rustup >/dev/null || { curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"; export PATH="$HOME/.cargo/bin:$PATH"; }
-          scripts/build-engine.sh
+          scripts/build-engine.sh ios
 
       - name: Install tools
         run: |

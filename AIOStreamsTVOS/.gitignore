@@ -9,9 +9,7 @@ WebBuild/
 build/Renderer.xcframework
 build/renderer-licenses.json
 
-# The engine's Rust build, and its xcframework, from scripts/build-engine.sh
-Engine/target/
-Engine/vendor/
+# The engine's xcframework, from scripts/build-engine.sh
 Packages/AIOEngine/AIOEngineFFI.xcframework/
 
 # Checkouts and build output

@@ -100,7 +100,7 @@ To run it from Xcode instead, run `scripts/build-web.sh`, then `xcodegen generat
 
 ## Apple TV
 
-The Apple TV app is mickey2266's [AIOStreamsTVOS](https://github.com/mickey2266/AIOStreamsTVOS), in `AIOStreamsTVOS/`: the AIOStreams web app on tvOS, with its own patches (`AIOStreamsTVOS/patches/web`), its own build of the torrent and usenet engine, and AetherEngine. Its README explains how it works. `Shared/` holds the Swift files both apps are built with; anything put there goes into both. The `Build IPA` workflow builds it as `AIOStreams-tvOS.ipa`, as the same version as the iPhone app, under this repository's bundle identifier (`io.github.aiostreams-ios.tv`), so the earlier Apple TV app updates in place to it.
+The Apple TV app is mickey2266's [AIOStreamsTVOS](https://github.com/mickey2266/AIOStreamsTVOS), in `AIOStreamsTVOS/`: the AIOStreams web app on tvOS, with its own patches (`AIOStreamsTVOS/patches/web`), and AetherEngine. Its README explains how it works. `Shared/` holds the Swift files both apps are built with; anything put there goes into both. `native/engine` is the torrent and usenet engine of both, built for each by `scripts/build-engine.sh`. The `Build IPA` workflow builds it as `AIOStreams-tvOS.ipa`, as the same version as the iPhone app, under this repository's bundle identifier (`io.github.aiostreams-ios.tv`), so the earlier Apple TV app updates in place to it.
 
 ## Not done yet
 
@@ -108,12 +108,12 @@ The Apple TV app is mickey2266's [AIOStreamsTVOS](https://github.com/mickey2266/
 
 ## Updating
 
-`pins.env` pins the web app, the torrent and usenet engine, AetherEngine and the renderer, once for the iPhone and iPad app and the Apple TV app. After changing a pin, run `python3 scripts/pins.py`, which writes it into the files that can't read `pins.env` (the Swift packages, `native/engine`'s Cargo files and the licence links), and commit those too. The build fails while one of them disagrees. What else goes with each:
+`pins.env` pins the web app, the torrent and usenet engine, AetherEngine and the renderer, once for the iPhone and iPad app and the Apple TV app. After changing a pin, run `python3 scripts/pins.py`, which writes it into the files that can't read `pins.env` (the Swift packages and the licence links), and commit those too. The build fails while one of them disagrees. What else goes with each:
 
 | Pin | Also |
 | --- | --- |
 | `WEB_COMMIT` | Check that `web/ios-host.patch` and every patch in `AIOStreamsTVOS/patches/web` still apply with `git apply`; redo those that don't. |
-| `ENGINE_TAG`, `ENGINE_COMMIT` | `AIOStreamsTVOS/Engine/patches` has to apply. If the engine's own crates changed, update `AIOStreamsTVOS/Engine/Cargo.lock` as well, then both licence lists (`AIOStreamsTVOS/scripts/engine-licences.py`). |
+| `ENGINE_TAG`, `ENGINE_COMMIT` | `native/engine/patches` has to apply. `native/engine/Cargo.lock` holds the engine's version too, so a build stops at it once `scripts/build-engine.sh` has checked the new release out: run `cargo update -p host` in `native/engine`, then `python3 scripts/engine-licences.py` for the licence list, and commit both. |
 | `AETHER_COMMIT` | Note what it brings in `AIOStreamsTVOS/Packages/AetherHost/Package.swift`. |
 | `RENDERER_RELEASE`, `RENDERER_SHA256` | The hash is `renderer-apple.zip`'s in the release's `SHA256SUMS`. |
 

@@ -1,10 +1,10 @@
 import UIKit
-#if canImport(AIOStreamsEngine)
-import AIOStreamsEngine
+#if canImport(AIOEngineFFI)
+import AIOEngineFFI
 #endif
 
-/// AIOStreams' torrent and usenet engine (native/engine), run inside the app as upstream's
-/// Android and desktop apps run it: stream messages go to it as JSON (the page's on iPhone, the
+/// AIOStreams' torrent and usenet engine (native/engine, which the Apple TV app is built with too), run inside
+/// the app as upstream's Android and desktop apps run it: stream messages go to it as JSON (the page's on iPhone, the
 /// app's own on Apple TV), and it answers with loopback addresses for the player, which plays
 /// them like any other stream.
 ///
@@ -19,7 +19,7 @@ final class EngineHost {
 
     /// Whether this build has the engine, which the page is told as `torrents` and `usenet`.
     nonisolated static var available: Bool {
-        #if canImport(AIOStreamsEngine)
+        #if canImport(AIOEngineFFI)
         true
         #else
         false
@@ -62,6 +62,10 @@ final class EngineHost {
     private var running = false
     /// It runs with settings from before the page's last.
     private var outdated = false
+    /// When it last ended by itself, as a crash in it does.
+    private var endedAt: Date?
+    /// Until when no download starts it, after it ended by itself again.
+    private var restsUntil: Date?
     /// Counts the hosts, so nothing one said before it stopped is taken for the next one's.
     private var run = 0
     private var needed = true
@@ -72,10 +76,8 @@ final class EngineHost {
     private let queue = DispatchQueue(label: "io.github.aiostreams.engine", qos: .userInitiated)
 
     nonisolated static var version: String? {
-        #if canImport(AIOStreamsEngine)
-        guard let text = aio_engine_version() else { return nil }
-        defer { aio_engine_free(text) }
-        return String(cString: text)
+        #if canImport(AIOEngineFFI)
+        aio_engine_version().map { String(cString: $0) }
         #else
         return nil
         #endif
@@ -158,14 +160,14 @@ final class EngineHost {
     /// Whether a download may go through it: not before the page has said how it's to connect, through a VPN
     /// for one, nor in an app iOS started in the background, which it would only suspend again.
     var mayHold: Bool {
-        Self.available && needed && !outdated && settings != nil
+        Self.available && needed && !outdated && settings != nil && (restsUntil ?? .distantPast) <= Date()
             && (UIApplication.shared.applicationState != .background || playsAway() || downloadsAway())
     }
 
     /// Opens a release's file for a download, the page's `torrent` or `usenet` as JSON, and gives the address
     /// to read it at, once it can be. It stays open until `release`, or until the engine stops.
     func hold(_ key: String, _ release: String) async throws -> URL {
-        #if canImport(AIOStreamsEngine)
+        #if canImport(AIOEngineFFI)
         guard settings != nil, !outdated, running || (mayHold && start()) else { throw Failure(message: "The stream engine isn't running") }
         let answer: String? = await withCheckedContinuation { answered in
             // After the start and the settings, and then off that queue, as it waits for the file.
@@ -188,7 +190,7 @@ final class EngineHost {
     }
 
     func release(_ key: String) {
-        #if canImport(AIOStreamsEngine)
+        #if canImport(AIOEngineFFI)
         queue.async { aio_engine_release(key) }
         #endif
     }
@@ -208,7 +210,7 @@ final class EngineHost {
         running = false
         outdated = false
         run += 1
-        #if canImport(AIOStreamsEngine)
+        #if canImport(AIOEngineFFI)
         queue.async { _ = aio_engine_stop() }
         #endif
         holdAgain()
@@ -240,7 +242,7 @@ final class EngineHost {
         for id in streams.keys { streams[id]?.current = nil }
         AppLog.info("engine", "stopped with the app away, \(streams.count) streams open")
         queue.async {
-            #if canImport(AIOStreamsEngine)
+            #if canImport(AIOEngineFFI)
             _ = aio_engine_stop()
             #endif
             DispatchQueue.main.async { UIApplication.shared.endBackgroundTask(ending.task) }
@@ -248,7 +250,7 @@ final class EngineHost {
     }
 
     private func push(_ json: String) {
-        #if canImport(AIOStreamsEngine)
+        #if canImport(AIOEngineFFI)
         let isSettings = json.contains("\"engine-settings\"")
         queue.async {
             let json = isSettings ? Self.withRoomFor(json) : json
@@ -261,8 +263,10 @@ final class EngineHost {
 
     private func heard(_ json: String, run: Int) {
         guard run == self.run else { return }
-        guard let message = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any],
-              let id = message["id"] as? String, let stream = streams[id] else { return send(json) }
+        let message = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? [:]
+        // The wrapper's word, not one for the page.
+        if message["type"] as? String == "engine-ended" { return endedItself() }
+        guard let id = message["id"] as? String, let stream = streams[id] else { return send(json) }
         // Of one the page had already, news of its opening again is the app's alone.
         let again = stream.address != nil && stream.current == nil && !stream.isGone
         switch message["type"] as? String {
@@ -345,8 +349,8 @@ final class EngineHost {
     /// The engine's own log lines, so a stream that fails leaves its reason in a report: its warnings in the app's
     /// log, and the last of them all apart (`recentLog`), as they'd push out the rest.
     private nonisolated static let logs: Bool = {
-        #if canImport(AIOStreamsEngine)
-        return aio_engine_set_logger { line in
+        #if canImport(AIOEngineFFI)
+        return aio_engine_set_logger({ _, line in
             guard let line else { return }
             let text = String(cString: line)
             logLock.lock()
@@ -354,7 +358,7 @@ final class EngineHost {
             if logLines.count > 80 { logLines.removeFirst(logLines.count - 80) }
             logLock.unlock()
             if !text.hasPrefix("INFO") { AppLog.warn("engine", text) }
-        }
+        }, nil)
         #else
         return false
         #endif
@@ -372,7 +376,7 @@ final class EngineHost {
     /// Starts it with the page's settings and the streams it has open; its engines start with their first
     /// stream. On the first message that needs it.
     private func start() -> Bool {
-        #if canImport(AIOStreamsEngine)
+        #if canImport(AIOEngineFFI)
         let dir = Self.folder
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         running = true
@@ -380,14 +384,16 @@ final class EngineHost {
         let run = self.run
         queue.async {
             _ = Self.logs
-            let started = aio_engine_start(dir.path, Self.profile, { context, json in
+            // Why not is in its log line.
+            let failed = aio_engine_start(dir.path, Self.profile, { context, json in
                 guard let json else { return }
                 let text = String(cString: json), run = Int(bitPattern: context)
                 DispatchQueue.main.async { MainActor.assumeIsolated { EngineHost.shared.heard(text, run: run) } }
             }, UnsafeMutableRawPointer(bitPattern: run))
-            if started {
+            if failed == nil {
                 AppLog.info("engine", "started \(Self.version ?? "?") in \(dir.lastPathComponent), \(Self.profile) size")
             } else {
+                aio_engine_free(failed)
                 AppLog.warn("engine", "couldn't start")
                 DispatchQueue.main.async { MainActor.assumeIsolated { EngineHost.shared.couldntStart(run) } }
             }
@@ -400,11 +406,49 @@ final class EngineHost {
         #endif
     }
 
+    /**
+     * A crash in the engine ends its host and every stream with it, but not the app. The next starts at once with
+     * the streams the page has open, as after a stop. If it ends again within ten minutes, a stream or download is
+     * likely what does it: the streams are given up on, and downloads wait a minute.
+     */
+    private func endedItself() {
+        let again = endedAt.map { Date().timeIntervalSince($0) < 600 } ?? false
+        endedAt = Date()
+        restsUntil = again ? Date(timeIntervalSinceNow: Self.rest) : nil
+        AppLog.warn("engine", "it ended by itself\(again ? " again" : ""), \(streams.count) streams open")
+        running = false
+        outdated = false
+        run += 1
+        for id in streams.keys { streams[id]?.current = nil }
+        // Their addresses are gone. Without a rest, this alone may start the next.
+        holding(false)
+        if again {
+            for (id, stream) in streams where stream.address == nil {
+                streams[id] = nil
+                let failed = ["type": "stream-failed", "id": id, "reason": "The stream engine stopped"]
+                if let data = try? JSONSerialization.data(withJSONObject: failed) { send(String(decoding: data, as: UTF8.self)) }
+            }
+            giveUp()
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.rest) { [weak self] in
+                MainActor.assumeIsolated { self?.holdAgain() }
+            }
+        } else {
+            if !running, needed, !streams.isEmpty { _ = start() }
+            holdAgain()
+        }
+    }
+    private static let rest: TimeInterval = 60
+
     /// The next message tries again; a stream being opened again is given up on.
     private func couldntStart(_ run: Int) {
         guard run == self.run else { return }
         running = false
         self.run += 1
+        giveUp()
+    }
+
+    /// The streams the page has an address for and that aren't open: the player hears they can't be.
+    private func giveUp() {
         for (id, stream) in streams where stream.current == nil {
             guard let address = stream.address else { continue }
             streams[id]?.isGone = true

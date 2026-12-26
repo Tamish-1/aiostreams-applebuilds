@@ -8,4 +8,5 @@ project.gen.yml
 tools/demo-server/demo.mp4
 tools/demo-server/__pycache__/
 native/engine/target/
+native/engine/vendor/
 tools/demo-server/artwork/

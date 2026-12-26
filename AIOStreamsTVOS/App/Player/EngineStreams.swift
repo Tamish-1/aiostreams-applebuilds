@@ -2,7 +2,7 @@ import AIOEngine
 import Foundation
 
 /**
- * The torrent and usenet engine (Engine/, `EngineHost`) as the page uses it: its stream messages go in
+ * The torrent and usenet engine (native/engine, `EngineHost`) as the page uses it: its stream messages go in
  * with `send` (MainViewController's `receive`), and the host's answers go to `toPage`. The bridge offers
  * the page torrents and usenet (`BridgeScript`), so it asks the server for those versions and plays them
  * from the loopback address the host gives.
@@ -21,7 +21,7 @@ final class EngineStreams {
     /// Where the host's messages go, as JSON.
     var toPage: ((String) -> Void)?
 
-    /// `EngineHost.start` has been called; the host itself starts with the first message that needs it.
+    /// `EngineHost.setUp` has been called; the host itself starts with the first message that needs it.
     private var isSetUp = false
     /// Where the running host serves streams (`http://127.0.0.1:<port>`), from its latest stream-ready.
     private var servedFrom: String?
@@ -41,9 +41,9 @@ final class EngineStreams {
      */
     private let queue = DispatchQueue(label: "io.github.aiostreams.tvos.engine")
 
-    /// A page message for the host, which starts with the first that needs it (Engine/src/lib.rs).
+    /// A page message for the host, which starts with the first that needs it (`EngineHost.send`).
     func send(_ json: String, type: String) {
-        guard setUp() else { return }
+        setUp()
         // Neither starts a host: settings are kept for the next, and a close with none running is done.
         if away, type != "engine-settings", type != "stream-close" {
             EngineLogBook.noteStreams("\(type) not sent while the app is away")
@@ -93,7 +93,7 @@ final class EngineStreams {
             .appendingPathComponent("engine", isDirectory: true)
     }
 
-    /// The engine's disk caches in its folder: torrents' pieces and usenet's articles (Engine/vendor's host).
+    /// The engine's disk caches in its folder: torrents' pieces and usenet's articles (native/engine/vendor's host).
     nonisolated private static func cacheFolders(in folder: URL) -> [URL] {
         [folder.appendingPathComponent("cache", isDirectory: true),
          folder.appendingPathComponent("usenet-cache", isDirectory: true)]
@@ -132,28 +132,27 @@ final class EngineStreams {
     }
 
     /// The host keeps its state, NZBs and disk cache in Caches, which tvOS may empty when short of space.
-    private func setUp() -> Bool {
-        if isSetUp { return true }
+    private func setUp() {
+        if isSetUp { return }
         let folder = Self.folder
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         EngineHost.log { line in EngineLogBook.noteStreams(line) }
         // Which size this Apple TV got and the memory it was picked by, for the report.
         let memory = ProcessInfo.processInfo.physicalMemory
         EngineLogBook.noteStreams("engine profile \(Self.profile.rawValue) (\(memory >> 20) MiB of memory)")
-        do {
-            // The main queue keeps the host's order, a stream-ready before its stream-stats; a Task each needn't.
-            try EngineHost.start(directory: folder, profile: Self.profile) { json in
-                DispatchQueue.main.async { MainActor.assumeIsolated { EngineStreams.shared.received(json) } }
-            }
-        } catch {
-            EngineLogBook.noteStreams("not started: \(error)")
-            return false
+        // The main queue keeps the host's order, a stream-ready before its stream-stats; a Task each needn't.
+        EngineHost.setUp(directory: folder, profile: Self.profile) { json in
+            DispatchQueue.main.async { MainActor.assumeIsolated { EngineStreams.shared.received(json) } }
         }
         isSetUp = true
-        return true
     }
 
     private func received(_ json: String) {
+        // The app's to know, not the page's: its next message starts another host, with its settings.
+        if json == #"{"type":"engine-ended"}"# {
+            EngineLogBook.noteStreams("the engine ended by itself")
+            return
+        }
         // Stats come every second or so and would push out the rest; a failure's reason is in its own message.
         if !json.contains("\"stream-stats\"") { EngineLogBook.noteStreams("to the page: \(json)") }
         if json.contains("\"stream-ready\""), let origin = Self.origin(ofReady: json) {
@@ -212,7 +211,7 @@ final class EngineStreams {
      * pieces, about 30 s of a remux ahead, with 120 then 50 peers. With less (the earlier 4K's 3 GB, the
      * Apple TV HD's 2 GB), the desktop app's: 128 MB, with 100 then 40 peers. Usenet's article memory is
      * 256 MB with either. The disk cache and upload stay as the page sends them, which replace the
-     * profile's own as each host starts (`engine-settings`, Engine/src/lib.rs): on this Apple TV, its Keep
+     * profile's own as each host starts (`engine-settings`): on this Apple TV, its Keep
      * on disk within the free space (`withRoomFor`).
      */
     private static var profile: EngineHost.Profile {

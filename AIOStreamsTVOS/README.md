@@ -643,7 +643,7 @@ the bridge script adds the button to the page's controls, in the look of the pag
 
 Torrent and usenet versions stream from the Apple TV itself, through the engine AIOStreams' Android
 and desktop apps run ([AIOStreams/engine](https://github.com/AIOStreams/engine)'s `host` crate,
-built from `Engine/` by `scripts/build-engine.sh`). The bridge offers both to the page, so it asks the
+built from `native/engine` in the repository's root by `scripts/build-engine.sh`, as the iPhone and iPad app's is). The bridge offers both to the page, so it asks the
 server for those versions (**Settings → Player → Streaming** turns them on), and the page opens each
 with `stream-open`, which the engine answers with a loopback address for the player.
 
@@ -664,10 +664,12 @@ with `stream-open`, which the engine answers with a loopback address for the pla
   a few seconds of a remux, and torrents buffered where the desktop app played them through. Upload
   stays as the page sets it; the disk cache is the page's Keep on disk, 2 GB by default on the Apple TV,
   capped at a quarter of the free space.
-- The engine is built from the release in `pins.env` with `Engine/patches/` applied. Since v1.2.5 it polls with no timeout
+- The engine is built from the release in `pins.env` with `native/engine/patches/` applied. Since v1.2.5 it polls with no timeout
   while no timer is set; v1.2.4 asked kqueue for one Darwin refuses (`EINVAL`), which stopped the
   usenet engine on its first idle turn and left streams on "Reading the release", and patch `0001`,
   which capped that wait at an hour, is gone with it.
+  - A crash in the engine ends its host, not the app: the wrapper says so (`engine-ended`), and the page's
+    next message starts another with its settings.
   - `0002` reads the router's address from the routing table through `sysctl`, where the engine had
     none on Apple systems, so it can ask the router for a port by NAT-PMP or PCP. It matters only with
     **Incoming connections** on and no VPN; UPnP needs multicast, which a sideloaded app can't use.
@@ -1080,9 +1082,9 @@ the page.
 | `TopShelf`     | The Top Shelf extension: Continue Watching and Next Up                 |
 | `Shared`       | What the app and the extension both read: the saved list               |
 | `../Shared`    | In the repository's root: what this app and the iPhone and iPad app are both built with (the subtitle index and first choice, picture subtitles' place, AVPlayer's captions, ASS handed to the page, live stream and catch-up addresses, playback health, YouTube trailers, licence texts) |
-| `Engine`       | AIOStreams' torrent and usenet engine (its `host` crate at the release in `pins.env`, with `Engine/patches/` applied) behind C functions, in Rust |
+| `../native/engine` | In the repository's root, for both apps: AIOStreams' torrent and usenet engine (its `host` crate at the release in `pins.env`, with `native/engine/patches/` applied) behind C functions, in Rust |
 | `Packages`     | `AetherHost`: AetherEngine at a pinned commit, for the app to link; `AIOEngine`: the engine's build and its Swift side |
-| `scripts`      | Building the web app into `WebBuild` and the engine into `Packages/AIOEngine` (both git-ignored); the engine's crates for the Licences list; adding a release to the sideloading source |
+| `scripts`      | Building the web app into `WebBuild` and the engine into `Packages/AIOEngine` (both git-ignored); adding a release to the sideloading source |
 | `altstore`     | The AltStore-format sideloading source and its icon |
 | `patches/web`  | Changes to the AIOStreams web app, applied only for this app's build |
 
@@ -1095,10 +1097,10 @@ AetherEngine is LGPL-3.0 with an app store exception, and its FFmpeg build is LG
 dynamically. LibTrueHD, linked for TrueHD Atmos object rendering, is MIT, with truehdd's `truehd`
 and `oamd` crates under Apache-2.0 (its `NOTICE` is in the app's Licences list). `App/Player/silent-atmos.mp4` is AetherEngine's, written by its
 `Scripts/make-silent-atmos.swift` (from SpatialAudioBridge, Apache-2.0). AIOStreams' engine, linked
-statically from `Engine/`, is AGPL-3.0-only, apart from its `yenc` and `gf16` crates (MIT). The
+statically from `native/engine`, is AGPL-3.0-only, apart from its `yenc` and `gf16` crates (MIT). The
 crates.io crates it builds with are each listed in the app's Licences list with their own licence,
-from `App/Support/EngineLicences.swift`, which `scripts/engine-licences.py` writes from
-`Engine/Cargo.lock` (`cargo metadata`, or `--crates-io` without cargo); run it again after the lock
+from `EngineLicences.swift` in the repository's `Shared`, which `scripts/engine-licences.py` in its root
+writes from `native/engine/Cargo.lock` (`cargo metadata`, or `--crates-io` without cargo); run it again after the lock
 changes. AIOStreams' renderer, embedded as `Renderer.xcframework`, is AGPL-3.0-only; it and what it's
 built with are listed in the app's Licences list from the release's `renderer-licenses.json`. The web
 app is AIOStreams', under its licence.

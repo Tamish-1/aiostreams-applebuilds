@@ -34,8 +34,8 @@ targets:
     dependencies:
       - package: AetherEngineFeatures
         product: AetherEngineFeatures
-      # AIOStreams' torrent and usenet engine, a static library from scripts/build-engine.sh.
-      - framework: build/AIOStreamsEngine.xcframework
+      # AIOStreams' torrent and usenet engine, a static library from `scripts/build-engine.sh ios`.
+      - framework: build/AIOEngineFFI.xcframework
         embed: false
       # AIOStreams' renderer, which draws the page (scripts/fetch-renderer.sh), embedded in the app.
       - framework: build/Renderer.xcframework

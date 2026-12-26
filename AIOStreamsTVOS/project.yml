@@ -10,7 +10,7 @@ packages:
   # AetherEngine, pinned (see its Package.swift).
   AetherHost:
     path: Packages/AetherHost
-  # AIOStreams' torrent and usenet engine (Engine/), from scripts/build-engine.sh.
+  # AIOStreams' torrent and usenet engine (native/engine in the repository's root), from scripts/build-engine.sh.
   AIOEngine:
     path: Packages/AIOEngine
   # libass 0.17.3 with FreeType, HarfBuzz, FriBidi and CoreText, prebuilt: ASS/SSA subtitles as mpv drew them.

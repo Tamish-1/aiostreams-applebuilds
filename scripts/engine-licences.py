@@ -1,16 +1,11 @@
 #!/usr/bin/env python3
 """
-Writes App/Support/EngineLicences.swift: the crates.io crates the engine is built with, from
-Engine/Cargo.lock, with each one's licence and repository, for the page's Licences list
-(`AppAnswers.licenses`). Run it after Engine/Cargo.lock changes.
+Writes Shared/EngineLicences.swift: the crates.io crates the torrent and usenet engine is built with, from
+native/engine/Cargo.lock, with each one's licence and repository, for both apps' Licences lists. Run it after
+the lock changes.
 
-    python3 scripts/engine-licences.py                  # cargo metadata, from Engine/ (needs cargo)
-    python3 scripts/engine-licences.py --crates-io      # crates.io's API instead, for a machine without cargo
-
-The iPhone and iPad app's engine is its own crate, so it has a list of its own (`Support.licenses`), from the
-repository's root:
-
-    python3 AIOStreamsTVOS/scripts/engine-licences.py --engine native/engine --out AIOStreams/Sources/EngineLicences.swift
+    python3 scripts/engine-licences.py                  # cargo metadata (needs cargo and scripts/build-engine.sh's checkout)
+    python3 scripts/engine-licences.py --crates-io      # crates.io's API instead, for a machine without them
 """
 import json
 import pathlib
@@ -23,17 +18,10 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
-def option(name, default):
-    """`--name value` from the command line, relative to where it runs; `default` without it."""
-    if name in sys.argv:
-        return pathlib.Path(sys.argv[sys.argv.index(name) + 1]).resolve()
-    return default
-
-
-ENGINE = option("--engine", ROOT / "Engine")
+ENGINE = ROOT / "native" / "engine"
 LOCK = ENGINE / "Cargo.lock"
-OUT = option("--out", ROOT / "App" / "Support" / "EngineLicences.swift")
-AGENT = "AIOStreamsTVOS licence list (github.com/mickey2266/AIOStreamsTVOS)"
+OUT = ROOT / "Shared" / "EngineLicences.swift"
+AGENT = "aiostreams-applebuilds licence list (github.com/wizaarddlabs/aiostreams-applebuilds)"
 
 
 def locked():
@@ -90,8 +78,6 @@ def swift(found):
     def text(s):
         return json.dumps(s, ensure_ascii=False)
 
-    lock = LOCK.relative_to(ROOT.parent if not LOCK.is_relative_to(ROOT) else ROOT)
-
     rows = []
     for (name, version), (licence, repository) in sorted(found.items()):
         url = repository or f"https://crates.io/crates/{name}"
@@ -100,7 +86,7 @@ def swift(found):
             f"licence: {text(licence or 'unknown')}, url: {text(url)}),"
         )
     return (
-        f"// Written by AIOStreamsTVOS/scripts/engine-licences.py from {lock}; run it again after the lock changes.\n"
+        f"// Written by scripts/engine-licences.py from {LOCK.relative_to(ROOT)}; run it again after the lock changes.\n"
         "\n"
         "/// A crates.io crate the engine is built with, for the page's Licences list (the app's `licenses`).\n"
         "struct EngineCrate {\n"

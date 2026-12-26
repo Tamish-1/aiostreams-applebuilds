@@ -1,33 +1,95 @@
 #!/usr/bin/env bash
-# Builds AIOStreams' torrent and usenet engine (native/engine, a wrapper around the upstream
-# engine's `host` crate) into build/AIOStreamsEngine.xcframework, which the iPhone and iPad app
-# links. The Apple TV app (AIOStreamsTVOS) builds its own (AIOStreamsTVOS/scripts/build-engine.sh).
+# Builds AIOStreams' torrent and usenet engine (native/engine: its host crate behind C functions) for the
+# iPhone and iPad app or the Apple TV app, and packs it as the xcframework the app links. The same crate,
+# patches and Cargo.lock for both.
 #
-# Needs macOS with Xcode and rustup.
+#   scripts/build-engine.sh ios     # build/AIOEngineFFI.xcframework
+#   scripts/build-engine.sh tvos    # AIOStreamsTVOS/Packages/AIOEngine/AIOEngineFFI.xcframework
+#
+# Each for the device and the simulator, or ENGINE_TARGETS alone, such as the device only:
+#   ENGINE_TARGETS=aarch64-apple-ios scripts/build-engine.sh ios
+#
+# Needs macOS with Xcode and rustup. The Rust release is native/engine/rust-toolchain.toml's; iOS and tvOS are
+# tier 2 targets there, with a prebuilt standard library.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
 crate="$here/native/engine"
-out="$here/build/AIOStreamsEngine.xcframework"
+# The apps' own floor, for rustc and for the C that ring and others compile (cc reads it too), so the linker
+# doesn't warn about objects built for a newer system.
+case "${1:-}" in
+  ios)
+    out="$here/build/AIOEngineFFI.xcframework"
+    all="aarch64-apple-ios aarch64-apple-ios-sim"
+    export IPHONEOS_DEPLOYMENT_TARGET=17.4
+    ;;
+  tvos)
+    out="$here/AIOStreamsTVOS/Packages/AIOEngine/AIOEngineFFI.xcframework"
+    all="aarch64-apple-tvos aarch64-apple-tvos-sim"
+    export TVOS_DEPLOYMENT_TARGET=17.4
+    ;;
+  *)
+    echo "usage: $0 ios|tvos" >&2
+    exit 2
+    ;;
+esac
+read -r -a targets <<< "${ENGINE_TARGETS:-$all}"
 
-# The app's own floor, so the linker doesn't warn about objects built for an older system.
-export IPHONEOS_DEPLOYMENT_TARGET=17.4
+if ! command -v rustup >/dev/null 2>&1; then
+  echo "The engine needs rustup (https://rustup.rs)" >&2
+  exit 1
+fi
 
-build=(cargo build --locked --release --manifest-path "$crate/Cargo.toml")
+# The engine at pins.env's release with native/engine/patches applied (Cargo.toml takes host from here). The
+# commit is checked, so a tag moved upstream fails the build. A checkout already at this commit with these
+# patches is kept: Cargo rebuilds a path crate whose files are newer, so a fresh one each build would rebuild
+# the whole engine.
+engine_tag="$(sed -n 's/^ENGINE_TAG=//p' "$here/pins.env")"
+engine_commit="$(sed -n 's/^ENGINE_COMMIT=//p' "$here/pins.env")"
+vendor="$crate/vendor/engine"
+stamp="$engine_commit $(cat "$crate"/patches/*.patch 2>/dev/null | git hash-object --stdin)"
+if [ "$(cat "$vendor/.aio-checkout" 2>/dev/null)" != "$stamp" ]; then
+  rm -rf "$vendor"
+  git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$engine_tag" \
+    https://github.com/AIOStreams/engine.git "$vendor"
+  got="$(git -C "$vendor" rev-parse HEAD)"
+  if [ "$got" != "$engine_commit" ]; then
+    echo "The engine's $engine_tag is $got, not $engine_commit" >&2
+    exit 1
+  fi
+  for patch in "$crate"/patches/*.patch; do
+    [ -e "$patch" ] || continue
+    git -C "$vendor" apply --whitespace=nowarn "$patch"
+    echo "Applied $(basename "$patch")"
+  done
+  echo "$stamp" > "$vendor/.aio-checkout"
+else
+  echo "The engine's checkout is already $engine_tag with these patches"
+fi
 
-ios=(aarch64-apple-ios aarch64-apple-ios-sim)
-rustup target add "${ios[@]}"
-for target in "${ios[@]}"; do
-  "${build[@]}" --target "$target"
+cd "$crate"
+# Newer rustup no longer installs a pinned toolchain on first use, and a toolchain installed before
+# gets the targets' standard library added here.
+channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
+rustup toolchain install "$channel" --profile minimal
+rustup target add --toolchain "$channel" "${targets[@]}"
+cargo --version
+
+libraries=()
+for target in "${targets[@]}"; do
+  # Cargo ignores the engine's own lockfile, so ours holds every crate under it; --locked fails rather than
+  # change it.
+  cargo build --release --locked --target "$target"
+  lib="$crate/target/$target/release/libaio_engine.a"
+  ls -lh "$lib"
+  # The header and module map sit in include/AIOEngineFFI/, not at the top: Xcode copies every static
+  # xcframework's headers into one include/ folder, where LibDovi's module.modulemap already is
+  # ("Multiple commands produce .../include/module.modulemap"). Clang finds a module's map in a
+  # subfolder named for it.
+  libraries+=(-library "$lib" -headers "$crate/include")
 done
 
-# The headers sit in a folder named after the module: Xcode copies every xcframework's headers
-# into one include folder, where a module.modulemap at the top would clash with LibDovi's.
 rm -rf "$out"
-mkdir -p "$here/build"
-args=()
-for target in "${ios[@]}"; do
-  args+=(-library "$crate/target/$target/release/libaiostreams_engine.a" -headers "$crate/include")
-done
-xcodebuild -create-xcframework "${args[@]}" -output "$out"
-echo "engine $(grep -o 'tag = "[^"]*"' "$crate/Cargo.toml") -> $out"
+mkdir -p "$(dirname "$out")"
+xcodebuild -create-xcframework "${libraries[@]}" -output "$out"
+echo "Built $1's $(basename "$out") with engine $engine_tag and $(ls "$crate"/patches/*.patch 2>/dev/null | wc -l | tr -d ' ') patches for ${targets[*]}"
