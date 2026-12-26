@@ -569,31 +569,18 @@ index dbf77ce29..800f3c0c0 100644
 +];
 +/* eslint-enable lingui/no-unlocalized-strings */
 diff --git a/packages/web/src/app/settings/apps.tsx b/packages/web/src/app/settings/apps.tsx
-index aedfc0223..591ce068d 100644
+index aedfc0223..07f9a896d 100644
 --- a/packages/web/src/app/settings/apps.tsx
 +++ b/packages/web/src/app/settings/apps.tsx
-@@ -154,20 +154,39 @@ function DiscordCard({ discord }: { discord: AppDiscord }) {
+@@ -154,23 +154,48 @@ function DiscordCard({ discord }: { discord: AppDiscord }) {
    );
  }
  
+-export function AppSettingsSection() {
+-  const app = currentHost().settings;
 +/** The iOS app's notice of a newer release as it opens. */
 +function UpdateNoticeCard() {
 +  const [on, setOn] = useSetting(settings.app.updateNotice);
-+  return (
-+    <SettingsCard name="updates" title={t`Updates`} holds="device">
-+      <Switch
-+        side="right"
-+        label={t`Update notices`}
-+        help={t`Tells you when a newer version of the app is out, as it opens.`}
-+        value={on}
-+        onValueChange={setOn}
-+      />
-+    </SettingsCard>
-+  );
-+}
-+
- export function AppSettingsSection() {
-   const app = currentHost().settings;
    return (
 -    <SettingsCard>
 -      <SettingsRow label={t`App settings`} help={app?.help}>
@@ -605,9 +592,26 @@ index aedfc0223..591ce068d 100644
 -          <Trans>Open</Trans>
 -        </Button>
 -      </SettingsRow>
--    </SettingsCard>
++    <SettingsCard name="updates" title={t`Updates`} holds="device">
++      <Switch
++        side="right"
++        label={t`Update notices`}
++        help={t`Tells you when a newer version of the app is out, as it opens.`}
++        value={on}
++        onValueChange={setOn}
++      />
+     </SettingsCard>
+   );
+ }
+ 
++export function AppSettingsSection() {
++  const host = currentHost();
++  const app = host.settings;
++  // This tab stands in for AppSection, so the iOS app's Report a problem goes here.
++  const ios = host.name === 'ios-app';
++  return (
 +    <>
-+      {currentHost().name === 'ios-app' && <UpdateNoticeCard />}
++      {ios && <UpdateNoticeCard />}
 +      <SettingsCard>
 +        <SettingsRow label={t`App settings`} help={app?.help}>
 +          <Button
@@ -618,11 +622,17 @@ index aedfc0223..591ce068d 100644
 +            <Trans>Open</Trans>
 +          </Button>
 +        </SettingsRow>
++        {ios && host.diagnostics && (
++          <DiagnosticsRow diagnostics={host.diagnostics} />
++        )}
 +      </SettingsCard>
 +    </>
-   );
- }
- 
++  );
++}
++
+ export function AppSection() {
+   const host = currentHost();
+   const server = useServerInfo();
 diff --git a/packages/web/src/app/settings/audio.tsx b/packages/web/src/app/settings/audio.tsx
 index 222239a18..2f15e2e49 100644
 --- a/packages/web/src/app/settings/audio.tsx
