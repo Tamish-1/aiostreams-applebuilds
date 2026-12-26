@@ -696,7 +696,7 @@ final class MainViewController: UIViewController, PressWatcher {
             ]
             sendToPage(["type": "diagnostics", "text": lines.joined(separator: "\n")])
         case "tvos-open-log":
-            // Settings > tvOS app > App log's Open, as the app menu's Open the log on a phone (patches/web/0171).
+            // Settings > tvOS app > Report a problem > Share, as the app menu's Open the log on a phone (patches/web/0171).
             shareLog(appReport())
         case "licenses":
             sendToPage(AppAnswers.licenses)

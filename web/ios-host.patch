@@ -569,29 +569,17 @@ index dbf77ce29..800f3c0c0 100644
 +];
 +/* eslint-enable lingui/no-unlocalized-strings */
 diff --git a/packages/web/src/app/settings/apps.tsx b/packages/web/src/app/settings/apps.tsx
-index aedfc0223..07f9a896d 100644
+index aedfc0223..71271fbce 100644
 --- a/packages/web/src/app/settings/apps.tsx
 +++ b/packages/web/src/app/settings/apps.tsx
-@@ -154,23 +154,48 @@ function DiscordCard({ discord }: { discord: AppDiscord }) {
+@@ -154,8 +154,40 @@ function DiscordCard({ discord }: { discord: AppDiscord }) {
    );
  }
  
--export function AppSettingsSection() {
--  const app = currentHost().settings;
 +/** The iOS app's notice of a newer release as it opens. */
 +function UpdateNoticeCard() {
 +  const [on, setOn] = useSetting(settings.app.updateNotice);
-   return (
--    <SettingsCard>
--      <SettingsRow label={t`App settings`} help={app?.help}>
--        <Button
--          intent="gray-outline"
--          className="w-full rounded-full sm:w-auto"
--          onClick={app?.open}
--        >
--          <Trans>Open</Trans>
--        </Button>
--      </SettingsRow>
++  return (
 +    <SettingsCard name="updates" title={t`Updates`} holds="device">
 +      <Switch
 +        side="right"
@@ -600,39 +588,59 @@ index aedfc0223..07f9a896d 100644
 +        value={on}
 +        onValueChange={setOn}
 +      />
-     </SettingsCard>
-   );
- }
- 
-+export function AppSettingsSection() {
-+  const host = currentHost();
-+  const app = host.settings;
-+  // This tab stands in for AppSection, so the iOS app's Report a problem goes here.
-+  const ios = host.name === 'ios-app';
-+  return (
-+    <>
-+      {ios && <UpdateNoticeCard />}
-+      <SettingsCard>
-+        <SettingsRow label={t`App settings`} help={app?.help}>
-+          <Button
-+            intent="gray-outline"
-+            className="w-full rounded-full sm:w-auto"
-+            onClick={app?.open}
-+          >
-+            <Trans>Open</Trans>
-+          </Button>
-+        </SettingsRow>
-+        {ios && host.diagnostics && (
-+          <DiagnosticsRow diagnostics={host.diagnostics} />
-+        )}
-+      </SettingsCard>
-+    </>
++    </SettingsCard>
 +  );
 +}
 +
- export function AppSection() {
-   const host = currentHost();
+ export function AppSettingsSection() {
+-  const app = currentHost().settings;
++  const host = currentHost();
++  const app = host.settings;
++  // The iOS app's settings are its update notices, and its log, which the share sheet takes anywhere.
++  if (host.name === 'ios-app')
++    return (
++      <>
++        <UpdateNoticeCard />
++        <SettingsCard>
++          {app && host.diagnostics && (
++            <DiagnosticsRow
++              diagnostics={host.diagnostics}
++              share={{ label: t`Share`, open: app.open }}
++            />
++          )}
++        </SettingsCard>
++      </>
++    );
+   return (
+     <SettingsCard>
+       <SettingsRow label={t`App settings`} help={app?.help}>
+@@ -209,8 +241,11 @@ export function AppSection() {
+ 
+ function DiagnosticsRow({
+   diagnostics,
++  share,
+ }: {
+   diagnostics: NonNullable<Host['diagnostics']>;
++  /** The app's own way to hand the log over, in place of Copy. */
++  share?: { label: string; open(): void };
+ }) {
    const server = useServerInfo();
+   const [sending, setSending] = React.useState(false);
+@@ -236,8 +271,13 @@ function DiagnosticsRow({
+             <Trans>Send report</Trans>
+           </Button>
+         )}
++        {share && (
++          <Button intent="gray-outline" className={button} onClick={share.open}>
++            {share.label}
++          </Button>
++        )}
+         {/* Nothing to paste into on a TV. */}
+-        {!currentHost().tv && (
++        {!share && !currentHost().tv && (
+           <Button
+             intent="gray-outline"
+             className={button}
 diff --git a/packages/web/src/app/settings/audio.tsx b/packages/web/src/app/settings/audio.tsx
 index 222239a18..2f15e2e49 100644
 --- a/packages/web/src/app/settings/audio.tsx
@@ -3240,10 +3248,10 @@ index 6a1c43c67..dfc30f394 100644
      this.last = found;
      if (!found?.confident) {
 diff --git a/packages/web/src/locales/ar.po b/packages/web/src/locales/ar.po
-index 849d3c936..4c6d75499 100644
+index 849d3c936..fe4d274aa 100644
 --- a/packages/web/src/locales/ar.po
 +++ b/packages/web/src/locales/ar.po
-@@ -6694,3 +6694,143 @@ msgstr "سجل مشاهدتك وإجمالياتها."
+@@ -6694,3 +6694,147 @@ msgstr "سجل مشاهدتك وإجمالياتها."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -3387,6 +3395,10 @@ index 849d3c936..4c6d75499 100644
 +#: src/app/settings/player.tsx
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "يرفع دقة القنوات المباشرة التي تقل عن 1080p، بدءًا من iOS 26: قنوات SD بتقنية الدقة الفائقة في الجهاز، و720p بتقنية Lanczos. القناة المرفوعة الدقة تشغّل Dolby Digital Plus Atmos دون قنوات الارتفاع، وقد تُعرض ثوانيها الأولى قبل أن يبدأ رفع الدقة. تبقى قنوات HDR كما هي. يسري من القناة التالية التي تنتقل إليها. وتتبعه برامج الإعادة أيضًا."
++
++#: src/app/settings/apps.tsx
++msgid "Share"
++msgstr "مشاركة"
 diff --git a/packages/web/src/locales/ca.po b/packages/web/src/locales/ca.po
 index efafa6a75..681509085 100644
 --- a/packages/web/src/locales/ca.po
@@ -3412,10 +3424,10 @@ index efafa6a75..681509085 100644
 +msgid "Disk"
 +msgstr "Disc"
 diff --git a/packages/web/src/locales/de.po b/packages/web/src/locales/de.po
-index 2c8142d1e..6b8161039 100644
+index 2c8142d1e..f96c35e1f 100644
 --- a/packages/web/src/locales/de.po
 +++ b/packages/web/src/locales/de.po
-@@ -6677,3 +6677,143 @@ msgstr "Dein Wiedergabeverlauf und deine Gesamtstatistiken."
+@@ -6677,3 +6677,147 @@ msgstr "Dein Wiedergabeverlauf und deine Gesamtstatistiken."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -3559,11 +3571,15 @@ index 2c8142d1e..6b8161039 100644
 +#: src/app/settings/player.tsx
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Skaliert Live-Sender unter 1080p hoch, ab iOS 26: SD-Sender mit der Super-Resolution des Geräts, 720p mit Lanczos. Ein hochskalierter Sender spielt Dolby Digital Plus Atmos ohne Höhenkanäle, und seine ersten Sekunden können vor dem Hochskalieren laufen. HDR-Sender bleiben, wie sie sind. Gilt ab dem nächsten Sender, den du einschaltest. Catch-up-Sendungen folgen der Einstellung ebenfalls."
++
++#: src/app/settings/apps.tsx
++msgid "Share"
++msgstr "Teilen"
 diff --git a/packages/web/src/locales/el.po b/packages/web/src/locales/el.po
-index 8e6312628..001111d31 100644
+index 8e6312628..6536a93b0 100644
 --- a/packages/web/src/locales/el.po
 +++ b/packages/web/src/locales/el.po
-@@ -6605,3 +6605,143 @@ msgstr "Το ιστορικό παρακολούθησης και τα συνο
+@@ -6605,3 +6605,147 @@ msgstr "Το ιστορικό παρακολούθησης και τα συνο
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Βίντεο YouTube"
@@ -3707,11 +3723,15 @@ index 8e6312628..001111d31 100644
 +#: src/app/settings/player.tsx
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Αναβαθμίζει την ανάλυση ζωντανών καναλιών κάτω από 1080p, από το iOS 26: κανάλια SD με την υπερανάλυση της συσκευής, 720p με Lanczos. Ένα αναβαθμισμένο κανάλι παίζει Dolby Digital Plus Atmos χωρίς τα κανάλια ύψους, και τα πρώτα του δευτερόλεπτα μπορεί να παίξουν πριν ξεκινήσει η αναβάθμιση. Τα κανάλια HDR μένουν ως έχουν. Ισχύει από το επόμενο κανάλι που θα επιλέξετε. Τα προγράμματα catch-up το ακολουθούν επίσης."
++
++#: src/app/settings/apps.tsx
++msgid "Share"
++msgstr "Κοινοποίηση"
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 06ab76f55..d387fe229 100644
+index 06ab76f55..48c07487f 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
-@@ -6823,3 +6823,143 @@ msgstr "Your watch history and totals."
+@@ -6823,3 +6823,147 @@ msgstr "Your watch history and totals."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "YouTube video"
@@ -3855,6 +3875,10 @@ index 06ab76f55..d387fe229 100644
 +#: src/app/settings/player.tsx
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
++
++#: src/app/settings/apps.tsx
++msgid "Share"
++msgstr "Share"
 diff --git a/packages/web/src/locales/en.po b/packages/web/src/locales/en.po
 index a5fc3591a..701a8ea35 100644
 --- a/packages/web/src/locales/en.po
@@ -3880,10 +3904,10 @@ index a5fc3591a..701a8ea35 100644
 +msgid "Disk"
 +msgstr "Disk"
 diff --git a/packages/web/src/locales/es.po b/packages/web/src/locales/es.po
-index b6c555950..4c4ba7fb8 100644
+index b6c555950..ee75390e9 100644
 --- a/packages/web/src/locales/es.po
 +++ b/packages/web/src/locales/es.po
-@@ -6649,3 +6649,143 @@ msgstr "Tu historial de visualizaciones y totales."
+@@ -6649,3 +6649,147 @@ msgstr "Tu historial de visualizaciones y totales."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video de Youtube"
@@ -4027,6 +4051,10 @@ index b6c555950..4c4ba7fb8 100644
 +#: src/app/settings/player.tsx
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Escala los canales en directo por debajo de 1080p, desde iOS 26: los canales SD con la superresolución del dispositivo, el 720p con Lanczos. Un canal escalado reproduce Dolby Digital Plus Atmos sin sus canales de altura, y sus primeros segundos pueden reproducirse antes de que empiece el escalado. Los canales HDR se quedan como están. Se aplica desde el siguiente canal que sintonices. Los programas de catch-up también lo siguen."
++
++#: src/app/settings/apps.tsx
++msgid "Share"
++msgstr "Compartir"
 diff --git a/packages/web/src/locales/fi.po b/packages/web/src/locales/fi.po
 index 18e3b0e97..f6d938a12 100644
 --- a/packages/web/src/locales/fi.po
@@ -4052,10 +4080,10 @@ index 18e3b0e97..f6d938a12 100644
 +msgid "Disk"
 +msgstr "Levy"
 diff --git a/packages/web/src/locales/fr.po b/packages/web/src/locales/fr.po
-index b7418631c..98c69487b 100644
+index b7418631c..298c09f05 100644
 --- a/packages/web/src/locales/fr.po
 +++ b/packages/web/src/locales/fr.po
-@@ -6750,3 +6750,143 @@ msgstr "Votre historique de visionnage et totaux."
+@@ -6750,3 +6750,147 @@ msgstr "Votre historique de visionnage et totaux."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4199,6 +4227,10 @@ index b7418631c..98c69487b 100644
 +#: src/app/settings/player.tsx
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Met à l'échelle les chaînes en direct en dessous de 1080p, à partir d'iOS 26 : les chaînes SD avec la super-résolution de l'appareil, le 720p avec Lanczos. Une chaîne mise à l'échelle lit le Dolby Digital Plus Atmos sans ses canaux de hauteur, et ses premières secondes peuvent passer avant que la mise à l'échelle commence. Les chaînes HDR restent telles quelles. Prend effet à partir de la prochaine chaîne regardée. Les programmes en replay le suivent aussi."
++
++#: src/app/settings/apps.tsx
++msgid "Share"
++msgstr "Partager"
 diff --git a/packages/web/src/locales/he.po b/packages/web/src/locales/he.po
 index 3efabbb62..d12171003 100644
 --- a/packages/web/src/locales/he.po
@@ -4224,10 +4256,10 @@ index 3efabbb62..d12171003 100644
 +msgid "Disk"
 +msgstr "דיסק"
 diff --git a/packages/web/src/locales/id.po b/packages/web/src/locales/id.po
-index e18a1559f..b440fccf8 100644
+index e18a1559f..471ce75cf 100644
 --- a/packages/web/src/locales/id.po
 +++ b/packages/web/src/locales/id.po
-@@ -6717,3 +6717,143 @@ msgstr "Riwayat tontonan dan total aktivitas menonton Anda."
+@@ -6717,3 +6717,147 @@ msgstr "Riwayat tontonan dan total aktivitas menonton Anda."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4371,11 +4403,15 @@ index e18a1559f..b440fccf8 100644
 +#: src/app/settings/player.tsx
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Meningkatkan resolusi saluran langsung di bawah 1080p, mulai iOS 26: saluran SD dengan resolusi super perangkat, 720p dengan Lanczos. Saluran yang ditingkatkan memutar Dolby Digital Plus Atmos tanpa kanal ketinggian, dan beberapa detik pertamanya bisa diputar sebelum peningkatan dimulai. Saluran HDR tetap seperti apa adanya. Berlaku mulai saluran berikutnya yang Anda pilih. Program tayangan ulang juga mengikutinya."
++
++#: src/app/settings/apps.tsx
++msgid "Share"
++msgstr "Bagikan"
 diff --git a/packages/web/src/locales/it.po b/packages/web/src/locales/it.po
-index 31f80b6a2..9e0acea43 100644
+index 31f80b6a2..93f6892c6 100644
 --- a/packages/web/src/locales/it.po
 +++ b/packages/web/src/locales/it.po
-@@ -6600,3 +6600,143 @@ msgstr "Cronologia di visione e totali."
+@@ -6600,3 +6600,147 @@ msgstr "Cronologia di visione e totali."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video YouTube"
@@ -4519,11 +4555,15 @@ index 31f80b6a2..9e0acea43 100644
 +#: src/app/settings/player.tsx
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Aumenta la risoluzione dei canali in diretta sotto i 1080p, da iOS 26: i canali SD con la super risoluzione del dispositivo, il 720p con Lanczos. Un canale aumentato riproduce il Dolby Digital Plus Atmos senza i canali di altezza, e i primi secondi possono passare prima che inizi l'aumento. I canali HDR restano come sono. Vale dal prossimo canale sintonizzato. Anche i programmi in catch-up lo seguono."
++
++#: src/app/settings/apps.tsx
++msgid "Share"
++msgstr "Condividi"
 diff --git a/packages/web/src/locales/ms.po b/packages/web/src/locales/ms.po
-index 247ebdaaf..972922d5d 100644
+index 247ebdaaf..022727ccf 100644
 --- a/packages/web/src/locales/ms.po
 +++ b/packages/web/src/locales/ms.po
-@@ -6592,3 +6592,143 @@ msgstr "Sejarah tontonan dan jumlah anda."
+@@ -6592,3 +6592,147 @@ msgstr "Sejarah tontonan dan jumlah anda."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video YouTube"
@@ -4667,6 +4707,10 @@ index 247ebdaaf..972922d5d 100644
 +#: src/app/settings/player.tsx
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Meningkatkan resolusi saluran langsung di bawah 1080p, mulai iOS 26: saluran SD dengan resolusi super peranti, 720p dengan Lanczos. Saluran yang ditingkatkan memainkan Dolby Digital Plus Atmos tanpa saluran ketinggian, dan beberapa saat pertamanya mungkin dimainkan sebelum peningkatan bermula. Saluran HDR kekal seperti asal. Berkuat kuasa mulai saluran seterusnya yang anda pilih. Rancangan tonton semula juga mengikutinya."
++
++#: src/app/settings/apps.tsx
++msgid "Share"
++msgstr "Kongsi"
 diff --git a/packages/web/src/locales/nb.po b/packages/web/src/locales/nb.po
 index 0eb536d3b..6e49298c9 100644
 --- a/packages/web/src/locales/nb.po
@@ -4716,10 +4760,10 @@ index 0135564a9..a5b6c86d1 100644
 +msgid "Disk"
 +msgstr "Schijf"
 diff --git a/packages/web/src/locales/pl.po b/packages/web/src/locales/pl.po
-index c22342fac..f5c47795e 100644
+index c22342fac..2227585ee 100644
 --- a/packages/web/src/locales/pl.po
 +++ b/packages/web/src/locales/pl.po
-@@ -6594,3 +6594,143 @@ msgstr "Twoja historia oglądania i podsumowania."
+@@ -6594,3 +6594,147 @@ msgstr "Twoja historia oglądania i podsumowania."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Wideo z YouTube"
@@ -4863,11 +4907,15 @@ index c22342fac..f5c47795e 100644
 +#: src/app/settings/player.tsx
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Skaluje w górę kanały na żywo poniżej 1080p, od iOS 26: kanały SD za pomocą superrozdzielczości urządzenia, 720p za pomocą Lanczos. Skalowany kanał odtwarza Dolby Digital Plus Atmos bez kanałów wysokości, a jego pierwsze sekundy mogą się odtworzyć, zanim zacznie się skalowanie. Kanały HDR pozostają bez zmian. Obowiązuje od następnego włączonego kanału. Programy catch-up też za nim podążają."
++
++#: src/app/settings/apps.tsx
++msgid "Share"
++msgstr "Udostępnij"
 diff --git a/packages/web/src/locales/pt-BR.po b/packages/web/src/locales/pt-BR.po
-index 05786a4cd..d1b7b2802 100644
+index 05786a4cd..2821c867c 100644
 --- a/packages/web/src/locales/pt-BR.po
 +++ b/packages/web/src/locales/pt-BR.po
-@@ -6600,3 +6600,143 @@ msgstr "Seu histórico de exibição e totais."
+@@ -6600,3 +6600,147 @@ msgstr "Seu histórico de exibição e totais."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Vídeo do YouTube"
@@ -5011,11 +5059,15 @@ index 05786a4cd..d1b7b2802 100644
 +#: src/app/settings/player.tsx
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Aumenta a resolução de canais ao vivo abaixo de 1080p, a partir do iOS 26: canais SD com a super-resolução do dispositivo, 720p com Lanczos. Um canal aumentado reproduz Dolby Digital Plus Atmos sem os canais de altura, e os primeiros segundos podem tocar antes de o aumento começar. Canais HDR ficam como estão. Vale a partir do próximo canal que você sintonizar. Programas de catch-up também seguem a configuração."
++
++#: src/app/settings/apps.tsx
++msgid "Share"
++msgstr "Compartilhar"
 diff --git a/packages/web/src/locales/pt.po b/packages/web/src/locales/pt.po
-index adf16bc3a..035f47c15 100644
+index adf16bc3a..14f173788 100644
 --- a/packages/web/src/locales/pt.po
 +++ b/packages/web/src/locales/pt.po
-@@ -6597,3 +6597,143 @@ msgstr "O seu histórico e totais."
+@@ -6597,3 +6597,147 @@ msgstr "O seu histórico e totais."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Vídeo do YouTube"
@@ -5159,11 +5211,15 @@ index adf16bc3a..035f47c15 100644
 +#: src/app/settings/player.tsx
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Aumenta a resolução de canais em direto abaixo de 1080p, a partir do iOS 26: canais SD com a super-resolução do dispositivo, 720p com Lanczos. Um canal aumentado reproduz Dolby Digital Plus Atmos sem os canais de altura, e os primeiros segundos podem passar antes de o aumento começar. Canais HDR ficam como estão. Aplica-se a partir do próximo canal que sintonizar. Os programas de catch-up também o seguem."
++
++#: src/app/settings/apps.tsx
++msgid "Share"
++msgstr "Partilhar"
 diff --git a/packages/web/src/locales/ro.po b/packages/web/src/locales/ro.po
-index 15ed8d11b..638818566 100644
+index 15ed8d11b..164350491 100644
 --- a/packages/web/src/locales/ro.po
 +++ b/packages/web/src/locales/ro.po
-@@ -6694,3 +6694,143 @@ msgstr "Istoricul tău de vizionare și totalurile."
+@@ -6694,3 +6694,147 @@ msgstr "Istoricul tău de vizionare și totalurile."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5307,6 +5363,10 @@ index 15ed8d11b..638818566 100644
 +#: src/app/settings/player.tsx
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Mărește rezoluția canalelor live sub 1080p, începând cu iOS 26: canalele SD cu super-rezoluția dispozitivului, 720p cu Lanczos. Un canal mărit redă Dolby Digital Plus Atmos fără canalele de înălțime, iar primele secunde pot rula înainte să înceapă mărirea. Canalele HDR rămân cum sunt. Se aplică de la următorul canal pe care îl alegi. Și emisiunile catch-up o urmează."
++
++#: src/app/settings/apps.tsx
++msgid "Share"
++msgstr "Distribuie"
 diff --git a/packages/web/src/locales/ru.po b/packages/web/src/locales/ru.po
 index b813ce6ff..8fa408914 100644
 --- a/packages/web/src/locales/ru.po
@@ -5380,10 +5440,10 @@ index 4d8bc60a5..3025591de 100644
 +msgid "Disk"
 +msgstr "Disk"
 diff --git a/packages/web/src/locales/tr.po b/packages/web/src/locales/tr.po
-index ad67b68a8..c835b4af2 100644
+index ad67b68a8..9538cec13 100644
 --- a/packages/web/src/locales/tr.po
 +++ b/packages/web/src/locales/tr.po
-@@ -6746,3 +6746,143 @@ msgstr "İzleme geçmişin ve toplamların."
+@@ -6746,3 +6746,147 @@ msgstr "İzleme geçmişin ve toplamların."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5527,6 +5587,10 @@ index ad67b68a8..c835b4af2 100644
 +#: src/app/settings/player.tsx
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "1080p'nin altındaki canlı kanalları iOS 26'dan itibaren ölçekler: SD kanalları cihazın süper çözünürlüğüyle, 720p'yi Lanczos ile. Ölçeklenen bir kanal Dolby Digital Plus Atmos'u yükseklik kanalları olmadan oynatır ve ilk saniyeleri ölçekleme başlamadan oynayabilir. HDR kanallar olduğu gibi kalır. Açtığınız bir sonraki kanaldan itibaren geçerli olur. Catch-up programları da bu ayarı izler."
++
++#: src/app/settings/apps.tsx
++msgid "Share"
++msgstr "Paylaş"
 diff --git a/packages/web/src/locales/vi.po b/packages/web/src/locales/vi.po
 index 5f251ad5e..626777d95 100644
 --- a/packages/web/src/locales/vi.po
@@ -5552,10 +5616,10 @@ index 5f251ad5e..626777d95 100644
 +msgid "Disk"
 +msgstr "Ổ đĩa"
 diff --git a/packages/web/src/locales/zh-Hans.po b/packages/web/src/locales/zh-Hans.po
-index cb3e6894f..08f25b35a 100644
+index cb3e6894f..1df3302d3 100644
 --- a/packages/web/src/locales/zh-Hans.po
 +++ b/packages/web/src/locales/zh-Hans.po
-@@ -6755,3 +6755,143 @@ msgstr "你的观看历史和统计数据。"
+@@ -6755,3 +6755,147 @@ msgstr "你的观看历史和统计数据。"
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5699,6 +5763,10 @@ index cb3e6894f..08f25b35a 100644
 +#: src/app/settings/player.tsx
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "从 iOS 26 起，提升 1080p 以下直播频道的画质：SD 频道使用设备的超分辨率，720p 使用 Lanczos。提升画质的频道播放 Dolby Digital Plus Atmos 时不含高度声道，开头几秒可能在提升开始前播放。HDR 频道保持原样。从你切换到的下一个频道开始生效。回看节目也遵循此设置。"
++
++#: src/app/settings/apps.tsx
++msgid "Share"
++msgstr "分享"
 diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
 index 00fbc2e4f..405b20dc2 100644
 --- a/packages/web/src/styles.css

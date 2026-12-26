@@ -1,5 +1,5 @@
 diff --git a/packages/web/src/app/settings/apps.tsx b/packages/web/src/app/settings/apps.tsx
-index aedfc02..a05e370 100644
+index aedfc02..32ac32a 100644
 --- a/packages/web/src/app/settings/apps.tsx
 +++ b/packages/web/src/app/settings/apps.tsx
 @@ -25,6 +25,8 @@ import {
@@ -11,50 +11,40 @@ index aedfc02..a05e370 100644
  import { useServerInfo } from '@/lib/jellyfin/server-info';
  import { SettingsCard, SettingsRow } from './_components/settings-card';
  
-@@ -155,18 +157,48 @@ function DiscordCard({ discord }: { discord: AppDiscord }) {
+@@ -155,7 +157,28 @@ function DiscordCard({ discord }: { discord: AppDiscord }) {
  }
  
  export function AppSettingsSection() {
 -  const app = currentHost().settings;
 +  const host = currentHost();
 +  const app = host.settings;
-+  const server = useServerInfo();
-+  // The Apple TV app's tab opens its full log on a phone, and sends it to a server that takes
-+  // reports, as the other apps' Report a problem does (AIOStreamsTVOS).
-+  const tvos = appleTv();
++  // The Apple TV app's tab has its update notices, and its full log, which opens on a phone or goes to a
++  // server that takes reports (AIOStreamsTVOS).
++  if (appleTv())
++    return (
++      <>
++        <TvUpdateNoticeCard />
++        <SettingsCard>
++          {app && host.diagnostics && (
++            <DiagnosticsRow
++              diagnostics={host.diagnostics}
++              share={{
++                label: tvText('app.share'),
++                help: app.help,
++                open: app.open,
++              }}
++            />
++          )}
++        </SettingsCard>
++      </>
++    );
    return (
--    <SettingsCard>
--      <SettingsRow label={t`App settings`} help={app?.help}>
--        <Button
--          intent="gray-outline"
--          className="w-full rounded-full sm:w-auto"
--          onClick={app?.open}
-+    <>
-+      {tvos && <TvUpdateNoticeCard />}
-+      <SettingsCard>
-+        <SettingsRow
-+          label={tvos ? tvText('app.logLabel') : t`App settings`}
-+          help={app?.help}
-         >
--          <Trans>Open</Trans>
--        </Button>
--      </SettingsRow>
-+          <Button
-+            intent="gray-outline"
-+            className="w-full rounded-full sm:w-auto"
-+            onClick={app?.open}
-+          >
-+            <Trans>Open</Trans>
-+          </Button>
-+        </SettingsRow>
-+        {tvos && host.diagnostics && server.reports && (
-+          <DiagnosticsRow diagnostics={host.diagnostics} />
-+        )}
-+      </SettingsCard>
-+    </>
-+  );
-+}
-+
+     <SettingsCard>
+       <SettingsRow label={t`App settings`} help={app?.help}>
+@@ -171,6 +194,22 @@ export function AppSettingsSection() {
+   );
+ }
+ 
 +/** The Apple TV app's notice of a newer release as it opens, in its tab as the iOS app has it (AIOStreamsTVOS). */
 +function TvUpdateNoticeCard() {
 +  const [on, setOn] = useSetting(settings.app.updateNotice);
@@ -67,9 +57,53 @@ index aedfc02..a05e370 100644
 +        value={on}
 +        onValueChange={setOn}
 +      />
-     </SettingsCard>
-   );
- }
++    </SettingsCard>
++  );
++}
++
+ export function AppSection() {
+   const host = currentHost();
+   const server = useServerInfo();
+@@ -209,8 +248,11 @@ export function AppSection() {
+ 
+ function DiagnosticsRow({
+   diagnostics,
++  share,
+ }: {
+   diagnostics: NonNullable<Host['diagnostics']>;
++  /** The app's own way to hand the log over, in place of Copy. */
++  share?: { label: string; help: string; open(): void };
+ }) {
+   const server = useServerInfo();
+   const [sending, setSending] = React.useState(false);
+@@ -221,9 +263,10 @@ function DiagnosticsRow({
+     <SettingsRow
+       label={t`Report a problem`}
+       help={
+-        server.reports
++        share?.help ??
++        (server.reports
+           ? t`Sends this device's details and the app's recent log to the server, with a code to give whoever looks into it.`
+-          : t`Versions and the recent log, to paste into a bug report.`
++          : t`Versions and the recent log, to paste into a bug report.`)
+       }
+     >
+       <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+@@ -236,8 +279,13 @@ function DiagnosticsRow({
+             <Trans>Send report</Trans>
+           </Button>
+         )}
++        {share && (
++          <Button intent="gray-outline" className={button} onClick={share.open}>
++            {share.label}
++          </Button>
++        )}
+         {/* Nothing to paste into on a TV. */}
+-        {!currentHost().tv && (
++        {!share && !currentHost().tv && (
+           <Button
+             intent="gray-outline"
+             className={button}
 diff --git a/packages/web/src/lib/hosts/shell/android.ts b/packages/web/src/lib/hosts/shell/android.ts
 index e8cf77b..c3167f8 100644
 --- a/packages/web/src/lib/hosts/shell/android.ts
@@ -94,7 +128,7 @@ index e8cf77b..c3167f8 100644
    get downloads() {
      return appBridge()?.tv ? undefined : androidDownloads;
 diff --git a/packages/web/src/lib/hosts/shell/tvos-text.ts b/packages/web/src/lib/hosts/shell/tvos-text.ts
-index 6e096ce..f1444bb 100644
+index 6e096ce..bceb962 100644
 --- a/packages/web/src/lib/hosts/shell/tvos-text.ts
 +++ b/packages/web/src/lib/hosts/shell/tvos-text.ts
 @@ -9,8 +9,13 @@ import { i18n } from '@lingui/core';
@@ -102,7 +136,7 @@ index 6e096ce..f1444bb 100644
  const TEXT = {
    "en-GB": {
 +    "app.description": "Update notices, and diagnostics for a problem report",
-+    "app.logLabel": "App log",
++    "app.share": "Share",
 +    "app.logHelp": "Shares the app's logs and device details, for a problem report.",
      "row.seeAll": "See all",
      "about.tvosApp": "tvOS app",
@@ -116,7 +150,7 @@ index 6e096ce..f1444bb 100644
    },
    "ar": {
 +    "app.description": "إشعارات التحديث، والتشخيصات لتقرير عن مشكلة",
-+    "app.logLabel": "سجل التطبيق",
++    "app.share": "مشاركة",
 +    "app.logHelp": "يشارك سجلات التطبيق وتفاصيل الجهاز، لتقرير عن مشكلة.",
      "row.seeAll": "عرض الكل",
      "about.tvosApp": "تطبيق tvOS",
@@ -130,7 +164,7 @@ index 6e096ce..f1444bb 100644
    },
    "ca": {
 +    "app.description": "Avisos d'actualització i diagnòstics per a un informe de problema",
-+    "app.logLabel": "Registre de l'app",
++    "app.share": "Comparteix",
 +    "app.logHelp": "Comparteix els registres de l'app i els detalls del dispositiu, per a un informe de problema.",
      "row.seeAll": "Mostra-ho tot",
      "about.tvosApp": "Aplicació de tvOS",
@@ -144,7 +178,7 @@ index 6e096ce..f1444bb 100644
    },
    "de": {
 +    "app.description": "Update-Hinweise und Diagnosedaten für einen Problembericht",
-+    "app.logLabel": "App-Protokoll",
++    "app.share": "Teilen",
 +    "app.logHelp": "Teilt die Protokolle der App und Gerätedetails, für einen Problembericht.",
      "row.seeAll": "Alle anzeigen",
      "about.tvosApp": "tvOS-App",
@@ -158,7 +192,7 @@ index 6e096ce..f1444bb 100644
    },
    "el": {
 +    "app.description": "Ειδοποιήσεις ενημερώσεων και διαγνωστικά για αναφορά προβλήματος",
-+    "app.logLabel": "Αρχείο καταγραφής",
++    "app.share": "Κοινοποίηση",
 +    "app.logHelp": "Μοιράζεται τα αρχεία καταγραφής της εφαρμογής και τις λεπτομέρειες της συσκευής, για αναφορά προβλήματος.",
      "row.seeAll": "Προβολή όλων",
      "about.tvosApp": "Εφαρμογή tvOS",
@@ -172,7 +206,7 @@ index 6e096ce..f1444bb 100644
    },
    "es": {
 +    "app.description": "Avisos de actualización y diagnósticos para un informe de problema",
-+    "app.logLabel": "Registro de la app",
++    "app.share": "Compartir",
 +    "app.logHelp": "Comparte los registros de la app y los datos del dispositivo, para un informe de problema.",
      "row.seeAll": "Ver todo",
      "about.tvosApp": "App de tvOS",
@@ -186,7 +220,7 @@ index 6e096ce..f1444bb 100644
    },
    "fi": {
 +    "app.description": "Päivitysilmoitukset ja vianmääritystiedot ongelmaraporttia varten",
-+    "app.logLabel": "Sovelluksen loki",
++    "app.share": "Jaa",
 +    "app.logHelp": "Jakaa sovelluksen lokit ja laitteen tiedot ongelmaraporttia varten.",
      "row.seeAll": "Näytä kaikki",
      "about.tvosApp": "tvOS-sovellus",
@@ -200,7 +234,7 @@ index 6e096ce..f1444bb 100644
    },
    "fr": {
 +    "app.description": "Avis de mise à jour et diagnostics pour signaler un problème",
-+    "app.logLabel": "Journal de l'app",
++    "app.share": "Partager",
 +    "app.logHelp": "Partage les journaux de l'app et les détails de l'appareil, pour signaler un problème.",
      "row.seeAll": "Tout voir",
      "about.tvosApp": "App tvOS",
@@ -214,7 +248,7 @@ index 6e096ce..f1444bb 100644
    },
    "he": {
 +    "app.description": "התראות עדכון, ואבחון לדיווח על בעיה",
-+    "app.logLabel": "יומן האפליקציה",
++    "app.share": "שיתוף",
 +    "app.logHelp": "משתף את יומני האפליקציה ופרטי המכשיר, לדיווח על בעיה.",
      "row.seeAll": "הצג הכול",
      "about.tvosApp": "אפליקציית tvOS",
@@ -228,7 +262,7 @@ index 6e096ce..f1444bb 100644
    },
    "id": {
 +    "app.description": "Pemberitahuan pembaruan, dan diagnostik untuk laporan masalah",
-+    "app.logLabel": "Log aplikasi",
++    "app.share": "Bagikan",
 +    "app.logHelp": "Membagikan log aplikasi dan detail perangkat, untuk laporan masalah.",
      "row.seeAll": "Lihat semua",
      "about.tvosApp": "Aplikasi tvOS",
@@ -242,7 +276,7 @@ index 6e096ce..f1444bb 100644
    },
    "it": {
 +    "app.description": "Avvisi di aggiornamento e diagnostica per segnalare un problema",
-+    "app.logLabel": "Registro dell'app",
++    "app.share": "Condividi",
 +    "app.logHelp": "Condivide i registri dell'app e i dettagli del dispositivo, per segnalare un problema.",
      "row.seeAll": "Mostra tutto",
      "about.tvosApp": "App tvOS",
@@ -256,7 +290,7 @@ index 6e096ce..f1444bb 100644
    },
    "ms": {
 +    "app.description": "Notis kemas kini, dan diagnostik untuk laporan masalah",
-+    "app.logLabel": "Log aplikasi",
++    "app.share": "Kongsi",
 +    "app.logHelp": "Berkongsi log aplikasi dan butiran peranti, untuk laporan masalah.",
      "row.seeAll": "Lihat semua",
      "about.tvosApp": "Aplikasi tvOS",
@@ -270,7 +304,7 @@ index 6e096ce..f1444bb 100644
    },
    "nb": {
 +    "app.description": "Oppdateringsvarsler og diagnostikk for en problemrapport",
-+    "app.logLabel": "Applogg",
++    "app.share": "Del",
 +    "app.logHelp": "Deler appens logger og enhetsdetaljer, for en problemrapport.",
      "row.seeAll": "Se alle",
      "about.tvosApp": "tvOS-app",
@@ -284,7 +318,7 @@ index 6e096ce..f1444bb 100644
    },
    "nl": {
 +    "app.description": "Updatemeldingen en diagnostiek voor een probleemrapport",
-+    "app.logLabel": "App-logboek",
++    "app.share": "Delen",
 +    "app.logHelp": "Deelt de logboeken van de app en apparaatgegevens, voor een probleemrapport.",
      "row.seeAll": "Alles bekijken",
      "about.tvosApp": "tvOS-app",
@@ -298,7 +332,7 @@ index 6e096ce..f1444bb 100644
    },
    "pl": {
 +    "app.description": "Powiadomienia o aktualizacjach i diagnostyka do zgłoszenia problemu",
-+    "app.logLabel": "Dziennik aplikacji",
++    "app.share": "Udostępnij",
 +    "app.logHelp": "Udostępnia dzienniki aplikacji i dane urządzenia do zgłoszenia problemu.",
      "row.seeAll": "Zobacz wszystko",
      "about.tvosApp": "Aplikacja tvOS",
@@ -312,7 +346,7 @@ index 6e096ce..f1444bb 100644
    },
    "pt": {
 +    "app.description": "Avisos de atualização e diagnósticos para um relatório de problema",
-+    "app.logLabel": "Registo da app",
++    "app.share": "Partilhar",
 +    "app.logHelp": "Partilha os registos da app e os detalhes do dispositivo, para um relatório de problema.",
      "row.seeAll": "Ver tudo",
      "about.tvosApp": "App tvOS",
@@ -326,7 +360,7 @@ index 6e096ce..f1444bb 100644
    },
    "pt-BR": {
 +    "app.description": "Avisos de atualização e diagnósticos para um relatório de problema",
-+    "app.logLabel": "Registro do app",
++    "app.share": "Compartilhar",
 +    "app.logHelp": "Compartilha os registros do app e os detalhes do dispositivo, para um relatório de problema.",
      "row.seeAll": "Ver tudo",
      "about.tvosApp": "App tvOS",
@@ -340,7 +374,7 @@ index 6e096ce..f1444bb 100644
    },
    "ro": {
 +    "app.description": "Notificări de actualizare și diagnosticare pentru un raport de problemă",
-+    "app.logLabel": "Jurnalul aplicației",
++    "app.share": "Distribuie",
 +    "app.logHelp": "Partajează jurnalele aplicației și detaliile dispozitivului, pentru un raport de problemă.",
      "row.seeAll": "Vezi tot",
      "about.tvosApp": "Aplicația tvOS",
@@ -354,7 +388,7 @@ index 6e096ce..f1444bb 100644
    },
    "ru": {
 +    "app.description": "Уведомления об обновлениях и диагностика для отчёта о проблеме",
-+    "app.logLabel": "Журнал приложения",
++    "app.share": "Поделиться",
 +    "app.logHelp": "Отправляет журналы приложения и сведения об устройстве для отчёта о проблеме.",
      "row.seeAll": "Показать все",
      "about.tvosApp": "Приложение tvOS",
@@ -368,7 +402,7 @@ index 6e096ce..f1444bb 100644
    },
    "sl": {
 +    "app.description": "Obvestila o posodobitvah in diagnostika za poročilo o težavi",
-+    "app.logLabel": "Dnevnik aplikacije",
++    "app.share": "Deli",
 +    "app.logHelp": "Deli dnevnike aplikacije in podrobnosti naprave za poročilo o težavi.",
      "row.seeAll": "Prikaži vse",
      "about.tvosApp": "Aplikacija tvOS",
@@ -382,7 +416,7 @@ index 6e096ce..f1444bb 100644
    },
    "sv": {
 +    "app.description": "Uppdateringsaviseringar och diagnostik för en problemrapport",
-+    "app.logLabel": "Applogg",
++    "app.share": "Dela",
 +    "app.logHelp": "Delar appens loggar och enhetsuppgifter, för en problemrapport.",
      "row.seeAll": "Visa alla",
      "about.tvosApp": "tvOS-app",
@@ -396,7 +430,7 @@ index 6e096ce..f1444bb 100644
    },
    "tr": {
 +    "app.description": "Güncelleme bildirimleri ve sorun bildirimi için tanılama",
-+    "app.logLabel": "Uygulama günlüğü",
++    "app.share": "Paylaş",
 +    "app.logHelp": "Bir sorun bildirimi için uygulamanın günlüklerini ve cihaz ayrıntılarını paylaşır.",
      "row.seeAll": "Tümünü gör",
      "about.tvosApp": "tvOS uygulaması",
@@ -410,7 +444,7 @@ index 6e096ce..f1444bb 100644
    },
    "vi": {
 +    "app.description": "Thông báo cập nhật và chẩn đoán để báo cáo sự cố",
-+    "app.logLabel": "Nhật ký ứng dụng",
++    "app.share": "Chia sẻ",
 +    "app.logHelp": "Chia sẻ nhật ký của ứng dụng và thông tin thiết bị, để báo cáo sự cố.",
      "row.seeAll": "Xem tất cả",
      "about.tvosApp": "Ứng dụng tvOS",
@@ -424,7 +458,7 @@ index 6e096ce..f1444bb 100644
    },
    "zh-Hans": {
 +    "app.description": "更新提示，以及用于问题报告的诊断信息",
-+    "app.logLabel": "应用日志",
++    "app.share": "分享",
 +    "app.logHelp": "分享应用的日志和设备信息，用于问题报告。",
      "row.seeAll": "查看全部",
      "about.tvosApp": "tvOS 应用",

@@ -400,7 +400,7 @@ final class RootViewController: UIViewController, @preconcurrency RendererViewLi
         case "diagnostics":
             bridge.send(["type": "diagnostics", "text": diagnostics(web: message["web"] as? String, server: message["server"] as? String)])
         case "share-diagnostics":
-            // Settings > iOS app > Open: the log and device details, to send wherever the person likes.
+            // Settings > iOS app > Report a problem > Share: the log and device details, to send wherever the person likes.
             let share = UIActivityViewController(activityItems: [diagnostics(web: nil, server: nil)], applicationActivities: nil)
             share.popoverPresentationController?.sourceView = view
             share.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
