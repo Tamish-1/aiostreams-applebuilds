@@ -1081,7 +1081,7 @@ the page.
 | `App/Support`  | Identity, folders, the mpv.conf note, the app menu, the app's own answers, the Top Shelf list |
 | `TopShelf`     | The Top Shelf extension: Continue Watching and Next Up                 |
 | `Shared`       | What the app and the extension both read: the saved list               |
-| `../Shared`    | In the repository's root: what this app and the iPhone and iPad app are both built with (the subtitle index and first choice, picture subtitles' place, AVPlayer's captions, ASS handed to the page, live stream and catch-up addresses, playback health, YouTube trailers, licence texts) |
+| `../Shared`    | In the repository's root: what this app and the iPhone and iPad app are both built with (the subtitle index, first choice, picks and sync lines, picture subtitles' place, AVPlayer's captions, ASS handed to the page, live stream and catch-up addresses, playback health, YouTube trailers, licence texts) |
 | `../native/engine` | In the repository's root, for both apps: AIOStreams' torrent and usenet engine (its `host` crate at the release in `pins.env`, with `native/engine/patches/` applied) behind C functions, in Rust |
 | `Packages`     | `AetherHost`: AetherEngine at a pinned commit, for the app to link; `AIOEngine`: the engine's build and its Swift side |
 | `scripts`      | Building the web app into `WebBuild` and the engine into `Packages/AIOEngine` (both git-ignored); adding a release to the sideloading source |

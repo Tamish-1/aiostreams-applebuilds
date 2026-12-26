@@ -228,13 +228,6 @@ final class AetherPlayer {
     private var addedTracks: [(pageID: Int, engineID: Int, track: ExternalSubtitleTrack, pageURL: String?)] = []
     /// The id the next added subtitle is known to the page by: the engine's own, until a reopened load.
     private var nextAddedPageID = AetherEngine.externalSubtitleTrackIDBase
-    /// The page's `player-subtitle-lines` ask, asked again after a reopened load.
-    private var linesAsked: (id: String, onLines: ([Message]) -> Void)?
-    /// The lines already sent for it, so a reopened load sends only new ones, and whether the file's index's
-    /// lines were among them: a reopen can cancel the watch while it still waits on the index.
-    private var linesKept: (id: String, lines: SentLines, indexSent: Bool)?
-    /// The watch under way has sent the file's index's lines (`watchLines`).
-    private var indexLinesSent = false
     /// The last position the page was told, in its measure, which a reload read straight through resumes from.
     private var shownSeconds: Double = 0
     /// A live channel's rewind window, in whole seconds, as the page was last told (`liveRangeChanged`).
@@ -427,7 +420,7 @@ final class AetherPlayer {
         retryOnReturn = nil
         // A pick still settling was the last video's: a new one's tracks are numbered afresh, and a
         // reopened load puts the page's pick back itself (`restorePicks`).
-        cancelSubtitlePicks()
+        picker.cancel()
         let shift = seconds.flatMap { at in request.archive.map { (archive: $0, minute: Int(at / 60)) } }
         guard let url = URL(string: shift.map { $0.archive.address(from: $0.minute) } ?? request.url) else { return }
         // Each retry keeps the other's mark, so the two can't take turns on the same file.
@@ -491,7 +484,6 @@ final class AetherPlayer {
             // The page sends the next file's skips once it has loaded it.
             skipEnds = []
             health = PlaybackHealth()
-            linesAsked = nil
         }
         lastPickedOver = nil
         boxed = request.framed
@@ -501,14 +493,7 @@ final class AetherPlayer {
         // The page asks again for the next file's reference track; a reopened load asks for it itself
         // (`restorePicks`), as the engine's second subtitle channel goes with the load, and sends only the
         // lines the page hasn't had.
-        if reopen, let asked = linesAsked, watchedTrack != nil {
-            // A resumed watch started from what was kept, so what it has sent covers it.
-            let before = linesKept?.id == asked.id ? linesKept : nil
-            linesKept = (asked.id, sentLines, indexLinesSent || before?.indexSent == true)
-        } else if !reopen {
-            linesKept = nil
-        }
-        endLineWatch()
+        if reopen { lines.pause() } else { lines.stop() }
         subtitles.reset()
         // Full brightness until the new file's first picture says what the TV shows it in.
         subtitles.brightness = 1
@@ -1089,7 +1074,7 @@ final class AetherPlayer {
         let delay = subtitleDelaySeconds
         // The one shown, and the one the page's subtitle sync reads the lines of.
         let isText = engine.subtitleTracks.contains {
-            !$0.isExternal && ($0.id == engine.activeSubtitleTrackIndex || $0.id == watchedTrack) && !Self.isPictureCodec($0.codec)
+            !$0.isExternal && ($0.id == engine.activeSubtitleTrackIndex || $0.id == lines.track) && !SubtitleCodec.isPicture($0.codec)
         }
         let early = isText ? 60 : delay < -10 ? min(5 - delay, 60) : 0, late = max(60, delay + 5)
         if engine.maximumSubtitleAdvanceSeconds != early { engine.maximumSubtitleAdvanceSeconds = early }
@@ -1163,7 +1148,7 @@ final class AetherPlayer {
         case .off: listener?.playerState(["subtitle": NSNull()])
         }
         listener?.playerState(["audio": nullable(engine.activeAudioTrackIndex.map(String.init))])
-        if let asked = linesAsked { watchLines(track: asked.id, onLines: asked.onLines, resumed: true) }
+        lines.resume()
     }
 
     /// The engine's id for a subtitle the page knows by `id`: an added one's now, the file's own as they are.
@@ -1392,7 +1377,7 @@ final class AetherPlayer {
     func stop() {
         flushStartTiming()
         generation += 1
-        cancelSubtitlePicks()
+        picker.cancel()
         recoveryWait?.cancel()
         recoveryWait = nil
         retryOnReturn = nil
@@ -1408,7 +1393,7 @@ final class AetherPlayer {
             EngineLogBook.note(String(format: "[player] stopped: the page was told %.1f s, the clock read %.1f s",
                                       shownSeconds, engine.clock.currentTime))
         }
-        endLineWatch()
+        lines.stop()
         current = nil
         ended = true
         engine.stop()
@@ -1477,11 +1462,9 @@ final class AetherPlayer {
             switch subtitle {
             case .track(let id):
                 // The page's id, which an added subtitle's engine id may differ from (`addedTracks`).
-                if let index = Int(id) { pickSubtitleSettled(engineSubtitleID(index)) }
+                if let index = Int(id) { picker.pick(engineSubtitleID(index)) }
             case .off:
-                subtitlePickCheck?.cancel()
-                pendingSubtitlePick?.cancel()
-                pendingSubtitlePick = nil
+                picker.cancel()
                 engine.clearSubtitle()
             }
         }
@@ -1500,199 +1483,14 @@ final class AetherPlayer {
         }
     }
 
-    private var subtitlePickCheck: Task<Void, Never>?
-    private var pendingSubtitlePick: Task<Void, Never>?
-
-    /// Drops a pick still settling and a pick's check under way, as the video they were for goes.
-    private func cancelSubtitlePicks() {
-        pendingSubtitlePick?.cancel()
-        pendingSubtitlePick = nil
-        subtitlePickCheck?.cancel()
-        subtitlePickCheck = nil
-    }
-    /// `selectSubtitleAfresh`'s clear and pick are under way, so the page isn't told of the clear.
-    private var reselectingSubtitle = false
-
-    /**
-     * A pick of the file's own subtitle. The engine decodes embedded tracks from the session's packet store,
-     * asking the source for nothing. A bitmap track can also start its forward subtitle prefetcher, a side
-     * demuxer on the source; `checkPickedSubtitle` doesn't restart that work on an Xtream catch-up.
-     * Picks close together still settle into one, the last, so their decoders aren't rebuilt repeatedly.
-     */
-    private func pickSubtitleSettled(_ index: Int) {
-        pendingSubtitlePick?.cancel()
-        let now = CACurrentMediaTime()
-        let quiet = now - lastSubtitlePickAt >= Self.subtitlePickSettle
-        lastSubtitlePickAt = now
-        guard !quiet else {
-            pendingSubtitlePick = nil
-            engine.selectSubtitleTrack(index: index)
-            return checkPickedSubtitle(index)
-        }
-        subtitlePickCheck?.cancel()
-        let generation = generation
-        pendingSubtitlePick = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.subtitlePickSettle * 1_000_000_000))
-            // The same load's: a pick for the video before, made on the next, picked whatever track had its number.
-            guard let self, !Task.isCancelled, generation == self.generation,
-                  self.current != nil, !self.ended else { return }
-            self.pendingSubtitlePick = nil
-            self.lastSubtitlePickAt = CACurrentMediaTime()
-            if self.engine.activeSubtitleTrackIndex != index { self.engine.selectSubtitleTrack(index: index) }
-            self.checkPickedSubtitle(index)
-        }
-    }
-
-    private var lastSubtitlePickAt: CFTimeInterval = 0
-    /// Picks closer together than this are one run, of which only the last is made.
-    private static let subtitlePickSettle: TimeInterval = 0.8
-
-    /**
-     * A pick still missing its lines well after it was made: clearing it first drops the packet-store drainer
-     * and any forward subtitle prefetcher, then the pick builds them again at the playhead. The forward
-     * prefetcher is a source connection for bitmap tracks (and for an advance reach), so this last resort is
-     * not used on an Xtream catch-up (`checkPickedSubtitle`). Once per pick (`pickedSubtitleReads`).
-     */
-    private func selectSubtitleAfresh(_ index: Int) {
-        guard index < AetherEngine.externalSubtitleTrackIDBase, !engine.isLive,
-              engine.activeSubtitleTrackIndex != nil else {
-            return engine.selectSubtitleTrack(index: index)
-        }
-        reselectingSubtitle = true
-        engine.clearSubtitle()
-        engine.selectSubtitleTrack(index: index)
-        reselectingSubtitle = false
-    }
-
-    /**
-     * A subtitle of the file's own picked while it plays sometimes showed nothing. The engine decodes
-     * a picked track from the packets it has kept of every subtitle stream, around the playhead; mpv,
-     * in the desktop app, reads the stream again from the playhead on every pick instead (its
-     * "refresh" seek, the buffering you see there). Here a pick still missing a line it should show
-     * well after it was made starts the engine's subtitle reader again at the playhead, once
-     * (`selectSubtitleAfresh`). A seek to where the video is did nothing for the subtitles (Nov 9 report).
-     *
-     * With the file's subtitle index (`subtitleIndex()`, read once per file for the subtitle sync) the
-     * app knows when the track's lines are, and watches the pick until one of them is on screen
-     * (`watchPickedSubtitle`), reading again whenever a line is due and the engine has none there.
-     * Without an index, only a pick that has decoded no line at all `pickedSubtitleWait` later is read
-     * again. Each outcome goes in the app menu's log.
-     */
-    private func checkPickedSubtitle(_ index: Int) {
-        subtitlePickCheck?.cancel()
-        guard index < AetherEngine.externalSubtitleTrackIDBase, !engine.isLive,
-              engine.hasFirstFrameReadyForDisplay, let request = current,
-              request.archive == nil,
-              let track = engine.subtitleTracks.first(where: { $0.id == index }) else { return }
-        let generation = generation
-        let name = "track \(index) (\(track.codec), \(track.language ?? "no language"))"
-        subtitlePickCheck = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.pickedSubtitleLook * 1_000_000_000))
-            guard let self, self.pickStillCurrent(index, generation) else { return }
-            // Read once per file, a second or so the first time; the sync may have read it already.
-            let all = await self.subtitleIndex()
-            let indexed = self.current?.url == request.url ? all?[index] : nil
-            guard self.pickStillCurrent(index, generation) else { return }
-            if let indexed {
-                return await self.watchPickedSubtitle(index, generation: generation, name: name, lines: indexed)
-            } else {
-                guard !self.engine.isSeeking else { return }
-                try? await Task.sleep(nanoseconds: UInt64((Self.pickedSubtitleWait - Self.pickedSubtitleLook) * 1_000_000_000))
-                guard self.pickStillCurrent(index, generation), !self.engine.isSeeking else { return }
-                let lines = self.engine.subtitleCues.count
-                guard lines == 0 else {
-                    return EngineLogBook.note("[subtitles] \(name) picked: \(lines) lines decoded around the playhead")
-                }
-                EngineLogBook.note(String(format: "[subtitles] %@ picked: no line decoded in %.0f s and no index; starting its reader again at the playhead",
-                                          name, Self.pickedSubtitleWait))
-            }
-            self.selectSubtitleAfresh(index)
-            try? await Task.sleep(nanoseconds: UInt64(Self.pickedSubtitleRestartWait * 1_000_000_000))
-            guard self.pickStillCurrent(index, generation) else { return }
-            let at = self.engine.sourceTime
-            let shown = self.engine.subtitleCues.contains { $0.startTime <= at && $0.endTime > at }
-            EngineLogBook.note("[subtitles] \(name) after starting its reader again: \(self.engine.subtitleCues.count) lines decoded, "
-                + (shown ? "one on screen" : "none on screen"))
-        }
-    }
-
-    /**
-     * A pick's lines checked against the file's index as it plays, until one of them is on screen as the
-     * index has it or `pickedSubtitleWatch` has passed: a switch that showed nothing for a minute had
-     * lines due all along, so a look at the moment of the pick alone could miss it. Each line the engine
-     * hasn't decoded `pickedSubtitleDue` into it, twice running, starts the track's reader again at the
-     * playhead, at most `pickedSubtitleReads` times.
-     */
-    private func watchPickedSubtitle(_ index: Int, generation: Int, name: String,
-                                     lines: [(start: Double, end: Double)]) async {
-        let started = CACurrentMediaTime()
-        var reads = 0
-        var missed = 0
-        var reported = false
-        while pickStillCurrent(index, generation), CACurrentMediaTime() - started < Self.pickedSubtitleWatch {
-            if !engine.isSeeking, engine.state == .playing {
-                let now = engine.sourceTime
-                // A line under way long enough for its decode to have landed, and not about to end.
-                if let due = lines.first(where: { $0.start / 1000 <= now - Self.pickedSubtitleDue && $0.end / 1000 > now + 0.2 }) {
-                    let decoded = engine.subtitleCues
-                    if decoded.contains(where: { $0.startTime <= now && $0.endTime > now }) {
-                        return EngineLogBook.note(String(format: "[subtitles] %@ on screen at %.1f s, the file's line from %.1f s%@",
-                                                         name, now, due.start / 1000,
-                                                         reads > 0 ? ", after starting its reader again \(reads)×" : ""))
-                    }
-                    missed += 1
-                    // The plain pick's move to the playhead gets its own time first; a restart opens a connection.
-                    if missed >= 2, CACurrentMediaTime() - started >= Self.pickedSubtitleRestartAfter {
-                        missed = 0
-                        guard reads < Self.pickedSubtitleReads else {
-                            return EngineLogBook.note(String(format: "[subtitles] %@ still not on screen at %.1f s after starting its reader again %d×; %d lines decoded",
-                                                             name, now, reads, decoded.count))
-                        }
-                        reads += 1
-                        EngineLogBook.note(String(format: "[subtitles] %@: the file's line from %.1f s to %.1f s isn't decoded at %.1f s (%d lines are); starting its reader again at the playhead",
-                                                  name, due.start / 1000, due.end / 1000, now, decoded.count))
-                        selectSubtitleAfresh(index)
-                        // A new reader opens the file, finds its place and reads: seconds, not a tick.
-                        try? await Task.sleep(nanoseconds: UInt64(Self.pickedSubtitleRestartWait * 1_000_000_000))
-                        continue
-                    }
-                } else {
-                    missed = 0
-                }
-            }
-            if !reported {
-                reported = true
-                EngineLogBook.note("[subtitles] \(name) picked; watching for its lines against the file's index")
-            }
-            try? await Task.sleep(nanoseconds: UInt64(Self.pickedSubtitleStep * 1_000_000_000))
-        }
-        guard pickStillCurrent(index, generation) else { return }
-        EngineLogBook.note(String(format: "[subtitles] %@: no line of the file's was due in %.0f s of watching",
-                                  name, Self.pickedSubtitleWatch))
-    }
-
-    private func pickStillCurrent(_ index: Int, _ generation: Int) -> Bool {
-        !Task.isCancelled && generation == self.generation && current != nil && !ended
-            && engine.activeSubtitleTrackIndex == index
-    }
-
-    /// How long after a pick the app looks for its line, against the file's index.
-    private static let pickedSubtitleLook: TimeInterval = 0.75
-    /// A line starting this soon after the playhead counts as due now.
-    private static let pickedSubtitleDue: TimeInterval = 0.75
-    /// Without an index, how long a pick has to decode any line before the stream is read again for it.
-    private static let pickedSubtitleWait: TimeInterval = 2
-    /// How long a pick's lines are watched for, against the index.
-    private static let pickedSubtitleWatch: TimeInterval = 120
-    /// How often they're looked at.
-    private static let pickedSubtitleStep: TimeInterval = 0.5
-    /// Restarts of the subtitle reader for one pick, at most: each opens a connection to the source.
-    private static let pickedSubtitleReads = 1
-    /// How long a restarted subtitle reader gets to open the file, find the playhead and read before
-    /// the pick is looked at again (the engine's own budgets: 8 s each for its index read and its seek).
-    private static let pickedSubtitleRestartWait: TimeInterval = 8
-    /// How long a pick's plain move gets before its reader is restarted.
-    private static let pickedSubtitleRestartAfter: TimeInterval = 6
+    /// The page's picks of the file's own subtitles.
+    private lazy var picker = SubtitlePicker(
+        engine: engine,
+        lines: { [weak self] in await self?.subtitleIndex()?[$0] },
+        isOpen: { [weak self] in self.map { $0.current != nil && !$0.ended } ?? false },
+        isCatchUp: { [weak self] in self?.current?.archive != nil },
+        note: { EngineLogBook.note("[subtitles] \($0)") }
+    )
 
     /// Where the page's skips end (intro, recap, credits), in ms. The engine fetches the bytes each
     /// lands on ahead of the skip while the link has room, as the Android app's player does, so the
@@ -2148,8 +1946,9 @@ final class AetherPlayer {
         if !isBoxed, let pick = fullScreenPick {
             switch pick {
             case .track(let id):
-                if let index = Int(id) { pickSubtitleSettled(engineSubtitleID(index)) }
+                if let index = Int(id) { picker.pick(engineSubtitleID(index)) }
             case .off:
+                picker.cancel()
                 engine.clearSubtitle()
             }
             return
@@ -2387,7 +2186,7 @@ final class AetherPlayer {
         engine.$activeSubtitleTrackIndex
             .removeDuplicates()
             .sink { [weak self] index in
-                guard let self, self.current != nil, !self.reselectingSubtitle, !self.restoringPicks else { return }
+                guard let self, self.current != nil, !self.picker.reselecting, !self.restoringPicks else { return }
                 // An added subtitle by the page's id for it (`addedTracks`).
                 self.listener?.playerState(["subtitle": nullable(index.map { String(self.pageSubtitleID($0)) })])
             }
@@ -2631,52 +2430,15 @@ final class AetherPlayer {
     // MARK: Reference lines
 
     /// The file's own subtitle track the page is lining an added one up against, decoded beside the one
-    /// shown and never drawn, and the lines already handed over.
-    private var watchedTrack: Int?
-    private var sentLines = SentLines()
-    private var lineWatch: AnyCancellable?
-
-    /**
-     * The lines sent to the page's sync, each with the load that decoded it. Within a load a line is the same
-     * line only at the same times. Across a catch-up's reopened loads, whose clocks the minute offset only
-     * brings near (a panel starts "minute m" at a packet near it, not on it), one starting within
-     * `tolerance` with a like length is taken for the same, so the page doesn't get a stretch twice at two
-     * offsets. A picture line goes by its start alone.
-     */
-    private struct SentLines {
-        private var buckets: [Int: [(start: Double, end: Double?, load: Int)]] = [:]
-        private(set) var count = 0
-        /// The load lines are being decoded on now, counted from the watch's first.
-        var load = 0
-        static let tolerance: Double = 1.5
-        static let exact: Double = 0.05
-        static let lengthTolerance: Double = 0.25
-
-        /// Records the line; false when it was sent already.
-        mutating func insert(start: Double, end: Double?) -> Bool {
-            let key = Int(start.rounded(.down))
-            for bucket in (key - 2)...(key + 2) {
-                for line in buckets[bucket] ?? [] {
-                    let sameLoad = line.load == load
-                    guard abs(line.start - start) <= (sameLoad ? Self.exact : Self.tolerance) else { continue }
-                    switch (end, line.end) {
-                    case (nil, nil):
-                        return false
-                    case let (end?, sentEnd?):
-                        if abs((sentEnd - line.start) - (end - start)) <= (sameLoad ? Self.exact : Self.lengthTolerance) {
-                            return false
-                        }
-                    default:
-                        continue
-                    }
-                }
-            }
-            buckets[key, default: []].append((start, end, load))
-            count += 1
-            return true
-        }
-    }
-    private var indexWatch: Task<Void, Never>?
+    /// shown and never drawn.
+    private lazy var lines = SubtitleLines(
+        engine: engine,
+        indexed: { [weak self] in await self?.subtitleIndex()?[$0] },
+        isCatchUp: { [weak self] in self?.current?.archive != nil },
+        offset: { [weak self] in self?.timeshiftOffset ?? 0 },
+        changed: { [weak self] in self?.applySubtitleReach() },
+        note: { EngineLogBook.note("[sync] \($0)") }
+    )
     /// The file's subtitle index, read once per file (`SubtitleIndex`); nil inside for a file without one.
     private var fileIndex: (url: String, timelines: Task<[SubtitleIndex.Timeline]?, Never>)?
 
@@ -2724,7 +2486,7 @@ final class AetherPlayer {
             return nil
         }
         // Said, as a pairing the kinds disagree on may be off by a track, though it's used as theirs is.
-        if !zip(own, timelines).allSatisfy({ Self.isPictureCodec($0.codec) == $1.isPicture }) {
+        if !zip(own, timelines).allSatisfy({ SubtitleCodec.isPicture($0.codec) == $1.isPicture }) {
             EngineLogBook.note("[sync] the file's index pairs with the player's subtitles by count, their kinds differing: \(listed)")
         }
         return Dictionary(uniqueKeysWithValues: zip(own, timelines).map { ($0.id, $1.lines) })
@@ -2734,162 +2496,15 @@ final class AetherPlayer {
         engine.subtitleTracks.filter { !$0.isExternal }.sorted { $0.id < $1.id }
     }
 
-    /**
-     * The page's `player-subtitle-lines`: the times of `id`'s lines, for its automatic subtitle sync,
-     * which compares them with an added subtitle's. All at once from the file's index where it has
-     * one; otherwise, and for a text track also, as the engine decodes the track on its second
-     * subtitle channel, so what's on screen is untouched. Nil, or a track that isn't the file's own,
-     * stops.
-     */
-    /// `resumed`: asked again after a reopened load (`restorePicks`), sending only the lines the page hasn't had.
-    func watchLines(track id: String?, onLines: @escaping ([Message]) -> Void, resumed: Bool = false) {
-        endLineWatch()
-        linesAsked = id.map { ($0, onLines) }
-        // After a reopened load, the index's lines go only if the earlier watch didn't get to send them.
-        var indexAlreadySent = false
-        if resumed, let kept = linesKept, kept.id == id {
-            sentLines = kept.lines
-            // Lines from here are another load's, matched to the kept ones with `SentLines.tolerance`.
-            sentLines.load += 1
-            indexAlreadySent = kept.indexSent
-            indexLinesSent = kept.indexSent
-        } else {
-            linesKept = nil
-        }
-        guard let id else { return }
-        // Each step in the app menu's log, so a sync that never settles shows where it stopped.
-        guard let request = current, !ended else {
+    /// The page's `player-subtitle-lines`: the times of `id`'s lines, for its automatic subtitle sync, which
+    /// compares them with an added subtitle's (`SubtitleLines`). Nil, or with nothing playing, stops.
+    func watchLines(track id: String?, onLines: @escaping ([Message]) -> Void) {
+        guard let id else { return lines.stop() }
+        guard let index = Int(id), current != nil, !ended else {
+            lines.stop()
             return EngineLogBook.note("[sync] the page asked for track \(id)'s lines with nothing playing")
         }
-        guard let index = Int(id),
-              let track = engine.subtitleTracks.first(where: { $0.id == index && !$0.isExternal }) else {
-            return EngineLogBook.note("[sync] the page asked for track \(id)'s lines, which isn't one of the file's own")
-        }
-        // Text tracks decode from the session's packet store. A picture track additionally starts the engine's
-        // forward subtitle prefetcher, a second source connection a one-connection catch-up panel may refuse.
-        guard request.archive == nil || !Self.isPictureCodec(track.codec) else {
-            linesAsked = nil
-            return EngineLogBook.note("[sync] no second read of catch-up picture subtitle track \(id)")
-        }
-        watchedTrack = index
-        applySubtitleReach()
-        let pictures = Self.isPictureCodec(track.codec)
-        /*
-         * Every line from the file's index at once where it has one, as AIOStreams' desktop and Android
-         * apps send them: the page's match then has the whole file and settles in a moment, a subtitle
-         * timed for another frame rate included, whose drift a few minutes of lines hide. A text track's
-         * lines then come from the engine's decode as well, for any the index leaves out; a picture
-         * track's come from the index alone, as its decoded ends can still change after it shows.
-         */
-        indexWatch = Task { [weak self] in
-            let indexed = await self?.subtitleIndex()?[index]
-            guard let self, !Task.isCancelled, self.watchedTrack == index else { return }
-            // Any lines the index has, as the desktop and Android apps send them; after a reopened load the
-            // page has had them already.
-            if let indexed, !indexed.isEmpty {
-                if !indexAlreadySent {
-                    EngineLogBook.note(String(format: "[sync] %d lines of track %d from the file's index sent to the page, %.1f s to %.1f s",
-                                              indexed.count, index, (indexed.first?.start ?? 0) / 1000, (indexed.last?.end ?? 0) / 1000))
-                    onLines(indexed.map { line -> Message in ["startMs": line.start, "endMs": line.end] })
-                    self.indexLinesSent = true
-                }
-                if pictures { return }
-            }
-            EngineLogBook.note("[sync] reading track \(index)'s lines (\(track.codec), \(track.language ?? "no language")) for the page's subtitle sync")
-            self.watchDecoded(index: index, pictures: pictures, onLines: onLines)
-        }
-    }
-
-    /// The lines of the file's own track `index` as the engine's second subtitle channel decodes them.
-    /// The lines go to the page on the programme's time: a catch-up's archive asked for from a later minute
-    /// starts its own at zero (`timeshiftOffset`), as the index's lines and the page's added subtitles don't.
-    private func watchDecoded(index: Int, pictures: Bool, onLines: @escaping ([Message]) -> Void) {
-        engine.selectSecondarySubtitleTrack(index: index)
-        let offset = timeshiftOffset
-        var reported = 0
-        var long = 0
-        var skipped = 0
-        var lastPlayhead: Double?
-        /*
-         * A picture subtitle (PGS, DVD, DVB) has no end of its own. The engine publishes each with an
-         * open placeholder end (49.7 days) and closes it later from the next packet on its stream, and
-         * that end can still shorten after a later picture shows: the engine withholds an end it can't
-         * vouch for yet, takes an upper bound across a stretch it hasn't read, and leaves a second
-         * picture of the same display set open. The page keeps the first end it gets for a line and
-         * drops any longer than 12 s, so taking each picture as soon as a later one came lost those
-         * lines or stretched them into the gap after, and the match never came out sure of itself.
-         * A picture goes once the playhead has passed its end, as the engine has read past it by
-         * then, one line for all the pictures of a display set. A text line's end is its own from
-         * the first.
-         */
-        lineWatch = engine.$secondarySubtitleCues
-            .combineLatest(engine.clock.$sourceTime)
-            .sink { [weak self] cues, playhead in
-                guard let self, self.watchedTrack == index else { return }
-                // A jump: pictures behind the new position may be closed at the landing rather than
-                // their own end, so the ones not sent yet stay out.
-                let jumped = lastPlayhead.map { abs(playhead - $0) > Self.lineJumpSeconds } ?? false
-                lastPlayhead = playhead
-                var lines: [(start: Double, end: Double)] = []
-                if pictures {
-                    // A display set's pictures share its start; the line ends with the last of them.
-                    var ends: [Double: Double] = [:]
-                    for cue in cues where cue.endTime > cue.startTime {
-                        let open = cue.endTime - cue.startTime >= Self.openEndedSeconds
-                        ends[cue.startTime] = max(ends[cue.startTime] ?? 0, open ? .infinity : cue.endTime)
-                    }
-                    for (start, end) in ends where start < playhead {
-                        if jumped {
-                            if self.sentLines.insert(start: start + offset, end: nil) { skipped += 1 }
-                            continue
-                        }
-                        guard end <= playhead, self.sentLines.insert(start: start + offset, end: nil) else { continue }
-                        lines.append((start + offset, end + offset))
-                    }
-                } else {
-                    for cue in cues where cue.endTime > cue.startTime
-                        && cue.endTime - cue.startTime < Self.openEndedSeconds {
-                        // Cues come again as the decoded window moves; each line goes once.
-                        let start = cue.startTime + offset, end = cue.endTime + offset
-                        guard self.sentLines.insert(start: start, end: end) else { continue }
-                        lines.append((start, end))
-                    }
-                }
-                guard !lines.isEmpty else { return }
-                long += lines.filter { $0.end - $0.start > Self.longestLineSeconds }.count
-                // The first lines, then at 30 and 60, where the page tries a match (30 lines over a minute, 60 to
-                // stand alone), then every hundred.
-                let count = self.sentLines.count - skipped
-                if reported == 0 || (reported < 30 && count >= 30) || (reported < 60 && count >= 60)
-                    || count / 100 > reported / 100 {
-                    reported = count
-                    EngineLogBook.note(String(format: "[sync] %d lines of track %d sent to the page, from %.1f s to %.1f s (playing at %.1f s); %d longer than 12 s, %d left out at jumps",
-                                              reported, index, lines.map(\.start).min() ?? 0, lines.map(\.end).max() ?? 0,
-                                              playhead, long, skipped))
-                }
-                onLines(lines.sorted { $0.start < $1.start }.map { line -> Message in
-                    ["startMs": line.start * 1000, "endMs": line.end * 1000]
-                })
-            }
-    }
-
-    /// The engine's open end for a line whose end hasn't come, an hour being past any authored one.
-    private static let openEndedSeconds: Double = 3600
-    /// The page's longest line; longer ones it takes for signs or songs and leaves out of the match.
-    private static let longestLineSeconds: Double = 12
-    /// A playhead move between two of the clock's ticks that only a seek makes.
-    private static let lineJumpSeconds: Double = 3
-
-    private func endLineWatch() {
-        indexWatch?.cancel()
-        indexWatch = nil
-        lineWatch = nil
-        sentLines = SentLines()
-        indexLinesSent = false
-        guard watchedTrack != nil else { return }
-        watchedTrack = nil
-        applySubtitleReach()
-        engine.clearSecondarySubtitle()
+        lines.start(index) { onLines($0) }
     }
 
     private func reportTracks() {
@@ -2963,11 +2578,6 @@ final class AetherPlayer {
         case "libdav1d": return "av1"
         default: return codec
         }
-    }
-
-    /// A picture subtitle, by the engine's decoder name or FFmpeg's descriptor name.
-    static func isPictureCodec(_ codec: String) -> Bool {
-        ["pgssub", "dvdsub", "dvbsub", "hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle"].contains(codec.lowercased())
     }
 
     private func reportChapters() {

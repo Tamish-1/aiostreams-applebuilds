@@ -307,16 +307,17 @@ final class PlayerChannel {
         picker = SubtitlePicker(
             engine: engine,
             lines: { [weak self] in await self?.subtitleTimelines()?[$0] },
-            checks: { [weak self] in
-                guard let self else { return false }
-                return !self.engine.isLive && self.archive == nil
-            }
+            isOpen: { [weak self] in self?.hasMedia == true },
+            isCatchUp: { [weak self] in self?.archive != nil },
+            note: { AppLog.info("subtitles", $0) }
         )
         lines = SubtitleLines(
             engine: engine,
             indexed: { [weak self] in await self?.subtitleTimelines()?[$0] },
+            isCatchUp: { [weak self] in self?.archive != nil },
             offset: { [weak self] in self?.archiveOffset ?? 0 },
-            changed: { [weak self] in self?.applySubtitleReach() }
+            changed: { [weak self] in self?.applySubtitleReach() },
+            note: { AppLog.info("subtitles", "sync: \($0)") }
         )
         observe()
         overlay.page.send = send
@@ -351,18 +352,12 @@ final class PlayerChannel {
         // whose panel may refuse the second read: its lines come as the video's own read passes them.
         let synced = archive == nil ? lines.track : nil
         let isText = engine.subtitleTracks.contains {
-            !$0.isExternal && ($0.id == engine.activeSubtitleTrackIndex || $0.id == synced) && !Self.isPictureCodec($0.codec)
+            !$0.isExternal && ($0.id == engine.activeSubtitleTrackIndex || $0.id == synced) && !SubtitleCodec.isPicture($0.codec)
         }
         let early = isText ? 60 : delay < -10 ? min(5 - delay, 60) : 0, late = max(60, delay + 5)
         if engine.maximumSubtitleAdvanceSeconds != early { engine.maximumSubtitleAdvanceSeconds = early }
         if engine.maximumSubtitleDelaySeconds != late { engine.maximumSubtitleDelaySeconds = late }
     }
-
-    /// Subtitles that are pictures, as the engine names their codecs.
-    private static let pictureCodecs: Set<String> = [
-        "pgssub", "dvdsub", "dvbsub", "hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle",
-    ]
-    static func isPictureCodec(_ codec: String) -> Bool { pictureCodecs.contains(codec.lowercased()) }
 
     /// The page's subtitle pick again, where a load of the engine's own dropped it.
     private func keepSubtitle() {
@@ -1446,7 +1441,7 @@ final class PlayerChannel {
                 lines.stop()
                 break
             }
-            lines.start(index, catchUp: archive != nil) { [weak self] found in
+            lines.start(index) { [weak self] found in
                 self?.send(["type": "player-subtitle-lines", "track": track, "lines": found])
             }
         // The page writes the readout from these, as it does for the Android app's ExoPlayer.
@@ -2043,7 +2038,7 @@ final class PlayerChannel {
             AppLog.info("subtitles", "the file's index doesn't pair with its tracks: \(listed)")
             return nil
         }
-        if !zip(own, timelines).allSatisfy({ Self.isPictureCodec($0.codec) == $1.isPicture }) {
+        if !zip(own, timelines).allSatisfy({ SubtitleCodec.isPicture($0.codec) == $1.isPicture }) {
             AppLog.info("subtitles", "the file's index pairs by count, the kinds differing: \(listed)")
         }
         return Dictionary(uniqueKeysWithValues: zip(own, timelines).map { ($0.id, $1.lines) })
