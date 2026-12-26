@@ -483,7 +483,7 @@ extension PictureInPicture: AVPictureInPictureControllerDelegate {
                 putBackDisplayMode()
             } else {
                 // The window kept the engine running as the app left; closed out there, tvOS suspends the
-                // app now, and its sockets go. Stopped as on leaving, so the page opens it again on return.
+                // app now, and its sockets go. It stops as on leaving, and opens the stream again on return.
                 EngineStreams.shared.leftScreen(playingInWindow: false)
             }
             send(["type": "pip", "value": false])

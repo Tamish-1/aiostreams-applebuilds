@@ -30,8 +30,8 @@ index 3dc6ab2..e10142e 100644
  import { PlaybackReporter } from '@/lib/playback/reporter';
  import { usePlaybackBrightness } from '@/lib/playback/brightness';
  import { currentHost } from '@/lib/hosts';
--import { appLog, onEngineRestarted } from '@/lib/hosts/shell/bridge';
-+import { appLog, appleTv, onEngineRestarted } from '@/lib/hosts/shell/bridge';
+-import { appLog } from '@/lib/hosts/shell/bridge';
++import { appLog, appleTv } from '@/lib/hosts/shell/bridge';
  import { useFeature } from '@/lib/jellyfin/server-info';
  import {
    leaveFullscreen,

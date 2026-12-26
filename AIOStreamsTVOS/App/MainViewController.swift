@@ -564,7 +564,7 @@ final class MainViewController: UIViewController, PressWatcher {
         // The torrent and usenet engine's, by prefix as the Android app routes them, so a new one upstream
         // adds reaches it; it answers through `EngineStreams.toPage`.
         if ["stream-", "torrent-", "engine-"].contains(where: type.hasPrefix) {
-            if let json = JSON.string(message) { EngineStreams.shared.send(json, type: type) }
+            if let json = JSON.string(message) { EngineStreams.shared.send(json, type: type, id: message.text("id")) }
             return
         }
         switch type {
@@ -1633,15 +1633,16 @@ final class MainViewController: UIViewController, PressWatcher {
         EngineStreams.shared.leftScreen(playingInWindow: pip?.active == true)
     }
 
+    /// Before `appDidBecomeActive`: the engine's streams start opening again as early as they can.
+    func appWillEnterForeground() {
+        EngineStreams.shared.cameBack()
+    }
+
     /// The player opens a video again that tvOS made it let go of in the background (`AetherPlayer`);
     /// a picture-in-picture window comes back into the app.
     func appDidBecomeActive() {
         pip?.appDidBecomeActive()
         focusPage()
-        // What the engine served is gone: the page opens it again, where it was (patches/web/0110).
-        if EngineStreams.shared.takeStoppedWhileAway() {
-            sendToPage(["type": "tvos-engine-restarted"])
-        }
         // Siri's seek can come just after it closes, so the pause is remembered a moment longer.
         let generation = overlayGeneration
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.overlaySeekWait) { [weak self] in

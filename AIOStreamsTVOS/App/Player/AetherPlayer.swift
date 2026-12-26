@@ -165,6 +165,14 @@ final class AetherPlayer {
     }
     /// A retry that came due while the app was in the background, made as it comes back (`becameActive`).
     private var retryOnReturn: (request: LoadRequest, seconds: Double)?
+    /// The address the video was loaded from: a torrent's or usenet release's can move from the one the page has
+    /// for it (`EngineStreams.current`), and an archive's names a minute.
+    private var loadedAddress: String?
+    /// The video's stream has stopped and is being opened again (`EngineStreams`): it's loaded where it was once it
+    /// is (`streamMoved`), and until then the old address's errors mean nothing.
+    private var awaitsStream = false
+    /// A video the page loaded while its stream was being opened again.
+    private var pendingLoad: LoadRequest?
     /**
      * The load under way picks up the same video at another place: a catch-up asked for again from another
      * minute of its archive, for a seek outside what its read holds or after its stream broke off. The page
@@ -361,6 +369,7 @@ final class AetherPlayer {
             }
         }
         readOutput()
+        EngineStreams.shared.moved = { [weak self] in self?.streamMoved($0) }
     }
 
     private var observers: [NSObjectProtocol] = []
@@ -376,7 +385,45 @@ final class AetherPlayer {
             warm(request)
             return
         }
+        if EngineStreams.shared.isMoving(request.url) {
+            if current != nil { stop() }
+            pendingLoad = request
+            EngineLogBook.note("[player] the video's stream is being opened again; it loads then")
+            listener?.playerState(["idle": false, "buffering": true, "positionMs": request.startMs])
+            return
+        }
         start(request)
+    }
+
+    // MARK: Torrent and usenet streams (`EngineStreams`)
+
+    /// The video's stream isn't there now and is being opened again: the page sees buffering meanwhile.
+    private func waitsForStream() -> Bool {
+        guard let current, !ended, EngineStreams.shared.isMoving(current.url) else { return false }
+        if !awaitsStream {
+            awaitsStream = true
+            landing += 1
+            EngineLogBook.note("[player] waiting at \(Int(shownSeconds)) s for the video's stream to open again")
+        }
+        listener?.playerState(["buffering": true])
+        return true
+    }
+
+    /// A stream is open again at another address, or can't be, and then loading the old one says so to the page.
+    private func streamMoved(_ address: String) {
+        if let pending = pendingLoad, pending.url == address { return start(pending) }
+        // Back but not in front yet, `becameActive` loads it.
+        guard let current, !ended, current.url == address, !leftWithFile,
+              awaitsStream || EngineStreams.shared.current(address) != loadedAddress else { return }
+        reopenStream()
+    }
+
+    /// The same video going on from its stream's new address, where it was, playing or paused.
+    private func reopenStream() {
+        guard var request = current else { return }
+        EngineLogBook.note("[player] the video's stream opened again: on from \(Int(shownSeconds)) s\(paused ? ", paused" : "")")
+        request.startMs = shownSeconds * 1000
+        start(request, reopen: true)
     }
 
     private func warm(_ request: LoadRequest) {
@@ -422,7 +469,12 @@ final class AetherPlayer {
         // reopened load puts the page's pick back itself (`restorePicks`).
         picker.cancel()
         let shift = seconds.flatMap { at in request.archive.map { (archive: $0, minute: Int(at / 60)) } }
-        guard let url = URL(string: shift.map { $0.archive.address(from: $0.minute) } ?? request.url) else { return }
+        // An engine's stream from where it is now, which can differ from the address the page has for it.
+        let address = shift.map { $0.archive.address(from: $0.minute) } ?? EngineStreams.shared.current(request.url)
+        guard let url = URL(string: address) else { return }
+        loadedAddress = address
+        awaitsStream = false
+        pendingLoad = nil
         // Each retry keeps the other's mark, so the two can't take turns on the same file.
         reloadedAsLive = asLive || (sequential && reloadedAsLive)
         liveOnAVPlayer = onAVPlayer
@@ -442,9 +494,10 @@ final class AetherPlayer {
             keepLastVideo(ending: onAVPlayer ? "loaded again on AVPlayer for its sound"
                 : asLive ? "loaded again as live"
                 : shift != nil ? "loaded again from a later minute of its archive, for a seek"
+                : reopen ? "loaded again from its stream's new address"
                 : "another video took its place")
-            // The same channel goes on, or the same programme for a seek: the page isn't told it stopped.
-            if !onAVPlayer && shift == nil { listener?.playerEnded(reason: "stop", error: nil, cause: nil, status: nil) }
+            // The same video goes on: the page isn't told it stopped.
+            if !onAVPlayer && shift == nil && !reopen { listener?.playerEnded(reason: "stop", error: nil, cause: nil, status: nil) }
         }
         // The page's seek bar runs over this channel's window, which goes with it.
         if lastLiveRange != nil {
@@ -454,7 +507,7 @@ final class AetherPlayer {
         heldWhileBoxed = [:]
         durationSent = false
         // The page names the new video once it starts (`now-playing`).
-        if !asLive && !onAVPlayer && !sequential { title = nil }
+        if !asLive && !onAVPlayer && !sequential && !reopen { title = nil }
         flushStartTiming()
         generation += 1
         let generation = generation
@@ -484,10 +537,10 @@ final class AetherPlayer {
             // The page sends the next file's skips once it has loaded it.
             skipEnds = []
             health = PlaybackHealth()
+            boxed = request.framed
+            fullScreenPick = nil
         }
         lastPickedOver = nil
-        boxed = request.framed
-        fullScreenPick = nil
         lastBuffered = []
         refusedStatus = nil
         // The page asks again for the next file's reference track; a reopened load asks for it itself
@@ -1188,7 +1241,7 @@ final class AetherPlayer {
     }
 
     private func failed(_ error: String) {
-        guard !ended else { return }
+        guard !ended, !waitsForStream() else { return }
         keepLastVideo(ending: "failed: \(error)")
         ended = true
         // An HLS playlist the live check took for a finished video, which AVPlayer then gave up on, as it
@@ -1381,6 +1434,9 @@ final class AetherPlayer {
         recoveryWait?.cancel()
         recoveryWait = nil
         retryOnReturn = nil
+        loadedAddress = nil
+        awaitsStream = false
+        pendingLoad = nil
         landingHold = false
         restoringPicks = false
         holdingForLink = false
@@ -1410,7 +1466,8 @@ final class AetherPlayer {
         if let paused = change.paused {
             self.paused = paused
             // Held for the link, play waits for `releaseHold`, which reads `paused`.
-            if current != nil, !holdingForLink {
+            // Nor for a stream being opened again, which loads as `paused` says.
+            if current != nil, !holdingForLink, !awaitsStream {
                 if paused { engine.pause() } else { engine.play() }
             }
             listener?.playerState(["paused": paused])
@@ -1431,6 +1488,8 @@ final class AetherPlayer {
             // By its index, which a load under way may not list yet; the language is for the index's fallback.
             pageAudio = (index, engine.audioTracks.first { $0.id == index }?.language
                 ?? (pageAudio?.id == index ? pageAudio?.language : nil))
+            // A stream being opened again loads with it (`audioSourceStreamIndex`).
+            if awaitsStream { return applyRest(change) }
             if let request = current, request.archive != nil, !engine.isLive,
                engine.isSequentialOrigin || reloadedSequentially {
                 // A catch-up read straight through: the engine can't switch its audio, which would read it again
@@ -1601,8 +1660,19 @@ final class AetherPlayer {
     /// `exact`: on the very second, where the software player would land on a keyframe up to 10 s away (AV1), which
     /// is quicker but wrong for the end of an intro. Every other route is exact either way.
     func seek(_ positionMs: Double, exact: Bool = false) {
-        guard let request = current else { return }
         let seconds = max(0, positionMs / 1000)
+        if pendingLoad != nil {
+            pendingLoad?.startMs = seconds * 1000
+            listener?.playerState(["positionMs": seconds * 1000])
+            return
+        }
+        guard let request = current else { return }
+        // Its stream is being opened again: it loads from there.
+        if awaitsStream {
+            shownSeconds = seconds
+            listener?.playerState(["positionMs": seconds * 1000])
+            return
+        }
         seekBegan = ProcessInfo.processInfo.systemUptime
         seekTarget = seconds
         landing += 1
@@ -2340,6 +2410,8 @@ final class AetherPlayer {
         case .paused:
             listener?.playerState(["paused": true])
         case .ended:
+            // The end of a read cut off, not the video's.
+            if waitsForStream() { return }
             // A catch-up of a programme still on air reads on in its archive rather than ending.
             if readOnInArchive() { return }
             keepLastVideo(ending: "played to the end")
@@ -2407,7 +2479,7 @@ final class AetherPlayer {
         case .playing, .paused, .seeking: break
         default: return
         }
-        guard current != nil, !ended, !landingHold else { return }
+        guard current != nil, !ended, !landingHold, !awaitsStream else { return }
         // A catch-up's archive from a later minute plays from its own zero.
         let offset = timeshiftOffset
         shownSeconds = seconds + offset
@@ -2451,12 +2523,15 @@ final class AetherPlayer {
     func subtitleIndex() async -> [Int: [(start: Double, end: Double)]]? {
         // An Xtream catch-up archive is MPEG-TS, which has no index, and reading its head would be a second
         // connection to a panel that may allow only one, breaking the stream playing or refusing its next.
-        guard let request = current, request.archive == nil, let url = URL(string: request.url) else { return nil }
-        if fileIndex?.url != request.url {
+        guard let request = current, request.archive == nil else { return nil }
+        // An engine's stream from where it is now: a read its last address cut off is made again.
+        let address = EngineStreams.shared.current(request.url)
+        guard let url = URL(string: address) else { return nil }
+        if fileIndex?.url != address {
             // The last file's read stops after the request it has under way (`RangeReader.read`).
             fileIndex?.timelines.cancel()
             let headers = request.headers
-            fileIndex = (request.url, Task {
+            fileIndex = (address, Task {
                 do {
                     let timelines = try await SubtitleIndex.read(url: url, headers: headers)
                     EngineLogBook.note("[sync] the file's index lists \(timelines.count) subtitle tracks: "
@@ -2696,18 +2771,25 @@ final class AetherPlayer {
         }
         guard leftWithFile else { return }
         leftWithFile = false
+        // A torrent's or usenet release's stream, whose engine stopped while the app was away (`EngineStreams`), also
+        // where the picture-in-picture window was closed out there: loaded from where it is now, or once it's open again.
+        if let current, !ended, current.archive == nil {
+            if waitsForStream() {
+                heldByWindow = false
+                return
+            }
+            if awaitsStream || EngineStreams.shared.current(current.url) != loadedAddress {
+                heldByWindow = false
+                reopenStream()
+                return
+            }
+        }
         // The picture-in-picture window kept the session running the whole time.
         if heldByWindow {
             heldByWindow = false
             return
         }
-        guard let current, !ended else { return }
-        // The engine that served it stopped as the app left (`EngineStreams`); the page opens it again
-        // from a new one, so reading the old address would only fail.
-        if EngineStreams.shared.isGone(current.url) {
-            EngineLogBook.note("[player] back from the background: the engine's stream is gone; the page opens it again")
-            return
-        }
+        guard current != nil, !ended else { return }
         let generation = generation
         Task { [weak self] in
             await withCheckedContinuation { done in AudioOutput.activate { done.resume() } }

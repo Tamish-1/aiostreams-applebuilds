@@ -649,8 +649,16 @@ server for those versions (**Settings → Player → Streaming** turns them on),
 with `stream-open`, which the engine answers with a loopback address for the player.
 
 - tvOS takes a suspended app's sockets, the engine's loopback server among them, so the engine stops
-  as the app leaves the screen, unless picture in picture keeps it playing. Back in the app, the page
-  opens the version again where it was (`patches/web/0110`); the player doesn't reload the old address.
+  once the app has been off the screen for 15 s, unless picture in picture keeps it playing
+  (`EngineStreams`). Back sooner, the video goes on as it was. Back later, the app starts the engine and
+  opens the page's streams again, with the file picked from each. They come back at other addresses: the
+  page keeps the ones it was given, and the player loads the same video from the new one where it was,
+  its audio, subtitles and added subtitles kept (`AetherPlayer.reopenStream`). The iPhone app does the same.
+- With a stream still starting, the engine runs on past the 15 s, for as long as tvOS lets the app.
+- The engine takes no new settings, a VPN's among them, while it has a stream open, so it starts again with
+  them once the page has closed its streams.
+- The engine ending by itself, as after a crash in it, opens the streams again too; a second time within ten
+  minutes, they're given up on and the page hears it.
 - A WireGuard file (**Settings → Player → Streaming**, VPN) is pasted, as tvOS has no files to import.
   The Apple TV's keyboard takes it as one line, so the page puts its line breaks back before it saves it
   (`patches/web/0158`); otherwise its `# Device:` comment would hide the settings after it from the engine.
@@ -669,8 +677,8 @@ with `stream-open`, which the engine answers with a loopback address for the pla
   while no timer is set; v1.2.4 asked kqueue for one Darwin refuses (`EINVAL`), which stopped the
   usenet engine on its first idle turn and left streams on "Reading the release", and patch `0001`,
   which capped that wait at an hour, is gone with it.
-  - A crash in the engine ends its host, not the app: the wrapper says so (`engine-ended`), and the page's
-    next message starts another with its settings.
+  - A crash in the engine ends its host, not the app: the wrapper says so (`engine-ended`), and the app starts
+    another with its settings.
   - `0002` reads the router's address from the routing table through `sysctl`, where the engine had
     none on Apple systems, so it can ask the router for a port by NAT-PMP or PCP. It matters only with
     **Incoming connections** on and no VPN; UPnP needs multicast, which a sideloaded app can't use.
