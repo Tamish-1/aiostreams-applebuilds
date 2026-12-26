@@ -379,6 +379,7 @@ final class MainViewController: UIViewController, PressWatcher {
         lines += MemoryLog.report
         lines.append("")
         lines += TopShelf.report
+        lines += Crashes.report
         return lines.joined(separator: "\n")
     }
 
@@ -700,7 +701,15 @@ final class MainViewController: UIViewController, PressWatcher {
         case "licenses":
             sendToPage(AppAnswers.licenses)
         case "crash-report":
-            sendToPage(["type": "crash-report"])
+            // The last run's crash, which the page offers to send.
+            sendToPage(Crashes.answer())
+        case "crash-seen":
+            if let at = message.number("at") { Crashes.seen(at: at) }
+        case "save-file":
+            // The crash dialog's Save report: tvOS has no files to save to, so a phone opens it, as the log.
+            if message.text("name")?.hasPrefix("aiostreams-crash-") == true, let text = message.text("text") {
+                shareLog(text)
+            }
         case "subtitle-font":
             // The page's subtitle font file: kept and registered for the player's subtitles, or dropped (SubtitleFontFile).
             do {
@@ -726,6 +735,7 @@ final class MainViewController: UIViewController, PressWatcher {
         case "web-error":
             let text = message.text("message") ?? ""
             NSLog("[page] %@", text)
+            RunLog.write("[page] \(text)")
             // Kept for the app menu: a page stuck on its splash shows nothing else of why.
             let time = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
             pageErrors.append("\(time): \(text.prefix(600))")

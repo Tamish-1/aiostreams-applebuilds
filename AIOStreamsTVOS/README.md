@@ -752,6 +752,22 @@ report shows it now, its largest since launch, and its size each minute for the 
 whether a video was loaded (`MemoryLog`). `scripts/sysmon-watch.py` streams the same footprint from a
 computer, about once a second. The renderer lets go of what it can at a memory warning by itself.
 
+### Crash reports
+
+After a crash, the page offers its report once at the next launch (`crash-report`, `App/Support/Crashes.swift`), as the
+iPhone and iPad app's does. A crash is a fatal signal or panic, which the renderer records, an exception or a Swift
+trap, which the app writes to its own log, or the app ending while it was in front, as when tvOS ends it for its memory.
+Closing it from tvOS's app switcher, updating it or a sideloading tool's refresh doesn't count. The Apple TV losing power
+with the app open does, as nothing tells the two apart.
+
+- **What it has**: the cause, the version, the Apple TV's model, and the last 80 lines of the app's and the renderer's logs.
+  The app's own log is kept on disk for it (`RunLog`), with its memory each minute and as it climbs by 100 MB, whose last
+  12 lines are listed apart, so a memory kill shows. Addresses are cut to their host and file name, and keys and tokens are taken out.
+- **Send report**, where the server takes reports, sends it to the user's own server, and never on to upstream's developer
+  (`patches/web/0173-tvos-reports-never-forwarded.patch`). **Save report** opens it on a phone, with a QR code as the log's.
+- It waits until someone is signed in (`patches/web/0199-tvos-crash-reports-wait-for-the-sign-in.patch`): before that, it
+  can't be sent, and closing it on the profile picker would lose it. The app menu's log keeps the last crash either way.
+
 ### Posing as the Android TV app
 
 The web app picks its behaviour from the bridge's `platform`, and only knows `android`, `windows`,

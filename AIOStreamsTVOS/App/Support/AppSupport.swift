@@ -62,6 +62,8 @@ enum MPVConfig {
 enum MemoryLog {
     private(set) static var lines: [String] = []
     private static var peakMB: Int?
+    /// The size last written to the disk log (`RunLog`).
+    private static var writtenMB = 0
     private static var sampler: Timer?
     private static var started = Date()
     /// The app's size each minute since launch, newest last, with where the page was.
@@ -84,10 +86,19 @@ enum MemoryLog {
         guard let mb = appMB else { return }
         peakMB = max(peakMB ?? 0, mb)
         defer { ticks += 1 }
+        // A climb between two minutes goes to the disk log too: a kill can come within seconds of one.
+        if ticks % 12 != 0, mb >= writtenMB + 100 {
+            RunLog.write("[memory] up to \(mb) MB, \(leftMB) MB left")
+            writtenMB = mb
+        }
         guard ticks % 12 == 0 else { return }
+        writtenMB = mb
         let minute = Int(Date().timeIntervalSince(started) / 60)
         let what = doing()
-        minutes.append("\(minute) min: \(mb) MB\(what.isEmpty ? "" : ", \(what)")")
+        let line = "\(minute) min: \(mb) MB\(what.isEmpty ? "" : ", \(what)")"
+        minutes.append(line)
+        // On disk too, as tvOS ends an app over its limit without a word: a crash report shows it.
+        RunLog.write("[memory] \(line), \(leftMB) MB left")
         if minutes.count > keptMinutes { minutes.removeFirst(minutes.count - keptMinutes) }
     }
 
@@ -118,6 +129,7 @@ enum MemoryLog {
         let time = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
         let line = "\(time): \(what); \(now)"
         NSLog("[memory] %@", line)
+        RunLog.write("[memory] \(line)")
         lines.append(line)
         if lines.count > 6 { lines.removeFirst(lines.count - 6) }
     }

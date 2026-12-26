@@ -367,6 +367,7 @@ enum EngineLogBook {
             }
             guard !noiseWords.contains(where: { lower.contains($0) }),
                   isAudioLine(lower) || loadWords.contains(where: { lower.contains($0) }) else { return }
+            RunLog.write(line)
             keep(line)
         }
     }
@@ -377,6 +378,7 @@ enum EngineLogBook {
         let shared = line.hasPrefix("[trailer]") || line.hasPrefix("[youtube]") || line.hasPrefix("[top-shelf]")
         let line = shared ? scrubbed(line) : line
         NSLog("%@", line)
+        RunLog.write(line)
         if line.hasPrefix("[player] upscaling") { keepUpscaling(line) }
         if line.hasPrefix("[subtitles]") {
             keepSubtitle(line)
@@ -470,6 +472,11 @@ enum EngineLogBook {
         return text
     }
 
+    /// `text` with its keys and tokens taken out, wherever they are.
+    static func withoutKeys(_ text: String) -> String {
+        keyPattern.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "$1=…")
+    }
+
     /**
      * The Top Shelf's lines, dated: each list the page sent or why it sent none, whether the app saved it,
      * and the picture check (TopShelf.swift). Kept across launches, as the report is taken after opening
@@ -535,6 +542,7 @@ enum EngineLogBook {
     /// A stall's line, with the video it was in, kept until the app quits.
     static func noteStall(_ line: String) {
         NSLog("[player] stall: %@", line)
+        RunLog.write("[player] stall: \(line)")
         lock.lock()
         stalls.append(String(line.prefix(600)))
         if stalls.count > keptStalls { stalls.removeFirst(stalls.count - keptStalls) }
@@ -555,6 +563,7 @@ enum EngineLogBook {
     /// Called from the host's threads too.
     static func noteStreams(_ line: String) {
         NSLog("[engine] %@", line)
+        RunLog.write("[engine] \(line)")
         let stamped = "\(Self.clock.string(from: Date())) \(line.prefix(500))"
         lock.lock()
         streams.append(stamped)

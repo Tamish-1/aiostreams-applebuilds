@@ -1,0 +1,22 @@
+diff --git a/packages/web/src/app.tsx b/packages/web/src/app.tsx
+index e066a23..d6381a3 100644
+--- a/packages/web/src/app.tsx
++++ b/packages/web/src/app.tsx
+@@ -41,6 +41,7 @@ import { ServersPage } from './app/servers/page';
+ import { currentHost } from './lib/hosts';
+ import { isRtl } from './lib/i18n';
+ import { ShellSetup, shellHost, useShellLinks } from './lib/hosts/shell';
++import { appleTv } from './lib/hosts/shell/bridge';
+ import { parseAppLink } from './lib/app-links';
+ import { playInPlace } from './lib/playback/session';
+ import { party } from './lib/party/party';
+@@ -417,7 +418,8 @@ function Session({
+           )}
+         </motion.div>
+       </AnimatePresence>
+-      {crashReports && !ready && (
++      {/* The Apple TV app's waits for a session: closed on the profile picker, it would never be sent (AIOStreamsTVOS). */}
++      {crashReports && !ready && !appleTv() && (
+         <CrashReportDialog reports={crashReports} canSend={false} />
+       )}
+     </ServerInfoProvider>

@@ -1,7 +1,7 @@
 import Renderer
 import UIKit
 
-/// The renderer's own log, `renderer.log`, and the run before's beside it.
+/// The renderer's own log, `renderer.log`, and the run before's beside it. It starts as the app does (`Crashes.start`).
 enum RendererLog {
     static let folder = AppFolders.caches.appendingPathComponent("renderer-log", isDirectory: true)
 
@@ -83,11 +83,6 @@ final class RendererPage: NSObject, RendererViewListener {
     func start(startScript: String, customCSS: Bool) {
         guard !started else { return }
         started = true
-        try? FileManager.default.createDirectory(at: RendererLog.folder, withIntermediateDirectories: true)
-        // Before any page starts; the run before's crash, if one ended it, comes back as a report.
-        if let crash = RendererView.log(toFolder: RendererLog.folder.path) {
-            EngineLogBook.note("[renderer] the last run crashed: \(crash)")
-        }
         let address = customCSS ? RendererBridge.address : RendererBridge.addressWithoutCSS
         EngineLogBook.note("[renderer] starting \(address) from \(root.lastPathComponent)")
         view.startFolder(root.path, address: address, port: RendererBridge.port, startScript: startScript)
