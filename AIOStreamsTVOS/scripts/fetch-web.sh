@@ -9,9 +9,9 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
-# The AIOStreams commit the patches are made against (main on 2026-12-23, with the apps' torrent
-# and usenet engine at v1.2.12); a branch, a tag or another commit in AIOSTREAMS_REF tries another.
-ref="${AIOSTREAMS_REF:-7cde90513382336b64c2b4ab52c737b28babb539}"
+# The AIOStreams commit the patches are made against, which both apps share (pins.env, in the repository's
+# root); a branch, a tag or another commit in AIOSTREAMS_REF tries another.
+ref="${AIOSTREAMS_REF:-$(sed -n 's/^WEB_COMMIT=//p' "$here/../pins.env")}"
 repo="${AIOSTREAMS_REPO:-https://github.com/Viren070/AIOStreams.git}"
 src="${AIOSTREAMS_DIR:-}"
 
@@ -61,7 +61,7 @@ for patch in "${patches[@]}"; do
 done
 
 # The Android app's release this web code ships in, from the commit's release manifest: the page poses
-# as the Android TV app, so the community site gets `android-v<that>` (patches/web/0141) rather than
+# as the Android TV app, so the community site gets `android-v<that>` (patches/web/0007) rather than
 # this app's own version, which it can't compare with Android's. Empty where the manifest has none,
 # and the page then sends this app's version as before.
 android_version="$(node -e "try{const m=require(process.argv[1]);process.stdout.write(m['packages/android']||'')}catch{}" "$src/.release-please-manifest.json" 2>/dev/null || true)"
@@ -77,6 +77,9 @@ echo "Web app's Android release: ${android_version:-unknown}"
 out="$here/WebBuild"
 rm -rf "$out"
 cp -R "$src/packages/web/dist-standalone" "$out"
+# The app's Casual and Cursive subtitle fonts, which the page's previews draw with (RendererBridge.swift).
+mkdir -p "$out/app-fonts"
+cp "$here"/App/Fonts/*.ttf "$out/app-fonts/"
 git -C "$src" rev-parse HEAD > "$out/aiostreams-commit.txt" 2>/dev/null || true
 for patch in "${applied[@]}"; do
   echo "patched: $(basename "$patch")" >> "$out/aiostreams-commit.txt"
@@ -85,6 +88,6 @@ done
 # the checkout had changes not yet committed.
 {
   git -C "$here" log -1 --format='%h %s' 2>/dev/null || echo unknown
-  if [ -n "$(git -C "$here" status --porcelain -- App Shared TopShelf patches 2>/dev/null)" ]; then echo "changed"; fi
+  if [ -n "$(git -C "$here" status --porcelain -- App Shared ../Shared TopShelf patches 2>/dev/null)" ]; then echo "changed"; fi
 } > "$out/app-commit.txt"
 echo "Copied the web app into WebBuild ($(head -n 1 "$out/aiostreams-commit.txt" 2>/dev/null || echo 'unknown commit'), ${#applied[@]} patches)"

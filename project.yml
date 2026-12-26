@@ -13,7 +13,7 @@ settings:
     MARKETING_VERSION: "0.2.7"
     CURRENT_PROJECT_VERSION: "1"
 packages:
-  # AetherEngine (Mickey's fork, at 7.84.0) with TrueHD Atmos and DTS:X heights and Dolby Vision FEL turned on.
+  # AetherEngine (Mickey's fork, at pins.env's commit) with TrueHD Atmos and DTS:X heights and Dolby Vision FEL turned on.
   AetherEngineFeatures:
     path: Packages/AetherEngineFeatures
 targets:
@@ -22,6 +22,8 @@ targets:
     platform: iOS
     sources:
       - path: AIOStreams/Sources
+      # What both apps are built with, the Apple TV app's project.yml too.
+      - path: Shared
       - path: AIOStreams/Assets.xcassets
       # The app's own alerts and permission prompts, in the web app's languages.
       - path: AIOStreams/Localization
@@ -32,9 +34,11 @@ targets:
     dependencies:
       - package: AetherEngineFeatures
         product: AetherEngineFeatures
-      # AIOStreams' torrent and usenet engine, a static library from scripts/build-engine.sh.
-      - framework: build/AIOStreamsEngine.xcframework
+      # AIOStreams' torrent and usenet engine, a static library from `scripts/build-engine.sh ios`.
+      - framework: build/AIOEngineFFI.xcframework
         embed: false
+      # AIOStreams' renderer, which draws the page (scripts/fetch-renderer.sh), embedded in the app.
+      - framework: build/Renderer.xcframework
     info:
       path: AIOStreams/Info.plist
       properties:
@@ -46,6 +50,8 @@ targets:
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, ar, de, el, es, fr, id, it, ms, pl, pt-BR, pt-PT, ro, tr, zh-Hans]
         LSRequiresIPhoneOS: true
+        # ProMotion screens' full rate for the renderer's page (AIOStreams/renderer's README).
+        CADisableMinimumFrameDurationOnPhone: true
         UILaunchScreen:
           UIColorName: ""
         UIApplicationSceneManifest:
@@ -70,6 +76,9 @@ targets:
         UIUserInterfaceStyle: Dark
         # Playback keeps going with the screen off or the app in the background. `processing` is for iOS's
         # download progress card (DownloadStatus.swift), a continued processing task.
+        # Finished downloads, in the Files app under On My iPhone and in Finder: Documents holds nothing else.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         UIBackgroundModes:
           - audio
           - processing
@@ -83,6 +92,7 @@ targets:
           NSAllowsArbitraryLoads: true
         NSLocalNetworkUsageDescription: AIOStreams connects to your server and streams on your local network.
         NSMicrophoneUsageDescription: Voice search in the page's search field uses the microphone.
+        NSSpeechRecognitionUsageDescription: Voice search turns what you say into the words to search for.
         CFBundleURLTypes:
           - CFBundleURLName: io.github.aiostreams-ios.link
             CFBundleURLSchemes:

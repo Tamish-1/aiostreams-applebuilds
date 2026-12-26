@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       aiostreams_ref:
-        description: AIOStreams commit, tag or branch for the web app (blank for web/AIOSTREAMS_REF)
+        description: AIOStreams commit, tag or branch for the web app (blank for the pinned one, pins.env)
         required: false
         default: ""
       height_channels:
@@ -49,6 +49,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Check the pins
+        run: python3 scripts/pins.py --check
+
       # AetherEngine supports Xcode 27; 26.3 is its best-effort floor. Take the newest released one on
       # the runner, a beta only where there's nothing else.
       - name: Select Xcode
@@ -79,12 +82,13 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             native/engine/target
-          key: engine-${{ runner.os }}-${{ hashFiles('native/engine/Cargo.lock', 'native/engine/src/**') }}
-          restore-keys: engine-${{ runner.os }}-
+            native/engine/vendor
+          key: ios-engine-${{ hashFiles('native/engine/Cargo.toml', 'native/engine/Cargo.lock', 'native/engine/rust-toolchain.toml', 'native/engine/src/**', 'native/engine/patches/**', 'scripts/build-engine.sh', 'pins.env') }}
+          restore-keys: ios-engine-
       - name: Build the engine
         run: |
           command -v rustup >/dev/null || { curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"; export PATH="$HOME/.cargo/bin:$PATH"; }
-          scripts/build-engine.sh
+          scripts/build-engine.sh ios
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -107,7 +111,7 @@ jobs:
           if-no-files-found: error
 
   # The Apple TV app: Mickey's AIOStreamsTVOS (AIOStreamsTVOS/), built as its own workflow builds it,
-  # with its own web app commit and patches, torrent and usenet engine and AetherEngine.
+  # with its own patches of the web app. Its torrent and usenet engine is the iPhone app's (native/engine).
   tvos:
     # AetherEngine supports Xcode 27 (Swift 6.4); GitHub's xcode-27 image is the one its own CI uses.
     runs-on: xcode-27
@@ -125,7 +129,10 @@ jobs:
         with:
           node-version: 22
 
-      # The script WebKit runs before the page: one syntax error in it stops all of it.
+      - name: Check the pins
+        run: python3 ../scripts/pins.py --check
+
+      # The script the renderer runs before the page: one syntax error in it stops all of it.
       - name: Check the bridge script compiles
         run: node scripts/check-bridge.mjs
 
@@ -144,9 +151,9 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            AIOStreamsTVOS/Engine/target
-            AIOStreamsTVOS/Engine/vendor
-          key: tvos-engine-${{ hashFiles('AIOStreamsTVOS/Engine/Cargo.toml', 'AIOStreamsTVOS/Engine/Cargo.lock', 'AIOStreamsTVOS/Engine/rust-toolchain.toml', 'AIOStreamsTVOS/Engine/src/**', 'AIOStreamsTVOS/Engine/patches/**', 'AIOStreamsTVOS/scripts/build-engine.sh') }}
+            native/engine/target
+            native/engine/vendor
+          key: tvos-engine-${{ hashFiles('native/engine/Cargo.toml', 'native/engine/Cargo.lock', 'native/engine/rust-toolchain.toml', 'native/engine/src/**', 'native/engine/patches/**', 'scripts/build-engine.sh', 'pins.env') }}
           restore-keys: tvos-engine-
 
       # Before the project is generated: SwiftPM won't resolve Packages/AIOEngine without its
@@ -160,6 +167,9 @@ jobs:
           fi
           export PATH="$HOME/.cargo/bin:$PATH"
           bash scripts/build-engine.sh
+
+      - name: Fetch the renderer
+        run: bash scripts/fetch-renderer.sh
 
       - name: Generate the Xcode project
         run: |

@@ -1,5 +1,5 @@
 diff --git a/packages/web/src/app/downloads/page.tsx b/packages/web/src/app/downloads/page.tsx
-index 130c1569..58227a8f 100644
+index 1cc322452..bdfb3519f 100644
 --- a/packages/web/src/app/downloads/page.tsx
 +++ b/packages/web/src/app/downloads/page.tsx
 @@ -53,6 +53,8 @@ function status(download: Download, speed: number | undefined): string {
@@ -21,8 +21,24 @@ index 130c1569..58227a8f 100644
        return speed ? `${of} · ${formatSpeed(speed)}` : of;
    }
  }
+diff --git a/packages/web/src/app/link/page.tsx b/packages/web/src/app/link/page.tsx
+index d50473a8d..9319a8791 100644
+--- a/packages/web/src/app/link/page.tsx
++++ b/packages/web/src/app/link/page.tsx
+@@ -420,8 +420,9 @@ function PlayedLink({
+     prefs,
+     subtitleStyle,
+     stream,
+-    // Reading ahead for pictures would fetch the release out of order.
+-    thumbnails: stream ? false : undefined,
++    // Reading ahead for pictures would fetch the release out of order. The iOS app makes them only
++    // from what its player already holds of it, which fetches nothing.
++    thumbnails: stream && currentHost().name !== 'ios-app' ? false : undefined,
+   });
+   const position = useLatest(() => player.playhead.positionMs);
+   React.useEffect(
 diff --git a/packages/web/src/app/live-tv/_components/guide.tsx b/packages/web/src/app/live-tv/_components/guide.tsx
-index 013983b7..a21195a1 100644
+index 013983b71..a21195a1c 100644
 --- a/packages/web/src/app/live-tv/_components/guide.tsx
 +++ b/packages/web/src/app/live-tv/_components/guide.tsx
 @@ -6,15 +6,24 @@ import { useSession } from '@/lib/jellyfin/session';
@@ -164,7 +180,7 @@ index 013983b7..a21195a1 100644
              </span>
            </>
 diff --git a/packages/web/src/app/live-tv/page.tsx b/packages/web/src/app/live-tv/page.tsx
-index 638e7ceb..75ec5d12 100644
+index 7b0049d54..8100edbcb 100644
 --- a/packages/web/src/app/live-tv/page.tsx
 +++ b/packages/web/src/app/live-tv/page.tsx
 @@ -36,6 +36,7 @@ import { lastVersions } from '@/lib/playback/sources';
@@ -427,8 +443,23 @@ index 638e7ceb..75ec5d12 100644
 +    </div>
 +  );
 +}
+diff --git a/packages/web/src/app/player/page.tsx b/packages/web/src/app/player/page.tsx
+index 4d0a415c4..dd6837a45 100644
+--- a/packages/web/src/app/player/page.tsx
++++ b/packages/web/src/app/player/page.tsx
+@@ -1016,7 +1016,9 @@ function Player({
+     onLiveFailed: playlistItemId ? undefined : nextLiveVersion,
+     onFailover: playlistItemId ? undefined : nextVersion,
+     stream: engine?.stream,
+-    thumbnails: engine ? false : undefined,
++    // Reading ahead for pictures would fetch the release out of order. The iOS app makes them only
++    // from what its player already holds of it, which fetches nothing.
++    thumbnails: engine && currentHost().name !== 'ios-app' ? false : undefined,
+     prefs,
+     subtitleStyle,
+     launched,
 diff --git a/packages/web/src/app/settings/about.tsx b/packages/web/src/app/settings/about.tsx
-index 7d219ed1..9e8547a5 100644
+index dbf77ce29..800f3c0c0 100644
 --- a/packages/web/src/app/settings/about.tsx
 +++ b/packages/web/src/app/settings/about.tsx
 @@ -9,6 +9,7 @@ import { chooseUsageStats, usageStatsOffered } from '@/lib/usage-stats';
@@ -437,9 +468,9 @@ index 7d219ed1..9e8547a5 100644
  import { useShellInfo, type ShellInfo } from '@/lib/hosts/shell';
 +import { iosHeightChannels } from '@/lib/hosts/shell/ios';
  import { serverAddress } from '@/lib/jellyfin/servers';
+ import { openLink } from '@/lib/links';
  import { useServerInfo } from '@/lib/jellyfin/server-info';
- import { LicensesSetting } from './_components/licenses';
-@@ -16,6 +17,8 @@ import { SettingsCard, SettingsRow } from './_components/settings-card';
+@@ -17,6 +18,8 @@ import { SettingsCard, SettingsRow } from './_components/settings-card';
  import { DOCS_URL } from './_components/common';
  
  const REPO_URL = 'https://github.com/Viren070/AIOStreams';
@@ -448,7 +479,7 @@ index 7d219ed1..9e8547a5 100644
  
  /** The desktop app's stable release, whose notes link each download. */
  const DESKTOP_DOWNLOAD_URL = `${REPO_URL}/releases/tag/desktop`;
-@@ -24,7 +27,7 @@ const links = () => [
+@@ -25,7 +28,7 @@ const links = () => [
    {
      name: t`Source code`,
      help: t`Where the app is made, and where to report a problem.`,
@@ -457,7 +488,7 @@ index 7d219ed1..9e8547a5 100644
    },
    {
      name: t`Documentation`,
-@@ -150,6 +153,7 @@ function UsageStatsCard() {
+@@ -149,6 +152,7 @@ function UsageStatsCard() {
  function credits(
    shell: ShellInfo | null
  ): { name: string; help: string; url: string }[] {
@@ -465,7 +496,7 @@ index 7d219ed1..9e8547a5 100644
    return [
      {
        name: 'Seanime',
-@@ -161,7 +165,8 @@ function credits(
+@@ -160,7 +164,8 @@ function credits(
        help: t`The API this app speaks.`,
        url: 'https://jellyfin.org',
      },
@@ -475,7 +506,7 @@ index 7d219ed1..9e8547a5 100644
        ? [
            { name: 'mpv', help: t`Plays the video.`, url: 'https://mpv.io' },
            {
-@@ -182,3 +187,61 @@ function credits(
+@@ -181,3 +186,61 @@ function credits(
        : []),
    ];
  }
@@ -538,7 +569,7 @@ index 7d219ed1..9e8547a5 100644
 +];
 +/* eslint-enable lingui/no-unlocalized-strings */
 diff --git a/packages/web/src/app/settings/apps.tsx b/packages/web/src/app/settings/apps.tsx
-index 3a3c8aa6..71017bb6 100644
+index aedfc0223..591ce068d 100644
 --- a/packages/web/src/app/settings/apps.tsx
 +++ b/packages/web/src/app/settings/apps.tsx
 @@ -154,20 +154,39 @@ function DiscordCard({ discord }: { discord: AppDiscord }) {
@@ -593,27 +624,21 @@ index 3a3c8aa6..71017bb6 100644
  }
  
 diff --git a/packages/web/src/app/settings/audio.tsx b/packages/web/src/app/settings/audio.tsx
-index bb123fde..b6a8b6ea 100644
+index 222239a18..2f15e2e49 100644
 --- a/packages/web/src/app/settings/audio.tsx
 +++ b/packages/web/src/app/settings/audio.tsx
-@@ -130,11 +130,15 @@ function OutputCard() {
-   const [passthrough, setPassthrough] = useSetting(settings.audio.passthrough);
-   const [formats, setFormats] = useSetting(settings.audio.passthroughFormats);
-   const [ac3Encode, setAc3Encode] = useSetting(settings.audio.ac3Encode);
-+  const [objectAudio, setObjectAudio] = useSetting(settings.audio.objectAudio);
-   const info = useShellInfo();
-   const layer = useSettingsLayer();
-   const passes = options.includes('passthrough');
-   const auto = options.includes('passthrough-auto');
-   const passing = passes && passthrough !== 'off';
+@@ -139,6 +139,9 @@ function OutputCard() {
+   const encodes =
+     options.includes('dolby-digital') ||
+     (passing && formats.ac3 && info?.ac3Encoder !== false);
 +  // The iOS app's own switches; it declares no passthrough, as iOS sends Dolby over AirPlay or
 +  // HDMI itself.
 +  const ios = currentHost().name === 'ios-app';
    return (
      <SettingsCard name="output" title={t`Output`} holds="device">
        {options.includes('audio-device') && !layer && <AudioDeviceSelect />}
-@@ -150,6 +154,16 @@ function OutputCard() {
-           onValueChange={(v) => setAudioChannels(v as AudioChannels)}
+@@ -163,6 +166,16 @@ function OutputCard() {
+           onValueChange={setObjectAudio}
          />
        )}
 +      {/* With Channels on Automatic only, as on the Apple TV: a channel cap shapes the sound first (iOS app). */}
@@ -629,7 +654,7 @@ index bb123fde..b6a8b6ea 100644
        {passes && auto && (
          <Select
            label={t`Pass surround audio through`}
-@@ -227,6 +241,7 @@ function SoundCard() {
+@@ -240,6 +253,7 @@ function SoundCard() {
    const options = currentHost().playerOptions ?? [];
    const [boost, setBoost] = useSetting(settings.audio.dialogueBoost);
    const [nightMode, setNightMode] = useSetting(settings.audio.nightMode);
@@ -637,7 +662,7 @@ index bb123fde..b6a8b6ea 100644
    const [delay, setDelay] = useSetting(settings.audio.delayMs);
    const delayLabel = audioDelayLabel(delay);
    return (
-@@ -252,6 +267,15 @@ function SoundCard() {
+@@ -265,6 +279,15 @@ function SoundCard() {
            onValueChange={setNightMode}
          />
        )}
@@ -654,7 +679,7 @@ index bb123fde..b6a8b6ea 100644
          <Slider
            label={t`Delay: ${delayLabel}`}
 diff --git a/packages/web/src/app/settings/interface.tsx b/packages/web/src/app/settings/interface.tsx
-index 7044d5d2..8730569d 100644
+index 7044d5d25..8730569dc 100644
 --- a/packages/web/src/app/settings/interface.tsx
 +++ b/packages/web/src/app/settings/interface.tsx
 @@ -1,6 +1,7 @@
@@ -736,10 +761,10 @@ index 7044d5d2..8730569d 100644
    );
  }
 diff --git a/packages/web/src/app/settings/player.tsx b/packages/web/src/app/settings/player.tsx
-index 927c4d00..af2aca44 100644
+index 20e6a1cf9..4118695f9 100644
 --- a/packages/web/src/app/settings/player.tsx
 +++ b/packages/web/src/app/settings/player.tsx
-@@ -45,7 +45,10 @@ import {
+@@ -46,7 +46,10 @@ import {
    SEEK_STEPS,
    VOLUME_STEPS,
    CACHE_SIZES,
@@ -750,7 +775,7 @@ index 927c4d00..af2aca44 100644
    type PlayerBack,
    type PlayerEngine,
    type PipWindow,
-@@ -76,6 +79,7 @@ export function PlayerSection() {
+@@ -88,6 +91,7 @@ export function PlayerSection() {
        {options.includes('background-play') && <LeavingCard />}
        <ControlsCard />
        <VideoCard />
@@ -758,7 +783,7 @@ index 927c4d00..af2aca44 100644
        {options.includes('mpv-folder') && (
          <SettingsCard name="mpv" title="mpv">
            <SettingsRow
-@@ -161,6 +165,9 @@ function PlayerCard() {
+@@ -173,6 +177,9 @@ function PlayerCard() {
    const [engine, setEngine] = useSetting(settings.player.engine);
    const browserEngine = engine === 'browser' ? engine : 'webgpu';
    const [cacheSize, setCacheSize] = useSetting(settings.player.cacheSize);
@@ -768,7 +793,7 @@ index 927c4d00..af2aca44 100644
    const [back, setBack] = useSetting(settings.player.back);
    const [pipWindow, setPipWindow] = useSetting(
      settings.player.pictureInPicture
-@@ -299,6 +306,20 @@ function PlayerCard() {
+@@ -313,6 +320,20 @@ function PlayerCard() {
            onValueChange={(v) => setCacheSize(v as CacheSize)}
          />
        )}
@@ -789,7 +814,7 @@ index 927c4d00..af2aca44 100644
        {canMinimise() && own && (
          <Select
            label={t`Back in the player`}
-@@ -355,6 +376,31 @@ function LeavingCard() {
+@@ -369,6 +390,31 @@ function LeavingCard() {
    );
  }
  
@@ -821,7 +846,7 @@ index 927c4d00..af2aca44 100644
  function ControlsCard() {
    const [seekStep, setSeekStep] = useSetting(settings.controls.seekStep);
    const [volumeStep, setVolumeStep] = useSetting(settings.controls.volumeStep);
-@@ -396,6 +442,7 @@ function ControlsCard() {
+@@ -410,6 +456,7 @@ function ControlsCard() {
          onValueChange={(v) => setHoldRate(Number(v))}
        />
        {!currentHost().tv && <GestureSettings />}
@@ -829,7 +854,7 @@ index 927c4d00..af2aca44 100644
        <Switch
          side="right"
          label={t`Show the time`}
-@@ -414,6 +461,36 @@ function ControlsCard() {
+@@ -428,6 +475,36 @@ function ControlsCard() {
    );
  }
  
@@ -866,7 +891,7 @@ index 927c4d00..af2aca44 100644
  function VideoCard() {
    const host = currentHost();
    const shell = !!shellHost();
-@@ -425,6 +502,9 @@ function VideoCard() {
+@@ -439,6 +516,9 @@ function VideoCard() {
      settings.video.hardwareDecoding
    );
    const [dolbyVision, setDolbyVision] = useSetting(settings.video.dolbyVision);
@@ -876,7 +901,7 @@ index 927c4d00..af2aca44 100644
    const [upscaling, setUpscaling] = useSetting(settings.video.upscaling);
    const [superResolution, setSuperResolution] = useSetting(
      settings.video.superResolution
-@@ -464,6 +544,15 @@ function VideoCard() {
+@@ -478,6 +558,15 @@ function VideoCard() {
            onValueChange={setDolbyVision}
          />
        )}
@@ -892,7 +917,7 @@ index 927c4d00..af2aca44 100644
        {(shell ? canUpscale() : webGpu) && (
          <Switch
            side="right"
-@@ -473,6 +562,7 @@ function VideoCard() {
+@@ -487,6 +576,7 @@ function VideoCard() {
            onValueChange={setUpscaling}
          />
        )}
@@ -900,7 +925,7 @@ index 927c4d00..af2aca44 100644
        {info?.superResolution && (
          <Switch
            side="right"
-@@ -635,3 +725,30 @@ function MpvConfigCard() {
+@@ -649,3 +739,30 @@ function MpvConfigCard() {
      </SettingsCard>
    );
  }
@@ -931,62 +956,21 @@ index 927c4d00..af2aca44 100644
 +    </>
 +  );
 +}
-diff --git a/packages/web/src/app/settings/theme.tsx b/packages/web/src/app/settings/theme.tsx
-index 08e98c23..88fdb8d8 100644
---- a/packages/web/src/app/settings/theme.tsx
-+++ b/packages/web/src/app/settings/theme.tsx
-@@ -23,7 +23,7 @@ import {
-   type ArtPage,
-   type GlassSurface,
- } from '@/lib/settings';
--import { canRefract } from '@/components/shell/glass-surface';
-+import { offersLiquid } from '@/components/shell/glass-surface';
- import { useServerInfo } from '@/lib/jellyfin/server-info';
- import { focusOn, keyboardFocus } from '@/lib/input';
- import { SettingsCard } from './_components/settings-card';
-@@ -191,11 +191,11 @@ export function ThemeSection() {
-           options={[
-             { value: 'solid', label: t`Solid` },
-             { value: 'frosted', label: t`Frosted glass` },
--            ...(canRefract
-+            ...(offersLiquid()
-               ? [{ value: 'liquid', label: t`Liquid glass` }]
-               : []),
-           ]}
--          value={surface === 'liquid' && !canRefract ? 'frosted' : surface}
-+          value={surface === 'liquid' && !offersLiquid() ? 'frosted' : surface}
-           onValueChange={(value) => setSurface(value as GlassSurface)}
-         />
-         {artBackground.length > 0 && surface !== 'solid' && (
 diff --git a/packages/web/src/bridge/index.ts b/packages/web/src/bridge/index.ts
-index 64e3473d..7a545a97 100644
+index df0eda1c0..232568097 100644
 --- a/packages/web/src/bridge/index.ts
 +++ b/packages/web/src/bridge/index.ts
-@@ -12,7 +12,7 @@ export interface AppPlayer {
- export interface AppFacts {
-   protocol: number;
-   version: string;
--  /** `windows`, `macos`, `linux`, `android`, or `tizen` and `webos` for the TV apps. */
-+  /** `windows`, `macos`, `linux`, `android`, `ios`, or `tizen` and `webos` for the TV apps. */
-   platform: string;
-   systemVersion?: string;
-   tv?: boolean;
-@@ -31,6 +31,13 @@ export interface AppFacts {
+@@ -31,6 +31,8 @@ export interface AppFacts {
    usenet?: boolean;
    /** The app's player opens video files on the device by their path. */
    files?: boolean;
-+  /**
-+   * The iOS app draws the bottom bar as the system's Liquid glass where it's chosen, from what the
-+   * page reports as `nav-bar`; the page's own bar stays, unseen, to be tapped.
-+   */
-+  nativeBar?: boolean;
 +  /** The iOS app is built with TrueHD Atmos and DTS:X height channels, which links LibTrueHD. */
 +  heightChannels?: boolean;
    /** The app sends a controller's buttons as `gamepad` messages. */
    gamepadButtons?: boolean;
    /** The system's 12- or 24-hour clock, where the app can tell. */
 diff --git a/packages/web/src/components/media/item-menu.tsx b/packages/web/src/components/media/item-menu.tsx
-index 7a21ad08..1f89cf8b 100644
+index 167424aad..5283c0be9 100644
 --- a/packages/web/src/components/media/item-menu.tsx
 +++ b/packages/web/src/components/media/item-menu.tsx
 @@ -3,6 +3,7 @@ import { Trans } from '@lingui/react/macro';
@@ -1005,7 +989,7 @@ index 7a21ad08..1f89cf8b 100644
    BiSolidHeart,
    BiTv,
  } from 'react-icons/bi';
-@@ -139,6 +141,13 @@ interface MenuTarget {
+@@ -140,6 +142,13 @@ interface MenuTarget {
    /** Opens the item's details, from a card that has them. */
    onDetails?: () => void;
    offerDrop?: boolean;
@@ -1019,7 +1003,7 @@ index 7a21ad08..1f89cf8b 100644
  }
  
  interface Point {
-@@ -269,7 +278,14 @@ export function ItemMenu({
+@@ -273,7 +282,14 @@ export function ItemMenu({
    );
  }
  
@@ -1035,7 +1019,7 @@ index 7a21ad08..1f89cf8b 100644
    const setPlayed = useSetPlayed();
    const setPlayedUpTo = useSetPlayedUpTo();
    const clearResume = useClearResume();
-@@ -302,6 +318,16 @@ function ItemMenuContent({ item, onPage, onDetails, offerDrop }: MenuTarget) {
+@@ -306,6 +322,16 @@ function ItemMenuContent({ item, onPage, onDetails, offerDrop }: MenuTarget) {
          {onPage ? item.Name : itemTitle(item)}
        </ContextMenuLabel>
        {playable && <PlayEntries item={item} />}
@@ -1053,7 +1037,7 @@ index 7a21ad08..1f89cf8b 100644
          <ContextMenuItem
            data-name="add-to-playlist"
 diff --git a/packages/web/src/components/send-report.tsx b/packages/web/src/components/send-report.tsx
-index c6201e2d..229c7a74 100644
+index 50363e214..75deab8f6 100644
 --- a/packages/web/src/components/send-report.tsx
 +++ b/packages/web/src/components/send-report.tsx
 @@ -73,6 +73,10 @@ export function SendReportDialog({
@@ -1086,282 +1070,8 @@ index c6201e2d..229c7a74 100644
              <Switch
                side="right"
                label={t`Also send to the developer`}
-diff --git a/packages/web/src/components/shell/glass-surface.tsx b/packages/web/src/components/shell/glass-surface.tsx
-index c2c8929a..e430a095 100644
---- a/packages/web/src/components/shell/glass-surface.tsx
-+++ b/packages/web/src/components/shell/glass-surface.tsx
-@@ -9,6 +9,13 @@ export const canRefract =
-   CSS.supports('backdrop-filter', 'url(#a)') &&
-   (!!currentHost().renderer?.active || /Chrome\//.test(navigator.userAgent));
- 
-+/**
-+ * Where Liquid glass is offered: drawn in full where it can bend, and in the
-+ * iOS app with its rim and clear tint, as WebKit draws no filter behind.
-+ */
-+export const offersLiquid = () =>
-+  canRefract || currentHost().name === 'ios-app';
-+
- interface Lens {
-   start: string;
-   end: string;
-@@ -130,6 +137,20 @@ interface Shape {
- const sameShape = (a: Shape, b: Shape) =>
-   a.width === b.width && a.height === b.height && a.radius === b.radius;
- 
-+/**
-+ * Liquid glass where nothing behind can bend: clear, the page barely softened
-+ * and a touch darker so labels stay readable, with no frost or grain.
-+ */
-+const CLEAR_GLASS: React.CSSProperties = {
-+  backdropFilter: 'blur(1.5px) saturate(1.7) brightness(0.88)',
-+  WebkitBackdropFilter: 'blur(1.5px) saturate(1.7) brightness(0.88)',
-+  backgroundColor: 'rgb(255 255 255 / 0.03)',
-+  backgroundImage:
-+    'linear-gradient(to bottom, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0) 45%)',
-+  // Labels over a bright picture, as the system's own glass keeps them legible.
-+  textShadow: '0 1px 3px rgb(0 0 0 / 0.55)',
-+};
-+
- /**
-  * What a navigation bar sits on: the app's own background, or glass, frosted
-  * or with a bending rim where set and drawable.
-@@ -142,6 +163,7 @@ export function GlassSurface({
- }: React.HTMLAttributes<HTMLDivElement>) {
-   const [look] = useSetting(settings.theme.glassSurface);
-   const liquid = look === 'liquid' && canRefract;
-+  const rimOnly = look === 'liquid' && !canRefract && offersLiquid();
-   const ref = React.useRef<HTMLDivElement>(null);
-   const [shape, setShape] = React.useState<Shape>();
-   const id = `lens-${React.useId().replace(/[^\w-]/g, '')}`;
-@@ -179,10 +201,16 @@ export function GlassSurface({
-   return (
-     <div
-       ref={ref}
--      data-surface={map ? 'liquid' : look === 'solid' ? 'solid' : 'frosted'}
-+      data-surface={
-+        map || rimOnly ? 'liquid' : look === 'solid' ? 'solid' : 'frosted'
-+      }
-       className={cn('glass-surface', className)}
-       style={
--        map ? { ...style, backdropFilter: `blur(2px) url(#${id})` } : style
-+        map
-+          ? { ...style, backdropFilter: `blur(2px) url(#${id})` }
-+          : rimOnly
-+            ? { ...style, ...CLEAR_GLASS }
-+            : style
-       }
-       {...props}
-     >
-diff --git a/packages/web/src/components/shell/nav/mobile-nav.tsx b/packages/web/src/components/shell/nav/mobile-nav.tsx
-index e911489f..98ac60cf 100644
---- a/packages/web/src/components/shell/nav/mobile-nav.tsx
-+++ b/packages/web/src/components/shell/nav/mobile-nav.tsx
-@@ -6,6 +6,7 @@ import { GlassSurface } from '@/components/shell/glass-surface';
- import { useScrollAway } from '@/components/shell/page-scroll';
- import { NavTab, onBar } from './common';
- import { AccountMenu, YouIcon } from './account';
-+import { useNativeBar } from './native-bar';
- 
- export function MobileNav({
-   items,
-@@ -31,12 +32,14 @@ export function MobileNav({
-   );
-   const nav = React.useRef<HTMLElement>(null);
-   const [away, show] = useScrollAway(nav, true);
-+  const native = useNativeBar(nav, named);
-   return (
-     <nav
-       ref={nav}
-       data-ui="mobile-nav"
-       data-names={named ? 'shown' : 'hidden'}
-       data-away={away || undefined}
-+      data-native={native || undefined}
-       onFocus={show}
-       className={cn(
-         'pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-3 pb-[calc(0.25rem+env(safe-area-inset-bottom))] transition-transform duration-200 ease-out will-change-transform data-[away]:translate-y-full',
-diff --git a/packages/web/src/components/shell/nav/native-bar.ts b/packages/web/src/components/shell/nav/native-bar.ts
-new file mode 100644
-index 00000000..4e3e0761
---- /dev/null
-+++ b/packages/web/src/components/shell/nav/native-bar.ts
-@@ -0,0 +1,175 @@
-+import React from 'react';
-+import { appBridge } from '@/lib/hosts/shell/bridge';
-+import { settings, useSetting } from '@/lib/settings';
-+
-+interface Rect {
-+  x: number;
-+  y: number;
-+  width: number;
-+  height: number;
-+}
-+
-+const rectOf = (r: DOMRect): Rect => ({
-+  x: Math.round(r.left * 10) / 10,
-+  y: Math.round(r.top * 10) / 10,
-+  width: Math.round(r.width * 10) / 10,
-+  height: Math.round(r.height * 10) / 10,
-+});
-+
-+const pictures = new Map<string, string | null>();
-+
-+/** A web address the app can load itself, for a picture the page can't copy. */
-+const remote = (src: string): string | null =>
-+  /^https?:/i.test(src) ? src : null;
-+
-+/**
-+ * The avatar as a small image the app can draw, since it may come from the
-+ * page's own cache under an address only the page can read. A picture from
-+ * another site, as the server's with saved artwork off, can't be copied from
-+ * the page: its address goes instead, and the app loads it.
-+ */
-+function picture(tab: HTMLElement): string | null {
-+  const img = tab.querySelector('img');
-+  const src = img?.currentSrc || img?.src;
-+  if (!img || !src || !img.complete || !img.naturalWidth) return null;
-+  if (pictures.has(src)) return pictures.get(src) ?? remote(src);
-+  let made: string | null = null;
-+  try {
-+    const size = 96;
-+    const canvas = document.createElement('canvas');
-+    canvas.width = canvas.height = size;
-+    const ctx = canvas.getContext('2d');
-+    if (ctx) {
-+      const scale = size / Math.min(img.naturalWidth, img.naturalHeight);
-+      const w = img.naturalWidth * scale;
-+      const h = img.naturalHeight * scale;
-+      ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
-+      made = canvas.toDataURL('image/png');
-+    }
-+  } catch {
-+    // A picture from another site without leave to read it: the initial instead.
-+  }
-+  pictures.set(src, made);
-+  return made ?? remote(src);
-+}
-+
-+/** Whether the bar, or anything around it, is in the middle of an animation. */
-+function moving(el: HTMLElement): boolean {
-+  for (let at: Element | null = el; at; at = at.parentElement) {
-+    if (at.getAnimations().some((a) => a.playState === 'running')) return true;
-+  }
-+  return false;
-+}
-+
-+/**
-+ * Whether the bar is drawn by the app (the iOS app, on a system with Liquid
-+ * glass, with Liquid glass chosen), telling it while so where the bar and each
-+ * of its tabs sit, what they say and which is current. The page's own bar stays
-+ * where it is, unseen, so taps, menus and screen readers still reach it.
-+ */
-+export function useNativeBar(
-+  nav: React.RefObject<HTMLElement | null>,
-+  named: boolean
-+): boolean {
-+  const [look] = useSetting(settings.theme.glassSurface);
-+  const on = look === 'liquid' && appBridge()?.nativeBar === true;
-+  React.useEffect(() => {
-+    const bridge = appBridge();
-+    const el = nav.current;
-+    if (!on || !bridge || !el) return;
-+    let sent = '';
-+    // Where the bar rests, kept while it's slid away below the screen.
-+    let rest: Rect | null = null;
-+    let frame = 0;
-+    let settle = 0;
-+    // What was last sent while the bar rested, sent again as it slides.
-+    let last: Record<string, unknown> | null = null;
-+    const send = (message: Record<string, unknown>) => {
-+      const text = JSON.stringify(message);
-+      if (text === sent) return;
-+      sent = text;
-+      bridge.send({ type: 'nav-bar', ...message });
-+    };
-+    const report = () => {
-+      frame = 0;
-+      const surface = el.querySelector<HTMLElement>('.glass-surface');
-+      const away = el.dataset.away !== undefined;
-+      // Sliding away or back, or moving with the page around it: where it rests
-+      // is read once it stops, and the app slides its own meanwhile.
-+      if (last && moving(el)) {
-+        window.clearTimeout(settle);
-+        settle = window.setTimeout(soon, 120);
-+        return send({ ...last, away, covered: false });
-+      }
-+      const box = surface?.getBoundingClientRect();
-+      if (!surface || !box || box.width === 0 || box.height === 0) {
-+        return send({ shown: false });
-+      }
-+      if (!away) rest = rectOf(box);
-+      if (!rest) return send({ shown: false });
-+      const tabs = [
-+        ...surface.querySelectorAll<HTMLElement>('button[data-name]'),
-+      ].filter((tab) => tab.getClientRects().length > 0);
-+      let covered = false;
-+      const items = tabs.map((tab) => {
-+        const r = tab.getBoundingClientRect();
-+        if (!away) {
-+          // Anything drawn over the bar, such as a sheet, hides the app's too.
-+          const hit = document.elementFromPoint(
-+            r.left + r.width / 2,
-+            r.top + r.height / 2
-+          );
-+          if (!hit || !el.contains(hit)) covered = true;
-+        }
-+        const label = tab.querySelector(':scope > span:last-child');
-+        return {
-+          id: tab.dataset.name ?? '',
-+          name: (label ?? tab).textContent?.trim() ?? '',
-+          current: tab.getAttribute('aria-current') === 'page',
-+          picture: tab.dataset.name === 'account' ? picture(tab) : null,
-+          initial:
-+            tab.querySelector('[data-ui="avatar"]')?.textContent?.trim() ||
-+            null,
-+          x: Math.round((r.left - box.left) * 10) / 10,
-+          y: Math.round((r.top - box.top) * 10) / 10,
-+          width: Math.round(r.width * 10) / 10,
-+          height: Math.round(r.height * 10) / 10,
-+        };
-+      });
-+      last = { shown: true, named, rect: rest, items };
-+      send({ ...last, away, covered });
-+    };
-+    const soon = () => {
-+      if (!frame) frame = requestAnimationFrame(report);
-+    };
-+    report();
-+    const resized = new ResizeObserver(soon);
-+    resized.observe(el);
-+    const changed = new MutationObserver(soon);
-+    changed.observe(el, {
-+      subtree: true,
-+      childList: true,
-+      attributes: true,
-+      characterData: true,
-+    });
-+    // Sheets and menus open in portals at the end of the page.
-+    const portals = new MutationObserver(soon);
-+    portals.observe(document.body, { childList: true });
-+    window.addEventListener('resize', soon);
-+    el.addEventListener('transitionend', soon);
-+    // What covers the bar can change without a mutation the observers see.
-+    const timer = window.setInterval(soon, 500);
-+    return () => {
-+      cancelAnimationFrame(frame);
-+      window.clearTimeout(settle);
-+      resized.disconnect();
-+      changed.disconnect();
-+      portals.disconnect();
-+      window.removeEventListener('resize', soon);
-+      el.removeEventListener('transitionend', soon);
-+      window.clearInterval(timer);
-+      bridge.send({ type: 'nav-bar', shown: false });
-+    };
-+  }, [on, named, nav]);
-+  return on;
-+}
 diff --git a/packages/web/src/components/shell/page-stack.tsx b/packages/web/src/components/shell/page-stack.tsx
-index 81195d7c..77af02ac 100644
+index 81195d7c0..77af02ac8 100644
 --- a/packages/web/src/components/shell/page-stack.tsx
 +++ b/packages/web/src/components/shell/page-stack.tsx
 @@ -42,6 +42,10 @@ let made = 0;
@@ -1386,7 +1096,7 @@ index 81195d7c..77af02ac 100644
      <StackPage
        key={entry.id}
 diff --git a/packages/web/src/features/live-tv/channel-list.tsx b/packages/web/src/features/live-tv/channel-list.tsx
-index e200de1b..3c4cbf1f 100644
+index e200de1b8..3c4cbf1f9 100644
 --- a/packages/web/src/features/live-tv/channel-list.tsx
 +++ b/packages/web/src/features/live-tv/channel-list.tsx
 @@ -6,10 +6,17 @@ import { useSession } from '@/lib/jellyfin/session';
@@ -1508,7 +1218,7 @@ index e200de1b..3c4cbf1f 100644
        <div className="relative" style={{ height: total * ROW_HEIGHT }}>
          {rows}
 diff --git a/packages/web/src/features/live-tv/live-tv.ts b/packages/web/src/features/live-tv/live-tv.ts
-index d2c708fc..aa635b0b 100644
+index d2c708fc6..aa635b0b9 100644
 --- a/packages/web/src/features/live-tv/live-tv.ts
 +++ b/packages/web/src/features/live-tv/live-tv.ts
 @@ -244,6 +244,16 @@ export const caughtUp = (p: BaseItemDto | undefined) =>
@@ -1529,7 +1239,7 @@ index d2c708fc..aa635b0b 100644
  export function useGuideRange() {
    const { client } = useSession();
 diff --git a/packages/web/src/features/player/controls.tsx b/packages/web/src/features/player/controls.tsx
-index 3c56c974..1733b117 100644
+index 3c56c974a..1733b117e 100644
 --- a/packages/web/src/features/player/controls.tsx
 +++ b/packages/web/src/features/player/controls.tsx
 @@ -19,6 +19,7 @@ import { cn } from '@aiostreams/ui/core/styling';
@@ -1646,7 +1356,7 @@ index 3c56c974..1733b117 100644
          ) : (
            <>
 diff --git a/packages/web/src/features/player/gestures.ts b/packages/web/src/features/player/gestures.ts
-index ff9c6fb1..5f17f39e 100644
+index ff9c6fb18..5f17f39e6 100644
 --- a/packages/web/src/features/player/gestures.ts
 +++ b/packages/web/src/features/player/gestures.ts
 @@ -20,6 +20,10 @@ const EDGE_PX = 24;
@@ -1698,7 +1408,7 @@ index ff9c6fb1..5f17f39e 100644
          p.kind = p.swipe ? 'levels' : 'none';
        } else {
 diff --git a/packages/web/src/features/player/live.tsx b/packages/web/src/features/player/live.tsx
-index 8cf7907f..93168dd0 100644
+index 8cf7907fa..93168dd09 100644
 --- a/packages/web/src/features/player/live.tsx
 +++ b/packages/web/src/features/player/live.tsx
 @@ -19,6 +19,7 @@ import { party } from '@/lib/party/party';
@@ -1792,8 +1502,33 @@ index 8cf7907f..93168dd0 100644
      </div>
    );
  }
+diff --git a/packages/web/src/features/player/next-episode.tsx b/packages/web/src/features/player/next-episode.tsx
+index a2637ec68..99076ad54 100644
+--- a/packages/web/src/features/player/next-episode.tsx
++++ b/packages/web/src/features/player/next-episode.tsx
+@@ -4,6 +4,7 @@ import React from 'react';
+ import { toast } from '@/lib/toast';
+ import { useQueryClient } from '@tanstack/react-query';
+ import { tvLayout } from '@/lib/device';
++import { currentHost } from '@/lib/hosts';
+ import { useSession } from '@/lib/jellyfin/session';
+ import { usePlaybackInfoOptions } from '@/lib/jellyfin/playback-info';
+ import {
+@@ -406,7 +407,11 @@ export function useUpNextPrompt({
+ 
+   // A player with a playlist of its own gets what plays next once this plays.
+   const queueNext = useLatest(player.queueNext);
+-  const queues = !!player.queueNext && player.state.started;
++  const queues =
++    !!player.queueNext &&
++    player.state.started &&
++    // The iOS app only warms what's next, from when the countdown to it comes up.
++    (currentHost().name !== 'ios-app' || shown);
+   const canQueue = queues && autoplay && !asksFirst(stillWatching);
+   React.useEffect(() => {
+     if (!queues) return;
 diff --git a/packages/web/src/features/player/options.tsx b/packages/web/src/features/player/options.tsx
-index d21c4b14..a44bfe6b 100644
+index d21c4b14f..a44bfe6b4 100644
 --- a/packages/web/src/features/player/options.tsx
 +++ b/packages/web/src/features/player/options.tsx
 @@ -923,7 +923,8 @@ export function OptionButtons({
@@ -1807,7 +1542,7 @@ index d21c4b14..a44bfe6b 100644
            name="fullscreen"
            label={state.fullscreen ? t`Exit full screen` : t`Full screen`}
 diff --git a/packages/web/src/features/player/scrub-strip.tsx b/packages/web/src/features/player/scrub-strip.tsx
-index ac756976..d1dc1f93 100644
+index ac7569767..d1dc1f93b 100644
 --- a/packages/web/src/features/player/scrub-strip.tsx
 +++ b/packages/web/src/features/player/scrub-strip.tsx
 @@ -16,11 +16,16 @@ export function ScrubStrip({
@@ -1851,7 +1586,7 @@ index ac756976..d1dc1f93 100644
              </div>
            );
 diff --git a/packages/web/src/features/player/seek-bar.tsx b/packages/web/src/features/player/seek-bar.tsx
-index 613a152e..dea38d35 100644
+index 613a152e8..dea38d357 100644
 --- a/packages/web/src/features/player/seek-bar.tsx
 +++ b/packages/web/src/features/player/seek-bar.tsx
 @@ -20,6 +20,8 @@ export const arrowDirection = (key: string) =>
@@ -1949,7 +1684,7 @@ index 613a152e..dea38d35 100644
            )}
          </div>
 diff --git a/packages/web/src/features/versions/version-picker.tsx b/packages/web/src/features/versions/version-picker.tsx
-index 486c037c..8b4df3e0 100644
+index b5d5a0b56..cd2796a81 100644
 --- a/packages/web/src/features/versions/version-picker.tsx
 +++ b/packages/web/src/features/versions/version-picker.tsx
 @@ -28,6 +28,7 @@ import { usePlay } from '@/features/player/use-play';
@@ -1974,7 +1709,7 @@ index 486c037c..8b4df3e0 100644
  }
 diff --git a/packages/web/src/hooks/use-touch-press.ts b/packages/web/src/hooks/use-touch-press.ts
 new file mode 100644
-index 00000000..69686f1f
+index 000000000..69686f1fd
 --- /dev/null
 +++ b/packages/web/src/hooks/use-touch-press.ts
 @@ -0,0 +1,68 @@
@@ -2047,10 +1782,10 @@ index 00000000..69686f1f
 +  };
 +}
 diff --git a/packages/web/src/lib/app-links.ts b/packages/web/src/lib/app-links.ts
-index 4cfb2c42..48239a21 100644
+index 095edecad..6ef2a0210 100644
 --- a/packages/web/src/lib/app-links.ts
 +++ b/packages/web/src/lib/app-links.ts
-@@ -78,6 +78,9 @@ export function parseAppLink(raw: string): AppLink | null {
+@@ -81,6 +81,9 @@ export function parseAppLink(raw: string): AppLink | null {
      }
      case 'search':
        return { kind: 'route', path: to.search(param(query, 'q') ?? undefined) };
@@ -2061,7 +1796,7 @@ index 4cfb2c42..48239a21 100644
        const url = param(query, 'url');
        const start = Number(param(query, 'start'));
 diff --git a/packages/web/src/lib/artwork/shrink.ts b/packages/web/src/lib/artwork/shrink.ts
-index e16a28a3..8e724dc9 100644
+index e16a28a31..8e724dc94 100644
 --- a/packages/web/src/lib/artwork/shrink.ts
 +++ b/packages/web/src/lib/artwork/shrink.ts
 @@ -16,7 +16,17 @@ export type Shrunk =
@@ -2083,7 +1818,7 @@ index e16a28a3..8e724dc9 100644
    typeof OffscreenCanvas === 'function' &&
    typeof createImageBitmap === 'function';
 diff --git a/packages/web/src/lib/cache/store.ts b/packages/web/src/lib/cache/store.ts
-index caa373e3..924a5e34 100644
+index caa373e36..924a5e344 100644
 --- a/packages/web/src/lib/cache/store.ts
 +++ b/packages/web/src/lib/cache/store.ts
 @@ -37,6 +37,7 @@ type Body =
@@ -2158,7 +1893,7 @@ index caa373e3..924a5e34 100644
    if (!db) return null;
    const tx = db.transaction([ENTRIES, BODIES]);
 diff --git a/packages/web/src/lib/device.ts b/packages/web/src/lib/device.ts
-index 5896f715..28abbd41 100644
+index 5896f715f..28abbd410 100644
 --- a/packages/web/src/lib/device.ts
 +++ b/packages/web/src/lib/device.ts
 @@ -14,7 +14,13 @@ export function tvLayout(): boolean {
@@ -2177,13 +1912,13 @@ index 5896f715..28abbd41 100644
    return laidOut;
  }
 diff --git a/packages/web/src/lib/downloads/index.ts b/packages/web/src/lib/downloads/index.ts
-index 9a424b7e..6c3534e7 100644
+index 5a924c1a5..f24d0dc60 100644
 --- a/packages/web/src/lib/downloads/index.ts
 +++ b/packages/web/src/lib/downloads/index.ts
 @@ -1,7 +1,11 @@
  import { plural, t } from '@lingui/core/macro';
  import React from 'react';
- import { toast } from 'sonner';
+ import { toast } from '@/lib/toast';
 -import { JellyfinError, type JellyfinClient } from '@/lib/jellyfin/client';
 +import {
 +  ConnectionError,
@@ -2279,7 +2014,7 @@ index 9a424b7e..6c3534e7 100644
          {
            id: download.id,
 diff --git a/packages/web/src/lib/downloads/types.ts b/packages/web/src/lib/downloads/types.ts
-index 7480bdfc..323b571c 100644
+index 7480bdfc8..323b571ca 100644
 --- a/packages/web/src/lib/downloads/types.ts
 +++ b/packages/web/src/lib/downloads/types.ts
 @@ -60,6 +60,8 @@ export interface Download {
@@ -2311,10 +2046,10 @@ index 7480bdfc..323b571c 100644
  /** An app that fetches files for the page and keeps them on the device. */
  export interface DownloadsHost {
 diff --git a/packages/web/src/lib/hosts/index.ts b/packages/web/src/lib/hosts/index.ts
-index b913d521..3455b1f4 100644
+index f6fbb4a37..af51622ae 100644
 --- a/packages/web/src/lib/hosts/index.ts
 +++ b/packages/web/src/lib/hosts/index.ts
-@@ -219,7 +219,12 @@ export interface Host {
+@@ -236,7 +236,12 @@ export interface Host {
    /** The system's keyboard pans the page up past its end. */
    keyboardPans?: boolean;
    /** Full screen for a web view without the fullscreen API. */
@@ -2329,10 +2064,36 @@ index b913d521..3455b1f4 100644
    levels?: {
      read(): Promise<{ volume: number; brightness: number }>;
 diff --git a/packages/web/src/lib/hosts/shell/bridge.ts b/packages/web/src/lib/hosts/shell/bridge.ts
-index c2fa039a..3c958a95 100644
+index 7717d1725..cb3288411 100644
 --- a/packages/web/src/lib/hosts/shell/bridge.ts
 +++ b/packages/web/src/lib/hosts/shell/bridge.ts
-@@ -56,6 +56,8 @@ export type ShellMessage =
+@@ -6,6 +6,7 @@ import type { PlayerFeature } from '@/lib/playback/controller';
+ import type { TimeRange } from '@/lib/playback/playhead';
+ import type { Span } from '@/lib/subtitles/align';
+ import type { SubtitlePicture } from '@/lib/subtitles/picture-layer';
++import type { AssEvent } from '@/lib/subtitles/libass';
+ import type {
+   FileChoice,
+   Network,
+@@ -32,6 +33,17 @@ export interface AppTrack {
+ /** What draws the video in the Mac app. */
+ export type VideoOutput = 'mpv' | 'system' | 'compatibility';
+ 
++/** Where the app's picture is, and how to draw on it. */
++export interface AssPlace {
++  /** In shares of the window; past its edges where the picture is cropped. */
++  picture: { x: number; y: number; width: number; height: number };
++  /** The video's own size, 0 until it's known. */
++  video: { width: number; height: number };
++  frameRate: number | null;
++  /** 1 for full, less over HDR. */
++  brightness: number;
++}
++
+ /** `external` marks what the player in its own window sends. */
+ export type ShellMessage =
+   | {
+@@ -57,6 +69,8 @@ export type ShellMessage =
        subtitle?: string | null;
        fullscreen?: boolean;
        passthrough?: boolean;
@@ -2341,7 +2102,27 @@ index c2fa039a..3c958a95 100644
        external?: boolean;
        /** From a player whose subtitles the page draws. */
        videoWidth?: number;
-@@ -105,7 +107,11 @@ export type ShellMessage =
+@@ -64,6 +78,19 @@ export type ShellMessage =
+       frameRate?: number;
+     }
+   | { type: 'player-tracks'; tracks: AppTrack[]; external?: boolean }
++  /** An ASS track for the page to draw over the app's video, and what comes of it after (`page-ass.ts`). */
++  | { type: 'player-ass'; header: string; ssa: boolean; place: AssPlace }
++  | { type: 'player-ass-place'; place: AssPlace }
++  | { type: 'player-ass-events'; events: AssEvent[] }
++  | { type: 'player-ass-fonts'; paths: string[] }
++  | {
++      type: 'player-ass-clock';
++      positionMs: number;
++      rate: number;
++      /** When the app read it, as `Date.now` tells it. */
++      atMs: number;
++    }
++  | { type: 'player-ass-end' }
+   /** A line of the subtitle picked from the player's tracks, which a player that draws none hands over as it shows. */
+   | { type: 'player-subtitle-text'; text: string; durationMs: number }
+   /** What the subtitle the player shows is drawn from, whose lines follow; a script comes with its header. */
+@@ -126,7 +153,11 @@ export type ShellMessage =
        type: 'audio-devices';
        devices: { name: string; description: string }[] | null;
      }
@@ -2354,7 +2135,7 @@ index c2fa039a..3c958a95 100644
    | { type: 'pip'; value: boolean }
    /** A tap on the small video, a drag of it starting, where it is as it drags, or where it let go, in the page's pixels. */
    | { type: 'player-frame'; event: 'tap' | 'grabbed' }
-@@ -196,6 +202,7 @@ export type ShellMessage =
+@@ -220,6 +251,7 @@ export type ShellMessage =
        total: number | null;
        speed: number;
      }
@@ -2363,7 +2144,7 @@ index c2fa039a..3c958a95 100644
    | { type: 'stream-files'; id: string; files: FileChoice[] }
    | { type: 'stream-problem'; id: string; problem: string }
 diff --git a/packages/web/src/lib/hosts/shell/downloads.ts b/packages/web/src/lib/hosts/shell/downloads.ts
-index 77ab325a..1dc4818c 100644
+index 77ab325a8..1dc4818c7 100644
 --- a/packages/web/src/lib/hosts/shell/downloads.ts
 +++ b/packages/web/src/lib/hosts/shell/downloads.ts
 @@ -29,5 +29,7 @@ export const shellDownloads: DownloadsHost = {
@@ -2375,33 +2156,10 @@ index 77ab325a..1dc4818c 100644
      }) ?? (() => {}),
  };
 diff --git a/packages/web/src/lib/hosts/shell/index.ts b/packages/web/src/lib/hosts/shell/index.ts
-index 3720226a..992c3431 100644
+index 8ec8e3c3a..7e428ac22 100644
 --- a/packages/web/src/lib/hosts/shell/index.ts
 +++ b/packages/web/src/lib/hosts/shell/index.ts
-@@ -12,6 +12,7 @@ import {
- } from './bridge';
- import { desktopHost, setupDesktop } from './desktop';
- import { tizenAppHost, webosAppHost } from './tv';
-+import { iosHost, setupIos } from './ios';
- import { playerSettings } from './player';
- import { engineSettings } from './streams';
- import { onUpscalingChange } from '@/lib/playback/upscaling';
-@@ -54,9 +55,11 @@ export function ShellSetup() {
-     const teardown =
-       host === androidHost
-         ? setupAndroid()
--        : host === desktopHost
--          ? setupDesktop()
--          : () => {};
-+        : host === iosHost
-+          ? setupIos()
-+          : host === desktopHost
-+            ? setupDesktop()
-+            : () => {};
-     shell.send({ type: 'player-sync' });
-     return () => {
-       unsubscribeSettings();
-@@ -120,6 +123,8 @@ export function shellHost(): Host | null {
+@@ -129,6 +129,8 @@ export function shellHost(): Host | null {
    switch (bridge.platform) {
      case 'android':
        return androidHost;
@@ -2411,30 +2169,47 @@ index 3720226a..992c3431 100644
        return tizenAppHost;
      case 'webos':
 diff --git a/packages/web/src/lib/hosts/shell/ios.ts b/packages/web/src/lib/hosts/shell/ios.ts
-new file mode 100644
-index 00000000..58494cf8
---- /dev/null
+index db494a560..c3911bd00 100644
+--- a/packages/web/src/lib/hosts/shell/ios.ts
 +++ b/packages/web/src/lib/hosts/shell/ios.ts
-@@ -0,0 +1,124 @@
-+import { t } from '@lingui/core/macro';
-+import { appHost, appNowPlaying } from './app-host';
-+import { appBridge, ask } from './bridge';
-+import { shellCrashReports } from './reports';
+@@ -1,38 +1,69 @@
+ import { t } from '@lingui/core/macro';
+-import type { StatusColumn } from '..';
+-import { youTubeResolver } from '@/lib/hosts/youtube';
+-import { createLive } from '@/lib/live-value';
+ import { appHost, appNowPlaying } from './app-host';
+-import { appBridge, appPlayer } from './bridge';
+-import { shellDownloads } from './downloads';
+-import {
+-  appFullscreen,
+-  appLevels,
+-  appListen,
+-  appSaveFile,
+-  followPhoneApp,
+-} from './mobile';
+-import { appEngine } from './player';
++import { appBridge } from './bridge';
+ import { shellCrashReports } from './reports';
++import { withPageAss } from './page-ass';
 +import { appEngine, keepSubtitleFont } from './player';
 +import { backGesture, backPressed } from './back-slide';
 +import { resolveYouTube } from './youtube';
 +import { shellDownloads } from './downloads';
-+import { shellStreams } from './streams';
++import { appLevels, appListen, appSaveFile } from './mobile';
+ import { ifEngine, shellStreams } from './streams';
+-import { withFedSubtitles } from './fed-subtitles';
 +import { onSettingsChange, settings } from '@/lib/settings';
-+
+ 
+-const statusColumn = createLive<StatusColumn | null>(null);
 +let fullscreen = false;
 +let rotation: 'landscape' | 'free' | null = null;
-+
-+/** Follows the iOS app's full screen, which hides the status bar and turns to landscape, and takes its back swipes. */
+ 
 +/** The iOS app is built with TrueHD Atmos and DTS:X height channels (the About page's credits). */
 +export const iosHeightChannels = () => appBridge()?.heightChannels === true;
 +
-+export function setupIos(): () => void {
++/** Follows the iOS app's full screen, which hides the status bar and turns to landscape, and takes its back swipes. */
+ export function setupIos(): () => void {
+-  const unfollow = followPhoneApp(true);
 +  // The Haptic feedback switch, to the app, which plays the haptics and keeps the choice for the
 +  // next launch.
 +  let haptics: boolean | undefined;
@@ -2457,7 +2232,9 @@ index 00000000..58494cf8
 +  };
 +  sendUpdateNotice();
 +  const stopUpdateNotice = onSettingsChange(sendUpdateNotice);
-+  const unsubscribe = appBridge()?.subscribe((m) => {
+   const unsubscribe = appBridge()?.subscribe((m) => {
+-    if (m.type === 'status-column')
+-      statusColumn.set(m.side ? { side: m.side, width: m.width ?? 0 } : null);
 +    if (m.type === 'fullscreen') {
 +      fullscreen = m.value;
 +      rotation = m.rotation ?? null;
@@ -2465,42 +2242,55 @@ index 00000000..58494cf8
 +    // A swipe in from the screen's edge slides the page back, as on Android.
 +    else if (m.type === 'back') backPressed();
 +    else if (m.type === 'back-gesture') backGesture(m);
-+  });
-+  return () => {
-+    unsubscribe?.();
+   });
+   return () => {
+-    unfollow();
+     unsubscribe?.();
 +    stopHaptics();
 +    stopUpdateNotice();
-+  };
-+}
-+
+   };
+ }
+ 
 +/**
 + * The iOS app: the page over AetherEngine, which draws the video beneath it. Its player's features
-+ * and settings are the ones the app declares (`AppFacts.player`): the stats overlay is the app's
-+ * own, drawn over the video (player-stats-overlay), and Picture in Picture is AVKit's, over
++ * and settings are the ones the app declares (`AppFacts.player`). Picture in Picture is AVKit's, over
 + * AetherEngine, which the P shortcut toggles.
 + */
-+export const iosHost = appHost({
+ export const iosHost = appHost({
+-  name: 'ios',
 +  name: 'ios-app',
-+  get app() {
-+    return {
-+      id: 'ios',
-+      get label() {
-+        return t`iOS app`;
-+      },
-+      // eslint-disable-next-line lingui/no-unlocalized-strings -- how the server lists sign-ins
-+      clientName: 'AIOStreams iOS',
-+      version: appBridge()?.version,
+   get app() {
+     return {
+       id: 'ios',
+@@ -42,37 +73,48 @@ export const iosHost = appHost({
+       // eslint-disable-next-line lingui/no-unlocalized-strings -- how the server lists sign-ins
+       clientName: 'AIOStreams iOS',
+       version: appBridge()?.version,
+-      release: 'apple',
 +      // The community site's version checks know only the desktop and Android apps' releases; the iOS
 +      // app went by the desktop app's before host members, and keeps to it.
 +      release: 'desktop',
-+      system: 'ios',
-+    };
-+  },
-+  device: () => ({ id: appBridge()?.deviceId, name: appBridge()?.device }),
-+  player: appEngine,
+       system: 'ios',
+     };
+   },
+   device: () => ({ id: appBridge()?.deviceId, name: appBridge()?.device }),
+-  system: () => ({
+-    // eslint-disable-next-line lingui/no-unlocalized-strings -- the system's name
+-    name: 'iOS',
+-    version: appBridge()?.systemVersion ?? '',
+-    model: appBridge()?.device ?? '',
+-  }),
+-  player: withFedSubtitles(appEngine),
+-  get playerOptions() {
+-    return [...appPlayer().options, 'hdr-subtitle-brightness' as const];
++  player: withPageAss(appEngine),
 +  nowPlaying: appNowPlaying,
 +  // The app keeps a crash's report for the next launch, as the other apps do.
 +  crashReports: shellCrashReports,
++  // Where the app has a speech recogniser (`voice` in its facts).
++  get listen() {
++    return appBridge()?.voice ? appListen : undefined;
+   },
 +  // The app opens `aiostreams://` links and hands them to the page (AIOStreams for iOS).
 +  returnLinks: true,
 +  resolveYouTube,
@@ -2508,15 +2298,21 @@ index 00000000..58494cf8
 +  // apps keep theirs.
 +  subtitleFont: keepSubtitleFont,
 +  // Torrents and usenet releases, from AIOStreams' engine inside the app, as on Android.
-+  get streams() {
-+    const bridge = appBridge();
-+    return bridge?.torrents || bridge?.usenet ? shellStreams : undefined;
-+  },
-+  // The app's queue, which keeps going in the background and while the page reloads. Its
-+  // downloads run in the system's background sessions, which can't read the engine's loopback
-+  // streams, so torrents and usenet releases stream but don't download.
-+  // Its queue keeps to Wi-Fi as Android's does, so it offers the switch too.
-+  downloads: { ...shellDownloads, torrents: false, usenet: false, wifiOnly: true },
+   get streams() {
+     return ifEngine(shellStreams);
+   },
+-  resolveYouTube: youTubeResolver((url, init) => fetch(url, init), {
+-    codecs: ['avc1', 'mp4a'],
+-  }),
+-  crashReports: shellCrashReports,
+-  nowPlaying: appNowPlaying,
+-  returnLinks: true,
++  // The app's queue, which keeps going in the background and while the page reloads. Torrents and usenet
++  // releases go through the engine inside the app, so theirs goes on only while the app runs: on screen,
++  // or under iOS's progress card. It keeps to Wi-Fi as Android's does, so it offers the switch too.
+   downloads: { ...shellDownloads, wifiOnly: true },
+-  get listen() {
+-    return appBridge()?.voice ? appListen : undefined;
 +  // A tab of its own for the app's diagnostics, which Open shares from the system's share sheet.
 +  settings: {
 +    label: 'iOS app',
@@ -2528,20 +2324,221 @@ index 00000000..58494cf8
 +    active: () => fullscreen,
 +    set: (on) => appBridge()?.send({ type: 'fullscreen', value: on }),
 +    rotation: () => rotation,
-+  },
-+  saveFile: (name, type, text) =>
-+    appBridge()?.send({ type: 'save-file', name, mime: type, text }),
+   },
+   saveFile: appSaveFile,
+-  fullscreen: appFullscreen,
 +  // Swipes up and down on the video set the volume and the screen's brightness, as on Android.
-+  levels: {
-+    read: () => ask({ type: 'levels' }, 'levels'),
-+    set: (level, value) =>
-+      appBridge()?.send({ type: 'set-level', level, value }),
-+    release: () =>
-+      appBridge()?.send({ type: 'set-level', level: 'brightness', value: null }),
-+  },
-+});
+   levels: appLevels,
+-  haptic: (kind) => appBridge()?.send({ type: 'haptic', kind }),
+-  statusColumn,
+ });
+diff --git a/packages/web/src/lib/hosts/shell/page-ass.ts b/packages/web/src/lib/hosts/shell/page-ass.ts
+new file mode 100644
+index 000000000..622cb02cf
+--- /dev/null
++++ b/packages/web/src/lib/hosts/shell/page-ass.ts
+@@ -0,0 +1,199 @@
++import type { EngineFactory, PlayerEngine } from '@/lib/playback/engine';
++import { assHeader } from '@/lib/subtitles/ass-script';
++import {
++  assLayer,
++  hasNativeLibass,
++  type AssLayer,
++} from '@/lib/subtitles/libass';
++import { subtitleHeight, subtitleScale } from '@/lib/subtitles/style';
++import type {
++  LayerStart,
++  PictureSurface,
++  VideoClock,
++} from '@/lib/subtitles/surface';
++import { appBridge, appLog, type AssPlace, type ShellMessage } from './bridge';
++
++/** A clock sent longer ago than this was held up by more than the page being busy. */
++const LONGEST_HELD_MS = 2000;
++
++/**
++ * ASS and SSA drawn by the renderer's own libass, on a canvas over the app's video, as upstream's Apple app
++ * draws them: ahead of the video, on the graphics chip and at the video's own frames.
++ *
++ * The app reads the lines with the video and says when the page is to draw them (`player-ass`), as it knows
++ * where the picture is. It draws them itself where the page can't: in the mini player, for one.
++ */
++export const withPageAss =
++  (player: EngineFactory): EngineFactory =>
++  (emit, opts) => {
++    const inner = player(emit, opts);
++    if (opts.launched || !hasNativeLibass()) return inner;
++    const shell = appBridge()!;
++    const start: LayerStart = {
++      delayMs: 0,
++      height: subtitleHeight(),
++      scale: subtitleScale(),
++    };
++    let layer: AssLayer | null = null;
++    let canvas: HTMLElement | null = null;
++    let place: AssPlace | null = null;
++    let clock: VideoClock = { positionMs: 0, rate: 0 };
++    let clockAt = 0;
++    let clockMoved: ((clock: VideoClock) => void) | null = null;
++    let unsubscribe = () => {};
++
++    const positionMs = () =>
++      clock.positionMs + (performance.now() - clockAt) * clock.rate;
++
++    const surface: PictureSurface = {
++      box() {
++        const { innerWidth: w, innerHeight: h } = window;
++        const p = place?.picture ?? { x: 0, y: 0, width: 1, height: 1 };
++        return {
++          x: p.x * w,
++          y: p.y * h,
++          width: p.width * w,
++          height: p.height * h,
++        };
++      },
++      zIndex: () => 'auto',
++      insert(element) {
++        canvas = element;
++        document.body.prepend(element);
++      },
++      frames: () => () => {},
++      clock(changed) {
++        clockMoved = changed;
++        changed({ ...clock, positionMs: positionMs() });
++        return () => {
++          clockMoved = null;
++        };
++      },
++      watch(moved) {
++        window.addEventListener('resize', moved);
++        return () => window.removeEventListener('resize', moved);
++      },
++    };
++
++    const clear = () => {
++      layer?.destroy();
++      layer = canvas = place = null;
++    };
++
++    // Lines the script leaves unplaced sit in the part of a cropped picture that shows.
++    const height = () => {
++      const { y, height: tall } = place?.picture ?? { y: 0, height: 1 };
++      const below = Math.max(0, y + tall - 1);
++      const above = Math.max(0, -y);
++      if (!below && !above) return start.height;
++      return (below * 100 + start.height * (tall - below - above)) / tall;
++    };
++
++    const showPlace = (next: AssPlace) => {
++      place = next;
++      const { width, height: tall } = next.video;
++      clock = {
++        positionMs: positionMs(),
++        rate: clock.rate,
++        width: width || undefined,
++        height: tall || undefined,
++        frameRate: next.frameRate ?? undefined,
++      };
++      clockAt = performance.now();
++      if (!layer) return;
++      layer.place();
++      layer.setHeight(height());
++      clockMoved?.(clock);
++      dim();
++    };
++
++    // HDR's subtitle brightness, which multiplies the colours as the app's own drawing does.
++    const dim = () => {
++      if (canvas)
++        canvas.style.filter =
++          place && place.brightness < 1
++            ? `brightness(${place.brightness})`
++            : '';
++    };
++
++    const onShell = (m: ShellMessage) => {
++      switch (m.type) {
++        case 'player-ass': {
++          clear();
++          showPlace(m.place);
++          const failed = (error: unknown) => {
++            appLog('warn', `subtitles: libass failed: ${String(error)}`);
++            clear();
++            shell.send({ type: 'player-ass-ready', ready: false });
++          };
++          try {
++            layer = assLayer(
++              surface,
++              { header: assHeader(m.header, m.ssa) },
++              { ...start, height: height() },
++              failed
++            );
++            dim();
++          } catch (error) {
++            failed(error);
++          }
++          return;
++        }
++        case 'player-ass-place':
++          return showPlace(m.place);
++        case 'player-ass-events':
++          return layer?.addEvents(m.events);
++        case 'player-ass-fonts':
++          return layer?.addFontFiles?.(m.paths);
++        case 'player-ass-clock': {
++          // Sent as the app read it, so what it took to get here, the page being busy, is made up for.
++          const held = Math.min(
++            Math.max(0, Date.now() - m.atMs),
++            LONGEST_HELD_MS
++          );
++          clock = {
++            ...clock,
++            positionMs: m.positionMs + held * m.rate,
++            rate: m.rate,
++          };
++          clockAt = performance.now();
++          return clockMoved?.(clock);
++        }
++        case 'player-ass-end':
++          return clear();
++      }
++    };
++
++    const stop = () => {
++      unsubscribe();
++      unsubscribe = () => {};
++      clear();
++    };
++
++    // The player's own object, as it works some of its fields out when they're read.
++    const { load, close, setStyle } = inner;
++    return Object.assign(inner, {
++      load(next) {
++        stop();
++        unsubscribe = shell.subscribe(onShell);
++        shell.send({ type: 'player-ass-ready', ready: true });
++        load(next);
++      },
++      close() {
++        stop();
++        close();
++      },
++      setStyle(next) {
++        setStyle?.(next);
++        const { subtitleStyle: style } = next;
++        Object.assign(start, {
++          style,
++          height: next.height,
++          scale: subtitleScale(style),
++        });
++        layer?.setHeight(height());
++        layer?.setScale(start.scale);
++        if (style) layer?.setStyle?.(style);
++      },
++    } satisfies Partial<PlayerEngine>);
++  };
 diff --git a/packages/web/src/lib/hosts/shell/player.ts b/packages/web/src/lib/hosts/shell/player.ts
-index 2c6f4558..533f53ba 100644
+index 0bdb08c47..0afef3806 100644
 --- a/packages/web/src/lib/hosts/shell/player.ts
 +++ b/packages/web/src/lib/hosts/shell/player.ts
 @@ -15,7 +15,7 @@ import {
@@ -2570,7 +2567,7 @@ index 2c6f4558..533f53ba 100644
    let unsubscribe = () => {};
  
    const load = (played: PlayedFile, append: boolean) => {
-@@ -140,12 +143,25 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
+@@ -140,13 +143,26 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
        url: played.url,
        headers: live ? liveHeaders(played.headers) : played.headers,
        startMs: played.startMs,
@@ -2579,6 +2576,7 @@ index 2c6f4558..533f53ba 100644
 +        ? played.source.RunTimeTicks / 10_000
 +        : undefined,
        live,
+       preview: !!file?.preview,
 +      // A guide programme played as an item is a catch-up from its channel's archive, which the iOS
 +      // app upscales as a channel rather than as a video.
 +      catchUp: !append && file?.item.Type === 'Program',
@@ -2596,7 +2594,7 @@ index 2c6f4558..533f53ba 100644
      });
    };
  
-@@ -219,6 +235,11 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
+@@ -220,6 +236,11 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
                ...(m.passthrough !== undefined && {
                  passthrough: m.passthrough,
                }),
@@ -2608,7 +2606,7 @@ index 2c6f4558..533f53ba 100644
              });
              if (idle === undefined || !adopting) return;
              adopting = false;
-@@ -280,7 +301,9 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
+@@ -281,7 +302,9 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
              });
            }
            case 'fullscreen':
@@ -2619,7 +2617,7 @@ index 2c6f4558..533f53ba 100644
              return;
            case 'error':
              return console.warn(m.message);
-@@ -306,8 +329,11 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
+@@ -307,8 +330,11 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
          subtitleDelayMs: next.subtitleDelayMs,
          ...next.volume,
        });
@@ -2633,7 +2631,7 @@ index 2c6f4558..533f53ba 100644
        if (!adopting) load(next, false);
      },
      close() {
-@@ -348,6 +374,12 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
+@@ -349,6 +375,12 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
      },
      setSubtitleDelay: (subtitleDelayMs) =>
        send('player-set', { subtitleDelayMs }),
@@ -2646,7 +2644,7 @@ index 2c6f4558..533f53ba 100644
      skipAhead: has('skips')
        ? (skips) => send('player-skips', { segments: skips })
        : undefined,
-@@ -372,7 +404,9 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
+@@ -373,7 +405,9 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
      },
      toggleFullscreen: external
        ? () => send('player-set', { fullscreen: !fullscreen })
@@ -2657,16 +2655,34 @@ index 2c6f4558..533f53ba 100644
      togglePictureInPicture: has('pictureInPicture')
        ? () => shell.send({ type: 'pip' })
        : undefined,
-@@ -560,9 +594,23 @@ export function playerSettings() {
+@@ -466,7 +500,16 @@ export const appEngine: EngineFactory = (emit, { launched }) => {
+           if (next) load(next, true);
+           else send('player-unqueue');
+         }
+-      : undefined,
++      : currentHost().name === 'ios-app'
++        ? // The iOS app plays in the page, which loads what plays next itself once this ends. Told it
++          // once the countdown to it comes up (next-episode.tsx), the app fetches its first bytes then,
++          // so it opens without waiting for them; nothing named drops the fetch.
++          (next) =>
++            send(
++              'player-warm',
++              next ? { url: next.url, headers: next.headers } : {}
++            )
++        : undefined,
+   };
+ };
+ 
+@@ -561,10 +604,23 @@ export function playerSettings() {
      dolbyVision: video.dolbyVision.read(),
      dialogueBoost: audio.dialogueBoost.read(),
      nightMode: audio.nightMode.read(),
 +    binaural: audio.binaural.read(),
      ac3Encode: audio.ac3Encode.read(),
+     objectAudio: audio.objectAudio.read(),
      cacheMb: Number(settings.player.cacheSize.read()) || 0,
      upscaling: upscalingOn(),
 +    ...(currentHost().name === 'ios-app' && {
-+      objectAudio: audio.objectAudio.read(),
 +      // How far back a live channel is kept to rewind into, in minutes, 0 for none.
 +      liveRewindMinutes: video.liveRewind.read(),
 +      // Only with Dolby Vision on: the switch is hidden without it, and a stored choice is ignored.
@@ -2682,7 +2698,7 @@ index 2c6f4558..533f53ba 100644
      tunneling: video.tunneling.read(),
      gpuSubtitles: video.gpuSubtitles.read(),
 diff --git a/packages/web/src/lib/party/playback.ts b/packages/web/src/lib/party/playback.ts
-index a44eb510..6cfe8d10 100644
+index a44eb5108..6cfe8d108 100644
 --- a/packages/web/src/lib/party/playback.ts
 +++ b/packages/web/src/lib/party/playback.ts
 @@ -1,6 +1,7 @@
@@ -2733,7 +2749,7 @@ index a44eb510..6cfe8d10 100644
        this.seekStartedAt = null;
      }
 diff --git a/packages/web/src/lib/playback/brightness.ts b/packages/web/src/lib/playback/brightness.ts
-index 9771af28..f25ed5df 100644
+index 9771af28b..f25ed5dfd 100644
 --- a/packages/web/src/lib/playback/brightness.ts
 +++ b/packages/web/src/lib/playback/brightness.ts
 @@ -1,18 +1,38 @@
@@ -2776,7 +2792,7 @@ index 9771af28..f25ed5df 100644
      const levels = currentHost().levels;
      if (full) levels?.set('brightness', held);
 diff --git a/packages/web/src/lib/playback/controller.ts b/packages/web/src/lib/playback/controller.ts
-index 3292d5fc..68f12ee5 100644
+index 79f2b6213..e40640a06 100644
 --- a/packages/web/src/lib/playback/controller.ts
 +++ b/packages/web/src/lib/playback/controller.ts
 @@ -7,7 +7,7 @@ import type { SubtitleStyle, VideoFit } from '@/lib/settings';
@@ -2806,10 +2822,10 @@ index 3292d5fc..68f12ee5 100644
  
  /**
 diff --git a/packages/web/src/lib/playback/engine.ts b/packages/web/src/lib/playback/engine.ts
-index 29010aa1..b886cead 100644
+index 0fb051a5a..53d4b0789 100644
 --- a/packages/web/src/lib/playback/engine.ts
 +++ b/packages/web/src/lib/playback/engine.ts
-@@ -88,6 +88,8 @@ export type EngineState = Partial<
+@@ -90,6 +90,8 @@ export type EngineState = Partial<
      | 'passthrough'
      | 'stream'
      | 'pictureInPicture'
@@ -2818,7 +2834,7 @@ index 29010aa1..b886cead 100644
    >
  >;
  
-@@ -174,6 +176,8 @@ export interface PlayerEngine {
+@@ -176,6 +178,8 @@ export interface PlayerEngine {
    /** The server's subtitles once more arrive, those it opened with first. */
    setSubtitles(subtitles: ServerSubtitle[]): void;
    setSubtitleDelay?(ms: number): void;
@@ -2827,8 +2843,32 @@ index 29010aa1..b886cead 100644
    /** Stretches the page skips, which a player fetching ahead can leave out, or offers to, which it can fetch past early. */
    skipAhead?(skips: PlannedSkip[]): void;
    setStyle?(style: EngineStyle): void;
+diff --git a/packages/web/src/lib/playback/now-playing.ts b/packages/web/src/lib/playback/now-playing.ts
+index a7c9501f7..f8fb6d832 100644
+--- a/packages/web/src/lib/playback/now-playing.ts
++++ b/packages/web/src/lib/playback/now-playing.ts
+@@ -55,10 +55,16 @@ export function useNowPlaying(
+   const imdb = (item.Type === 'Episode' ? show.data : item)?.ProviderIds?.Imdb;
+   const title = itemTitle(item);
+   const subtitle = itemSubtitle(item) || null;
++  // On iOS, the movie's or show's poster: the lock screen's square crops a backdrop to its
++  // middle. An episode's is its show's (iOS app, as on the Apple TV).
+   const artwork =
+-    backdropUrl(client, item, { maxWidth: 960 }) ??
+-    landscapeUrl(client, item, { maxWidth: 320 }) ??
+-    posterUrl(client, item, { maxWidth: 200 });
++    currentHost().name === 'ios-app'
++      ? (posterUrl(client, item, { maxWidth: 600 }) ??
++        backdropUrl(client, item, { maxWidth: 960 }) ??
++        landscapeUrl(client, item, { maxWidth: 320 }))
++      : (backdropUrl(client, item, { maxWidth: 960 }) ??
++        landscapeUrl(client, item, { maxWidth: 320 }) ??
++        posterUrl(client, item, { maxWidth: 200 }));
+   const { started, paused, durationMs, rate } = player.state;
+   const { playhead } = player;
+   const hasNext = !!actions.onNext;
 diff --git a/packages/web/src/lib/playback/player-choice.ts b/packages/web/src/lib/playback/player-choice.ts
-index ad09e931..d213ee84 100644
+index 85f4792dc..88e8a21c5 100644
 --- a/packages/web/src/lib/playback/player-choice.ts
 +++ b/packages/web/src/lib/playback/player-choice.ts
 @@ -80,8 +80,10 @@ export const LINK_PLAYERS: readonly {
@@ -2840,37 +2880,87 @@ index ad09e931..d213ee84 100644
      template:
 -      'infuse://x-callback-url/play?url={encodedUrl}&filename={filename}&sub={subtitles}&position={position}&x-success={returnUrl}',
 +      'infuse://x-callback-url/play?x-success={returnUrl}&url={encodedUrl}&filename={title}&sub={subtitles}&position={position}',
-     platforms: ['ios', 'macos'],
+     platforms: ['ios', 'tvos', 'macos'],
    },
    {
-@@ -92,6 +94,25 @@ export const LINK_PLAYERS: readonly {
-       'outplayer://x-callback-url/play?url={encodedUrl}&position={position}&subtitle={subtitles}&x-cancel={returnUrl}&x-success={returnUrl}',
-     platforms: ['ios'],
-   },
-+  // Two more players that take an x-callback link, on iPhone, iPad and Apple TV
-+  // (iOS app, as AIOStreamsTVOS).
-+  {
-+    id: 'senplayer',
-+    // eslint-disable-next-line lingui/no-unlocalized-strings -- an app's name
-+    name: 'SenPlayer',
-+    template:
-+      // eslint-disable-next-line lingui/no-unlocalized-strings -- a link, not text
-+      'SenPlayer://x-callback-url/play?x-success={returnUrl}&url={encodedUrl}&sub={subtitles}&name={title}&position={position}',
-+    platforms: ['ios'],
-+  },
-+  {
-+    id: 'vidhub',
-+    // eslint-disable-next-line lingui/no-unlocalized-strings -- an app's name
-+    name: 'VidHub',
-+    template:
-+      'open-vidhub://x-callback-url/play?x-success={returnUrl}&url={encodedUrl}&filename={title}&sub={subtitles}&position={position}',
-+    platforms: ['ios'],
-+  },
-   {
-     id: 'iina',
-     name: 'IINA',
+diff --git a/packages/web/src/lib/playback/subtitle-timing.ts b/packages/web/src/lib/playback/subtitle-timing.ts
+index 38978a4d6..57b1ead56 100644
+--- a/packages/web/src/lib/playback/subtitle-timing.ts
++++ b/packages/web/src/lib/playback/subtitle-timing.ts
+@@ -13,6 +13,7 @@ import {
+   SUBTITLE_DELAY_LIMIT_MS,
+ } from '@/lib/subtitles/delay';
+ import { useLatest } from '@/hooks/use-latest';
++import { appLog } from '@/lib/hosts/shell/bridge';
+ import type {
+   PlayerController,
+   PlayerState,
+@@ -147,6 +148,31 @@ export function useSubtitleTiming({
+     [syncing, waiting, tracks, lang, index]
+   );
+ 
++  /* eslint-disable lingui/no-unlocalized-strings -- the iOS app's own log, untranslated */
++  // Why an added subtitle is synced or not, into the app's report.
++  const syncNote =
++    !shown || !(shownServer || shownTrack?.external)
++      ? null
++      : !engine.watchLines
++        ? 'the player gives no line times'
++        : waiting
++          ? "waiting for the file's subtitle index"
++          : reference
++            ? `matching against track ${reference}`
++            : `no full text or PGS subtitle of the file's own to match against (${
++                tracks
++                  .filter((t) => t.type === 'subtitle' && !t.external)
++                  .map(
++                    (t) =>
++                      `${t.id} ${t.codec ?? 'no codec'} ${t.lang ?? 'no language'}${t.forced ? ' forced' : ''}${t.title ? ` "${t.title}"` : ''}`
++                  )
++                  .join(', ') || 'none'
++              })`;
++  React.useEffect(() => {
++    if (syncNote) appLog('info', `[sync] ${shown}: ${syncNote}`);
++  }, [syncNote, shown]);
++  /* eslint-enable lingui/no-unlocalized-strings */
++
+   React.useEffect(() => {
+     if (!shown || !engine.setSubtitleDelay) return;
+     const ms = savedSubtitleDelay(sourceId, delayKey(tracks, shown))?.ms ?? 0;
+@@ -188,6 +214,8 @@ export function useSubtitleTiming({
+     let stop = () => {};
+     let first = true;
+     const report = (outcome: SyncOutcome) => {
++      // eslint-disable-next-line lingui/no-unlocalized-strings -- the iOS app's own log
++      appLog('info', `[sync] ${shown}: ${JSON.stringify(outcome)}`);
+       setSyncWaiting(false);
+       setSyncOutcome({ subtitle: shown, outcome });
+     };
+@@ -229,7 +257,11 @@ export function useSubtitleTiming({
+     };
+     setSyncWaiting(asked);
+     const waited = setTimeout(() => setSyncWaiting(false), ASKED_WAIT_MS);
+-    latestRead.current(shown)?.then(
++    const reading = latestRead.current(shown);
++    // eslint-disable-next-line lingui/no-unlocalized-strings -- the iOS app's own log
++    if (!reading)
++      appLog('info', `[sync] ${shown}: no text of the added subtitle to match`);
++    reading?.then(
+       (text) => {
+         if (stopped) return;
+         const cues = parseSubtitle(text);
+@@ -238,7 +270,8 @@ export function useSubtitleTiming({
+           cues,
+           SUBTITLE_DELAY_LIMIT_MS,
+           () => playhead.positionMs,
+-          asked
++          asked,
++          (note) => appLog('info', `[sync] ${shown}: ${note}`)
+         );
+         const taker = (lines: Span[]) => take(sync, text, lines);
+         taker(history.lines);
 diff --git a/packages/web/src/lib/playback/thumbnails.ts b/packages/web/src/lib/playback/thumbnails.ts
-index 938b52a8..99b84256 100644
+index 938b52a84..99b842567 100644
 --- a/packages/web/src/lib/playback/thumbnails.ts
 +++ b/packages/web/src/lib/playback/thumbnails.ts
 @@ -1,6 +1,23 @@
@@ -2907,7 +2997,7 @@ index 938b52a8..99b84256 100644
        addresses.push(address);
        kept = new Map(kept).set(ms, { ...thumbnail, src: address.src });
 diff --git a/packages/web/src/lib/playback/upscaling.ts b/packages/web/src/lib/playback/upscaling.ts
-index 8ae6a20c..4d39259e 100644
+index 8ae6a20c0..4d39259e9 100644
 --- a/packages/web/src/lib/playback/upscaling.ts
 +++ b/packages/web/src/lib/playback/upscaling.ts
 @@ -1,5 +1,6 @@
@@ -2941,10 +3031,10 @@ index 8ae6a20c..4d39259e 100644
  export function pickUpscaling(on: boolean): void {
    picked = on;
 diff --git a/packages/web/src/lib/playback/use-player.ts b/packages/web/src/lib/playback/use-player.ts
-index fa669b5f..a8ef32f1 100644
+index de74af2ea..72c9a379c 100644
 --- a/packages/web/src/lib/playback/use-player.ts
 +++ b/packages/web/src/lib/playback/use-player.ts
-@@ -530,11 +530,13 @@ export function usePlayer(
+@@ -532,11 +532,13 @@ export function usePlayer(
    React.useEffect(() => {
      const read = engine.thumbnails;
      // A live stream has no seek bar, and opening it again can take the
@@ -2960,7 +3050,7 @@ index fa669b5f..a8ef32f1 100644
        opts.thumbnails === false
      )
        return;
-@@ -665,6 +667,14 @@ export function usePlayer(
+@@ -669,6 +671,14 @@ export function usePlayer(
      sound: engine.sound,
      fit: engine.fits,
      retry,
@@ -2977,7 +3067,7 @@ index fa669b5f..a8ef32f1 100644
    };
  }
 diff --git a/packages/web/src/lib/settings/index.ts b/packages/web/src/lib/settings/index.ts
-index 2766cd2c..59627491 100644
+index 0fe303bff..59627491d 100644
 --- a/packages/web/src/lib/settings/index.ts
 +++ b/packages/web/src/lib/settings/index.ts
 @@ -280,6 +280,14 @@ export const PARTY_REACTIONS = ['👍', '😂', '😮', '😢', '❤️', '🔥'
@@ -3092,7 +3182,15 @@ index 2766cd2c..59627491 100644
      /** Positive plays the sound later than the picture. */
      delayMs: device<number>(
        'aiostreams-web-audio-delay',
-@@ -907,6 +972,8 @@ export const settings = {
+@@ -884,7 +949,6 @@ export const settings = {
+       undefined,
+       ['aiostreams-app-ac3-encode']
+     ),
+-    objectAudio: device<boolean>('aiostreams-web-audio-objects', false),
+   },
+   subtitle: {
+     ...subtitleLook,
+@@ -908,6 +972,8 @@ export const settings = {
          ['aiostreams-desktop-update-channel']
        )
      ),
@@ -3101,11 +3199,41 @@ index 2766cd2c..59627491 100644
      pip: device<boolean>('aiostreams-web-app-pip', true, undefined, [
        'aiostreams-android-pip',
      ]),
+diff --git a/packages/web/src/lib/subtitles/auto-sync.ts b/packages/web/src/lib/subtitles/auto-sync.ts
+index 6a1c43c67..dfc30f394 100644
+--- a/packages/web/src/lib/subtitles/auto-sync.ts
++++ b/packages/web/src/lib/subtitles/auto-sync.ts
+@@ -172,7 +172,9 @@ export class SubtitleSync {
+     private readonly target: Span[],
+     private readonly limitMs: number,
+     private readonly positionMs: () => number,
+-    asked = false
++    asked = false,
++    /** Told what each try found, for the iOS app's log. */
++    private readonly onTry?: (note: string) => void
+   ) {
+     this.patience = asked ? SURE_LINES : GIVE_UP_LINES;
+   }
+@@ -194,6 +196,14 @@ export class SubtitleSync {
+       return null;
+     this.triedAt = this.received;
+     const found = alignSubtitles(reference, this.target, this.limitMs);
++    /* eslint-disable lingui/no-unlocalized-strings -- the iOS app's own log */
++    this.onTry?.(
++      `try with ${reference.length} of ${count} lines, ${(reference[0].startMs / 1000).toFixed(1)}-${(reference.at(-1)!.endMs / 1000).toFixed(1)} s, at ${(this.positionMs() / 1000).toFixed(1)} s: ` +
++        (found
++          ? `delay ${found.delayMs} ms, ratio ${found.ratio.toFixed(4)}, ${found.confident ? 'sure' : 'not sure'}`
++          : 'no speech to match')
++    );
++    /* eslint-enable lingui/no-unlocalized-strings */
+     const last = this.last;
+     this.last = found;
+     if (!found?.confident) {
 diff --git a/packages/web/src/locales/ar.po b/packages/web/src/locales/ar.po
-index edeb79ed..1e934413 100644
+index 849d3c936..4c6d75499 100644
 --- a/packages/web/src/locales/ar.po
 +++ b/packages/web/src/locales/ar.po
-@@ -6561,3 +6561,147 @@ msgstr "سجل مشاهدتك وإجمالياتها."
+@@ -6694,3 +6694,143 @@ msgstr "سجل مشاهدتك وإجمالياتها."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -3117,10 +3245,6 @@ index edeb79ed..1e934413 100644
 +#: src/app/settings/audio.tsx
 +msgid "Places 5.1, 7.1 and Atmos around you on wired and Bluetooth headphones instead of folding them to stereo. AirPods and Beats keep Apple's Spatial Audio, and speakers and AirPlay aren't affected."
 +msgstr "يوزّع صوت 5.1 و7.1 وAtmos من حولك على السماعات السلكية وسماعات البلوتوث بدلًا من دمجه إلى ستيريو. تحتفظ AirPods وBeats بالصوت المكاني من Apple، ولا تتأثر مكبرات الصوت وAirPlay."
-+
-+#: src/app/settings/about.tsx
-+msgid "iOS app"
-+msgstr "تطبيق iOS"
 +
 +#: src/app/settings/audio.tsx
 +msgid "TrueHD Atmos and DTS:X heights"
@@ -3254,10 +3378,10 @@ index edeb79ed..1e934413 100644
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "يرفع دقة القنوات المباشرة التي تقل عن 1080p، بدءًا من iOS 26: قنوات SD بتقنية الدقة الفائقة في الجهاز، و720p بتقنية Lanczos. القناة المرفوعة الدقة تشغّل Dolby Digital Plus Atmos دون قنوات الارتفاع، وقد تُعرض ثوانيها الأولى قبل أن يبدأ رفع الدقة. تبقى قنوات HDR كما هي. يسري من القناة التالية التي تنتقل إليها. وتتبعه برامج الإعادة أيضًا."
 diff --git a/packages/web/src/locales/ca.po b/packages/web/src/locales/ca.po
-index 6a7db765..dabfefbe 100644
+index efafa6a75..681509085 100644
 --- a/packages/web/src/locales/ca.po
 +++ b/packages/web/src/locales/ca.po
-@@ -6466,3 +6466,19 @@ msgstr "El teu historial de visualitzacions i totals."
+@@ -6584,3 +6584,19 @@ msgstr "El teu historial de visualitzacions i totals."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Vídeo de Youtube"
@@ -3278,10 +3402,10 @@ index 6a7db765..dabfefbe 100644
 +msgid "Disk"
 +msgstr "Disc"
 diff --git a/packages/web/src/locales/de.po b/packages/web/src/locales/de.po
-index 69037944..c8798c90 100644
+index 2c8142d1e..6b8161039 100644
 --- a/packages/web/src/locales/de.po
 +++ b/packages/web/src/locales/de.po
-@@ -6544,3 +6544,147 @@ msgstr "Dein Wiedergabeverlauf und deine Gesamtstatistiken."
+@@ -6677,3 +6677,143 @@ msgstr "Dein Wiedergabeverlauf und deine Gesamtstatistiken."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -3293,10 +3417,6 @@ index 69037944..c8798c90 100644
 +#: src/app/settings/audio.tsx
 +msgid "Places 5.1, 7.1 and Atmos around you on wired and Bluetooth headphones instead of folding them to stereo. AirPods and Beats keep Apple's Spatial Audio, and speakers and AirPlay aren't affected."
 +msgstr "Verteilt 5.1, 7.1 und Atmos auf kabelgebundenen und Bluetooth-Kopfhörern rund um dich, statt sie zu Stereo zusammenzufassen. AirPods und Beats behalten Apples 3D-Audio, und Lautsprecher und AirPlay bleiben unverändert."
-+
-+#: src/app/settings/about.tsx
-+msgid "iOS app"
-+msgstr "iOS-App"
 +
 +#: src/app/settings/audio.tsx
 +msgid "TrueHD Atmos and DTS:X heights"
@@ -3430,10 +3550,10 @@ index 69037944..c8798c90 100644
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Skaliert Live-Sender unter 1080p hoch, ab iOS 26: SD-Sender mit der Super-Resolution des Geräts, 720p mit Lanczos. Ein hochskalierter Sender spielt Dolby Digital Plus Atmos ohne Höhenkanäle, und seine ersten Sekunden können vor dem Hochskalieren laufen. HDR-Sender bleiben, wie sie sind. Gilt ab dem nächsten Sender, den du einschaltest. Catch-up-Sendungen folgen der Einstellung ebenfalls."
 diff --git a/packages/web/src/locales/el.po b/packages/web/src/locales/el.po
-index 929d579f..affaba5e 100644
+index 8e6312628..001111d31 100644
 --- a/packages/web/src/locales/el.po
 +++ b/packages/web/src/locales/el.po
-@@ -6471,3 +6471,147 @@ msgstr "Το ιστορικό παρακολούθησης και τα συνο
+@@ -6605,3 +6605,143 @@ msgstr "Το ιστορικό παρακολούθησης και τα συνο
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Βίντεο YouTube"
@@ -3445,10 +3565,6 @@ index 929d579f..affaba5e 100644
 +#: src/app/settings/audio.tsx
 +msgid "Places 5.1, 7.1 and Atmos around you on wired and Bluetooth headphones instead of folding them to stereo. AirPods and Beats keep Apple's Spatial Audio, and speakers and AirPlay aren't affected."
 +msgstr "Τοποθετεί τον ήχο 5.1, 7.1 και Atmos γύρω σας σε ενσύρματα και Bluetooth ακουστικά αντί να τον συμπτύσσει σε στερεοφωνικό. Τα AirPods και τα Beats διατηρούν τον Χωρικό ήχο της Apple, ενώ τα ηχεία και το AirPlay δεν επηρεάζονται."
-+
-+#: src/app/settings/about.tsx
-+msgid "iOS app"
-+msgstr "Εφαρμογή iOS"
 +
 +#: src/app/settings/audio.tsx
 +msgid "TrueHD Atmos and DTS:X heights"
@@ -3582,10 +3698,10 @@ index 929d579f..affaba5e 100644
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Αναβαθμίζει την ανάλυση ζωντανών καναλιών κάτω από 1080p, από το iOS 26: κανάλια SD με την υπερανάλυση της συσκευής, 720p με Lanczos. Ένα αναβαθμισμένο κανάλι παίζει Dolby Digital Plus Atmos χωρίς τα κανάλια ύψους, και τα πρώτα του δευτερόλεπτα μπορεί να παίξουν πριν ξεκινήσει η αναβάθμιση. Τα κανάλια HDR μένουν ως έχουν. Ισχύει από το επόμενο κανάλι που θα επιλέξετε. Τα προγράμματα catch-up το ακολουθούν επίσης."
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 85a0c130..53c1b8fc 100644
+index 06ab76f55..d387fe229 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
-@@ -6781,3 +6781,147 @@ msgstr "Your watch history and totals."
+@@ -6823,3 +6823,143 @@ msgstr "Your watch history and totals."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "YouTube video"
@@ -3597,10 +3713,6 @@ index 85a0c130..53c1b8fc 100644
 +#: src/app/settings/audio.tsx
 +msgid "Places 5.1, 7.1 and Atmos around you on wired and Bluetooth headphones instead of folding them to stereo. AirPods and Beats keep Apple's Spatial Audio, and speakers and AirPlay aren't affected."
 +msgstr "Places 5.1, 7.1 and Atmos around you on wired and Bluetooth headphones instead of folding them to stereo. AirPods and Beats keep Apple's Spatial Audio, and speakers and AirPlay aren't affected."
-+
-+#: src/app/settings/about.tsx
-+msgid "iOS app"
-+msgstr "iOS app"
 +
 +#: src/app/settings/audio.tsx
 +msgid "TrueHD Atmos and DTS:X heights"
@@ -3734,10 +3846,10 @@ index 85a0c130..53c1b8fc 100644
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 diff --git a/packages/web/src/locales/en.po b/packages/web/src/locales/en.po
-index 0141e684..ccd913d5 100644
+index a5fc3591a..701a8ea35 100644
 --- a/packages/web/src/locales/en.po
 +++ b/packages/web/src/locales/en.po
-@@ -6534,3 +6534,19 @@ msgstr "Your watch history and totals."
+@@ -6667,3 +6667,19 @@ msgstr "Your watch history and totals."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -3758,13 +3870,13 @@ index 0141e684..ccd913d5 100644
 +msgid "Disk"
 +msgstr "Disk"
 diff --git a/packages/web/src/locales/es.po b/packages/web/src/locales/es.po
-index 3a58e18c..3db264fe 100644
+index b6c555950..4c4ba7fb8 100644
 --- a/packages/web/src/locales/es.po
 +++ b/packages/web/src/locales/es.po
-@@ -6565,3 +6565,147 @@ msgstr "Tu historial de visualizaciones y totales."
+@@ -6649,3 +6649,143 @@ msgstr "Tu historial de visualizaciones y totales."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
- msgstr ""
+ msgstr "Video de Youtube"
 +
 +#: src/app/settings/audio.tsx
 +msgid "Binaural for headphones"
@@ -3773,10 +3885,6 @@ index 3a58e18c..3db264fe 100644
 +#: src/app/settings/audio.tsx
 +msgid "Places 5.1, 7.1 and Atmos around you on wired and Bluetooth headphones instead of folding them to stereo. AirPods and Beats keep Apple's Spatial Audio, and speakers and AirPlay aren't affected."
 +msgstr "Coloca el sonido 5.1, 7.1 y Atmos a tu alrededor en auriculares con cable y Bluetooth en lugar de reducirlo a estéreo. Los AirPods y los Beats conservan el Audio espacial de Apple, y los altavoces y AirPlay no se ven afectados."
-+
-+#: src/app/settings/about.tsx
-+msgid "iOS app"
-+msgstr "iOS app"
 +
 +#: src/app/settings/audio.tsx
 +msgid "TrueHD Atmos and DTS:X heights"
@@ -3910,10 +4018,10 @@ index 3a58e18c..3db264fe 100644
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Escala los canales en directo por debajo de 1080p, desde iOS 26: los canales SD con la superresolución del dispositivo, el 720p con Lanczos. Un canal escalado reproduce Dolby Digital Plus Atmos sin sus canales de altura, y sus primeros segundos pueden reproducirse antes de que empiece el escalado. Los canales HDR se quedan como están. Se aplica desde el siguiente canal que sintonices. Los programas de catch-up también lo siguen."
 diff --git a/packages/web/src/locales/fi.po b/packages/web/src/locales/fi.po
-index 60bf4036..59a27d58 100644
+index 18e3b0e97..f6d938a12 100644
 --- a/packages/web/src/locales/fi.po
 +++ b/packages/web/src/locales/fi.po
-@@ -6465,3 +6465,19 @@ msgstr ""
+@@ -6579,3 +6579,19 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -3934,10 +4042,10 @@ index 60bf4036..59a27d58 100644
 +msgid "Disk"
 +msgstr "Levy"
 diff --git a/packages/web/src/locales/fr.po b/packages/web/src/locales/fr.po
-index c7ea34ed..e5fda10a 100644
+index b7418631c..98c69487b 100644
 --- a/packages/web/src/locales/fr.po
 +++ b/packages/web/src/locales/fr.po
-@@ -6617,3 +6617,147 @@ msgstr "Votre historique de visionnage et totaux."
+@@ -6750,3 +6750,143 @@ msgstr "Votre historique de visionnage et totaux."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -3949,10 +4057,6 @@ index c7ea34ed..e5fda10a 100644
 +#: src/app/settings/audio.tsx
 +msgid "Places 5.1, 7.1 and Atmos around you on wired and Bluetooth headphones instead of folding them to stereo. AirPods and Beats keep Apple's Spatial Audio, and speakers and AirPlay aren't affected."
 +msgstr "Place le son 5.1, 7.1 et Atmos autour de vous sur un casque filaire ou Bluetooth au lieu de le réduire en stéréo. Les AirPods et les Beats gardent l’audio spatial d’Apple, et les enceintes et AirPlay ne sont pas concernés."
-+
-+#: src/app/settings/about.tsx
-+msgid "iOS app"
-+msgstr "Application iOS"
 +
 +#: src/app/settings/audio.tsx
 +msgid "TrueHD Atmos and DTS:X heights"
@@ -4086,10 +4190,10 @@ index c7ea34ed..e5fda10a 100644
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Met à l'échelle les chaînes en direct en dessous de 1080p, à partir d'iOS 26 : les chaînes SD avec la super-résolution de l'appareil, le 720p avec Lanczos. Une chaîne mise à l'échelle lit le Dolby Digital Plus Atmos sans ses canaux de hauteur, et ses premières secondes peuvent passer avant que la mise à l'échelle commence. Les chaînes HDR restent telles quelles. Prend effet à partir de la prochaine chaîne regardée. Les programmes en replay le suivent aussi."
 diff --git a/packages/web/src/locales/he.po b/packages/web/src/locales/he.po
-index 8791a214..07b84eca 100644
+index 3efabbb62..d12171003 100644
 --- a/packages/web/src/locales/he.po
 +++ b/packages/web/src/locales/he.po
-@@ -6465,3 +6465,19 @@ msgstr "היסטוריית הצפייה והסיכומים שלך."
+@@ -6579,3 +6579,19 @@ msgstr "היסטוריית הצפייה והסיכומים שלך."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "סרטון YouTube"
@@ -4110,10 +4214,10 @@ index 8791a214..07b84eca 100644
 +msgid "Disk"
 +msgstr "דיסק"
 diff --git a/packages/web/src/locales/id.po b/packages/web/src/locales/id.po
-index 7c42d941..7b9a0484 100644
+index e18a1559f..b440fccf8 100644
 --- a/packages/web/src/locales/id.po
 +++ b/packages/web/src/locales/id.po
-@@ -6584,3 +6584,147 @@ msgstr "Riwayat tontonan dan total aktivitas menonton Anda."
+@@ -6717,3 +6717,143 @@ msgstr "Riwayat tontonan dan total aktivitas menonton Anda."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4125,10 +4229,6 @@ index 7c42d941..7b9a0484 100644
 +#: src/app/settings/audio.tsx
 +msgid "Places 5.1, 7.1 and Atmos around you on wired and Bluetooth headphones instead of folding them to stereo. AirPods and Beats keep Apple's Spatial Audio, and speakers and AirPlay aren't affected."
 +msgstr "Menempatkan suara 5.1, 7.1 dan Atmos di sekitar Anda di headphone berkabel dan Bluetooth alih-alih melipatnya ke stereo. AirPods dan Beats tetap memakai Audio Spasial Apple, dan speaker serta AirPlay tidak terpengaruh."
-+
-+#: src/app/settings/about.tsx
-+msgid "iOS app"
-+msgstr "Aplikasi iOS"
 +
 +#: src/app/settings/audio.tsx
 +msgid "TrueHD Atmos and DTS:X heights"
@@ -4262,10 +4362,10 @@ index 7c42d941..7b9a0484 100644
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Meningkatkan resolusi saluran langsung di bawah 1080p, mulai iOS 26: saluran SD dengan resolusi super perangkat, 720p dengan Lanczos. Saluran yang ditingkatkan memutar Dolby Digital Plus Atmos tanpa kanal ketinggian, dan beberapa detik pertamanya bisa diputar sebelum peningkatan dimulai. Saluran HDR tetap seperti apa adanya. Berlaku mulai saluran berikutnya yang Anda pilih. Program tayangan ulang juga mengikutinya."
 diff --git a/packages/web/src/locales/it.po b/packages/web/src/locales/it.po
-index 429e63d0..c6514499 100644
+index 31f80b6a2..9e0acea43 100644
 --- a/packages/web/src/locales/it.po
 +++ b/packages/web/src/locales/it.po
-@@ -6465,3 +6465,147 @@ msgstr "Cronologia di visione e totali."
+@@ -6600,3 +6600,143 @@ msgstr "Cronologia di visione e totali."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video YouTube"
@@ -4277,10 +4377,6 @@ index 429e63d0..c6514499 100644
 +#: src/app/settings/audio.tsx
 +msgid "Places 5.1, 7.1 and Atmos around you on wired and Bluetooth headphones instead of folding them to stereo. AirPods and Beats keep Apple's Spatial Audio, and speakers and AirPlay aren't affected."
 +msgstr "Colloca l’audio 5.1, 7.1 e Atmos intorno a te su cuffie con filo e Bluetooth invece di ridurlo a stereo. Gli AirPods e le Beats mantengono l’audio spaziale di Apple, e altoparlanti e AirPlay non ne sono interessati."
-+
-+#: src/app/settings/about.tsx
-+msgid "iOS app"
-+msgstr "App iOS"
 +
 +#: src/app/settings/audio.tsx
 +msgid "TrueHD Atmos and DTS:X heights"
@@ -4414,10 +4510,10 @@ index 429e63d0..c6514499 100644
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Aumenta la risoluzione dei canali in diretta sotto i 1080p, da iOS 26: i canali SD con la super risoluzione del dispositivo, il 720p con Lanczos. Un canale aumentato riproduce il Dolby Digital Plus Atmos senza i canali di altezza, e i primi secondi possono passare prima che inizi l'aumento. I canali HDR restano come sono. Vale dal prossimo canale sintonizzato. Anche i programmi in catch-up lo seguono."
 diff --git a/packages/web/src/locales/ms.po b/packages/web/src/locales/ms.po
-index 92ba8c38..6ca91160 100644
+index 247ebdaaf..972922d5d 100644
 --- a/packages/web/src/locales/ms.po
 +++ b/packages/web/src/locales/ms.po
-@@ -6465,3 +6465,147 @@ msgstr "Sejarah tontonan dan jumlah anda."
+@@ -6592,3 +6592,143 @@ msgstr "Sejarah tontonan dan jumlah anda."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video YouTube"
@@ -4429,10 +4525,6 @@ index 92ba8c38..6ca91160 100644
 +#: src/app/settings/audio.tsx
 +msgid "Places 5.1, 7.1 and Atmos around you on wired and Bluetooth headphones instead of folding them to stereo. AirPods and Beats keep Apple's Spatial Audio, and speakers and AirPlay aren't affected."
 +msgstr "Meletakkan bunyi 5.1, 7.1 dan Atmos di sekeliling anda pada fon kepala berwayar dan Bluetooth dan bukannya menggabungkannya kepada stereo. AirPods dan Beats kekal dengan Audio Ruang Apple, dan pembesar suara serta AirPlay tidak terjejas."
-+
-+#: src/app/settings/about.tsx
-+msgid "iOS app"
-+msgstr "Aplikasi iOS"
 +
 +#: src/app/settings/audio.tsx
 +msgid "TrueHD Atmos and DTS:X heights"
@@ -4566,10 +4658,10 @@ index 92ba8c38..6ca91160 100644
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Meningkatkan resolusi saluran langsung di bawah 1080p, mulai iOS 26: saluran SD dengan resolusi super peranti, 720p dengan Lanczos. Saluran yang ditingkatkan memainkan Dolby Digital Plus Atmos tanpa saluran ketinggian, dan beberapa saat pertamanya mungkin dimainkan sebelum peningkatan bermula. Saluran HDR kekal seperti asal. Berkuat kuasa mulai saluran seterusnya yang anda pilih. Rancangan tonton semula juga mengikutinya."
 diff --git a/packages/web/src/locales/nb.po b/packages/web/src/locales/nb.po
-index d3526d5c..bc1c24b9 100644
+index 0eb536d3b..6e49298c9 100644
 --- a/packages/web/src/locales/nb.po
 +++ b/packages/web/src/locales/nb.po
-@@ -6535,3 +6535,19 @@ msgstr "Seerhistorikken og totalene dine."
+@@ -6668,3 +6668,19 @@ msgstr "Seerhistorikken og totalene dine."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4590,10 +4682,10 @@ index d3526d5c..bc1c24b9 100644
 +msgid "Disk"
 +msgstr "Disk"
 diff --git a/packages/web/src/locales/nl.po b/packages/web/src/locales/nl.po
-index 429f7cdb..e1af4517 100644
+index 0135564a9..a5b6c86d1 100644
 --- a/packages/web/src/locales/nl.po
 +++ b/packages/web/src/locales/nl.po
-@@ -6472,3 +6472,19 @@ msgstr ""
+@@ -6587,3 +6587,19 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4614,10 +4706,10 @@ index 429f7cdb..e1af4517 100644
 +msgid "Disk"
 +msgstr "Schijf"
 diff --git a/packages/web/src/locales/pl.po b/packages/web/src/locales/pl.po
-index 6168c2d0..b0627517 100644
+index c22342fac..f5c47795e 100644
 --- a/packages/web/src/locales/pl.po
 +++ b/packages/web/src/locales/pl.po
-@@ -6471,3 +6471,147 @@ msgstr "Twoja historia oglądania i podsumowania."
+@@ -6594,3 +6594,143 @@ msgstr "Twoja historia oglądania i podsumowania."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Wideo z YouTube"
@@ -4629,10 +4721,6 @@ index 6168c2d0..b0627517 100644
 +#: src/app/settings/audio.tsx
 +msgid "Places 5.1, 7.1 and Atmos around you on wired and Bluetooth headphones instead of folding them to stereo. AirPods and Beats keep Apple's Spatial Audio, and speakers and AirPlay aren't affected."
 +msgstr "Rozmieszcza dźwięk 5.1, 7.1 i Atmos wokół ciebie na słuchawkach przewodowych i Bluetooth zamiast łączyć go do stereo. AirPods i Beats zachowują dźwięk przestrzenny Apple, a głośniki i AirPlay pozostają bez zmian."
-+
-+#: src/app/settings/about.tsx
-+msgid "iOS app"
-+msgstr "Aplikacja iOS"
 +
 +#: src/app/settings/audio.tsx
 +msgid "TrueHD Atmos and DTS:X heights"
@@ -4766,10 +4854,10 @@ index 6168c2d0..b0627517 100644
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Skaluje w górę kanały na żywo poniżej 1080p, od iOS 26: kanały SD za pomocą superrozdzielczości urządzenia, 720p za pomocą Lanczos. Skalowany kanał odtwarza Dolby Digital Plus Atmos bez kanałów wysokości, a jego pierwsze sekundy mogą się odtworzyć, zanim zacznie się skalowanie. Kanały HDR pozostają bez zmian. Obowiązuje od następnego włączonego kanału. Programy catch-up też za nim podążają."
 diff --git a/packages/web/src/locales/pt-BR.po b/packages/web/src/locales/pt-BR.po
-index 1749c94c..7acc925e 100644
+index 05786a4cd..d1b7b2802 100644
 --- a/packages/web/src/locales/pt-BR.po
 +++ b/packages/web/src/locales/pt-BR.po
-@@ -6465,3 +6465,147 @@ msgstr "Seu histórico de exibição e totais."
+@@ -6600,3 +6600,143 @@ msgstr "Seu histórico de exibição e totais."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Vídeo do YouTube"
@@ -4781,10 +4869,6 @@ index 1749c94c..7acc925e 100644
 +#: src/app/settings/audio.tsx
 +msgid "Places 5.1, 7.1 and Atmos around you on wired and Bluetooth headphones instead of folding them to stereo. AirPods and Beats keep Apple's Spatial Audio, and speakers and AirPlay aren't affected."
 +msgstr "Coloca o som 5.1, 7.1 e Atmos ao seu redor em fones com fio e Bluetooth em vez de reduzi-lo a estéreo. AirPods e Beats mantêm o Áudio Espacial da Apple, e alto-falantes e AirPlay não são afetados."
-+
-+#: src/app/settings/about.tsx
-+msgid "iOS app"
-+msgstr "App iOS"
 +
 +#: src/app/settings/audio.tsx
 +msgid "TrueHD Atmos and DTS:X heights"
@@ -4918,13 +5002,13 @@ index 1749c94c..7acc925e 100644
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Aumenta a resolução de canais ao vivo abaixo de 1080p, a partir do iOS 26: canais SD com a super-resolução do dispositivo, 720p com Lanczos. Um canal aumentado reproduz Dolby Digital Plus Atmos sem os canais de altura, e os primeiros segundos podem tocar antes de o aumento começar. Canais HDR ficam como estão. Vale a partir do próximo canal que você sintonizar. Programas de catch-up também seguem a configuração."
 diff --git a/packages/web/src/locales/pt.po b/packages/web/src/locales/pt.po
-index 0555b3cf..9582f1ed 100644
+index adf16bc3a..035f47c15 100644
 --- a/packages/web/src/locales/pt.po
 +++ b/packages/web/src/locales/pt.po
-@@ -6603,3 +6603,147 @@ msgstr "O seu histórico e totais."
+@@ -6597,3 +6597,143 @@ msgstr "O seu histórico e totais."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
- msgstr ""
+ msgstr "Vídeo do YouTube"
 +
 +#: src/app/settings/audio.tsx
 +msgid "Binaural for headphones"
@@ -4933,10 +5017,6 @@ index 0555b3cf..9582f1ed 100644
 +#: src/app/settings/audio.tsx
 +msgid "Places 5.1, 7.1 and Atmos around you on wired and Bluetooth headphones instead of folding them to stereo. AirPods and Beats keep Apple's Spatial Audio, and speakers and AirPlay aren't affected."
 +msgstr "Coloca o som 5.1, 7.1 e Atmos à sua volta em auscultadores com fios e Bluetooth em vez de o reduzir a estéreo. Os AirPods e os Beats mantêm o Áudio espacial da Apple, e as colunas e o AirPlay não são afetados."
-+
-+#: src/app/settings/about.tsx
-+msgid "iOS app"
-+msgstr "App iOS"
 +
 +#: src/app/settings/audio.tsx
 +msgid "TrueHD Atmos and DTS:X heights"
@@ -5070,10 +5150,10 @@ index 0555b3cf..9582f1ed 100644
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Aumenta a resolução de canais em direto abaixo de 1080p, a partir do iOS 26: canais SD com a super-resolução do dispositivo, 720p com Lanczos. Um canal aumentado reproduz Dolby Digital Plus Atmos sem os canais de altura, e os primeiros segundos podem passar antes de o aumento começar. Canais HDR ficam como estão. Aplica-se a partir do próximo canal que sintonizar. Os programas de catch-up também o seguem."
 diff --git a/packages/web/src/locales/ro.po b/packages/web/src/locales/ro.po
-index ae52c249..7b33f38e 100644
+index 15ed8d11b..638818566 100644
 --- a/packages/web/src/locales/ro.po
 +++ b/packages/web/src/locales/ro.po
-@@ -6561,3 +6561,147 @@ msgstr "Istoricul tău de vizionare și totalurile."
+@@ -6694,3 +6694,143 @@ msgstr "Istoricul tău de vizionare și totalurile."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5085,10 +5165,6 @@ index ae52c249..7b33f38e 100644
 +#: src/app/settings/audio.tsx
 +msgid "Places 5.1, 7.1 and Atmos around you on wired and Bluetooth headphones instead of folding them to stereo. AirPods and Beats keep Apple's Spatial Audio, and speakers and AirPlay aren't affected."
 +msgstr "Așază sunetul 5.1, 7.1 și Atmos în jurul tău pe căști cu fir și Bluetooth, în loc să-l reducă la stereo. AirPods și Beats își păstrează Audio spațial de la Apple, iar boxele și AirPlay nu sunt afectate."
-+
-+#: src/app/settings/about.tsx
-+msgid "iOS app"
-+msgstr "Aplicația iOS"
 +
 +#: src/app/settings/audio.tsx
 +msgid "TrueHD Atmos and DTS:X heights"
@@ -5222,10 +5298,10 @@ index ae52c249..7b33f38e 100644
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "Mărește rezoluția canalelor live sub 1080p, începând cu iOS 26: canalele SD cu super-rezoluția dispozitivului, 720p cu Lanczos. Un canal mărit redă Dolby Digital Plus Atmos fără canalele de înălțime, iar primele secunde pot rula înainte să înceapă mărirea. Canalele HDR rămân cum sunt. Se aplică de la următorul canal pe care îl alegi. Și emisiunile catch-up o urmează."
 diff --git a/packages/web/src/locales/ru.po b/packages/web/src/locales/ru.po
-index ce4e2c7e..e3bc2650 100644
+index b813ce6ff..8fa408914 100644
 --- a/packages/web/src/locales/ru.po
 +++ b/packages/web/src/locales/ru.po
-@@ -6470,3 +6470,19 @@ msgstr ""
+@@ -6585,3 +6585,19 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5246,10 +5322,10 @@ index ce4e2c7e..e3bc2650 100644
 +msgid "Disk"
 +msgstr "Диск"
 diff --git a/packages/web/src/locales/sl.po b/packages/web/src/locales/sl.po
-index a0d3f822..ad83f0ec 100644
+index d24356fb2..349d6f7e5 100644
 --- a/packages/web/src/locales/sl.po
 +++ b/packages/web/src/locales/sl.po
-@@ -6464,3 +6464,19 @@ msgstr ""
+@@ -6578,3 +6578,19 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5270,10 +5346,10 @@ index a0d3f822..ad83f0ec 100644
 +msgid "Disk"
 +msgstr "Disk"
 diff --git a/packages/web/src/locales/sv.po b/packages/web/src/locales/sv.po
-index fa2db958..54118763 100644
+index 4d8bc60a5..3025591de 100644
 --- a/packages/web/src/locales/sv.po
 +++ b/packages/web/src/locales/sv.po
-@@ -6465,3 +6465,19 @@ msgstr "Din visningshistorik och statistik."
+@@ -6592,3 +6592,19 @@ msgstr "Din visningshistorik och statistik."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "YouTube-video"
@@ -5294,10 +5370,10 @@ index fa2db958..54118763 100644
 +msgid "Disk"
 +msgstr "Disk"
 diff --git a/packages/web/src/locales/tr.po b/packages/web/src/locales/tr.po
-index a2c432e8..7db9e368 100644
+index ad67b68a8..c835b4af2 100644
 --- a/packages/web/src/locales/tr.po
 +++ b/packages/web/src/locales/tr.po
-@@ -6613,3 +6613,147 @@ msgstr "İzleme geçmişin ve toplamların."
+@@ -6746,3 +6746,143 @@ msgstr "İzleme geçmişin ve toplamların."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5309,10 +5385,6 @@ index a2c432e8..7db9e368 100644
 +#: src/app/settings/audio.tsx
 +msgid "Places 5.1, 7.1 and Atmos around you on wired and Bluetooth headphones instead of folding them to stereo. AirPods and Beats keep Apple's Spatial Audio, and speakers and AirPlay aren't affected."
 +msgstr "5.1, 7.1 ve Atmos sesi stereoya indirmek yerine kablolu ve Bluetooth kulaklıklarda etrafınıza yerleştirir. AirPods ve Beats, Apple'ın Uzamsal Ses özelliğini korur; hoparlörler ve AirPlay etkilenmez."
-+
-+#: src/app/settings/about.tsx
-+msgid "iOS app"
-+msgstr "iOS uygulaması"
 +
 +#: src/app/settings/audio.tsx
 +msgid "TrueHD Atmos and DTS:X heights"
@@ -5446,10 +5518,10 @@ index a2c432e8..7db9e368 100644
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "1080p'nin altındaki canlı kanalları iOS 26'dan itibaren ölçekler: SD kanalları cihazın süper çözünürlüğüyle, 720p'yi Lanczos ile. Ölçeklenen bir kanal Dolby Digital Plus Atmos'u yükseklik kanalları olmadan oynatır ve ilk saniyeleri ölçekleme başlamadan oynayabilir. HDR kanallar olduğu gibi kalır. Açtığınız bir sonraki kanaldan itibaren geçerli olur. Catch-up programları da bu ayarı izler."
 diff --git a/packages/web/src/locales/vi.po b/packages/web/src/locales/vi.po
-index 59c31b3c..0d2ae19c 100644
+index 5f251ad5e..626777d95 100644
 --- a/packages/web/src/locales/vi.po
 +++ b/packages/web/src/locales/vi.po
-@@ -6499,3 +6499,19 @@ msgstr ""
+@@ -6617,3 +6617,19 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5470,10 +5542,10 @@ index 59c31b3c..0d2ae19c 100644
 +msgid "Disk"
 +msgstr "Ổ đĩa"
 diff --git a/packages/web/src/locales/zh-Hans.po b/packages/web/src/locales/zh-Hans.po
-index 3348bf95..5b59903d 100644
+index cb3e6894f..08f25b35a 100644
 --- a/packages/web/src/locales/zh-Hans.po
 +++ b/packages/web/src/locales/zh-Hans.po
-@@ -6622,3 +6622,147 @@ msgstr "你的观看历史和统计数据。"
+@@ -6755,3 +6755,143 @@ msgstr "你的观看历史和统计数据。"
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5485,10 +5557,6 @@ index 3348bf95..5b59903d 100644
 +#: src/app/settings/audio.tsx
 +msgid "Places 5.1, 7.1 and Atmos around you on wired and Bluetooth headphones instead of folding them to stereo. AirPods and Beats keep Apple's Spatial Audio, and speakers and AirPlay aren't affected."
 +msgstr "在有线和蓝牙耳机上将 5.1、7.1 和全景声环绕在你周围，而不是缩混为立体声。AirPods 和 Beats 保留 Apple 的空间音频，扬声器和 AirPlay 不受影响。"
-+
-+#: src/app/settings/about.tsx
-+msgid "iOS app"
-+msgstr "iOS 应用"
 +
 +#: src/app/settings/audio.tsx
 +msgid "TrueHD Atmos and DTS:X heights"
@@ -5622,93 +5690,13 @@ index 3348bf95..5b59903d 100644
 +msgid "Upscales live channels below 1080p, from iOS 26: SD channels with the device's super resolution, 720p with Lanczos. An upscaled channel plays Dolby Digital Plus Atmos without its heights, and its first seconds can play before the upscaling starts. HDR channels stay as they are. Takes effect from the next channel you tune to. Catch-up programmes follow it too."
 +msgstr "从 iOS 26 起，提升 1080p 以下直播频道的画质：SD 频道使用设备的超分辨率，720p 使用 Lanczos。提升画质的频道播放 Dolby Digital Plus Atmos 时不含高度声道，开头几秒可能在提升开始前播放。HDR 频道保持原样。从你切换到的下一个频道开始生效。回看节目也遵循此设置。"
 diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
-index 00fbc2e4..ea2302cc 100644
+index 00fbc2e4f..405b20dc2 100644
 --- a/packages/web/src/styles.css
 +++ b/packages/web/src/styles.css
-@@ -507,6 +507,140 @@ html[data-art-wash][data-art-glass='liquid']:not(.playing)
+@@ -507,6 +507,60 @@ html[data-art-wash][data-art-glass='liquid']:not(.playing)
      inset -12px -12px 24px -16px rgb(0 0 0 / 0.32),
      0 12px 32px -12px rgb(0 0 0 / 0.6);
  }
-+/*
-+ * Liquid glass in the iOS app, where nothing behind can bend: clear rather than
-+ * frosted, the light catching its top edge and running off down its sides, with
-+ * a sheen across it. Cards, tabs and fields sit over the artwork, which is
-+ * already blurred, so they barely soften it; menus and sheets over the page
-+ * soften more, to stay readable.
-+ */
-+html[data-host='ios-app'][data-art-wash][data-art-glass='liquid']:not(.playing)
-+  :is(
-+    .UI-Popover__root,
-+    .UI-DropdownMenu__root,
-+    .UI-DropdownMenu__subContent,
-+    .UI-ContextMenu__root,
-+    .UI-Select__content,
-+    .UI-Tooltip__root,
-+    .UI-Modal__content,
-+    .UI-Drawer__content,
-+    .over-art[data-ui='settings-card-body'],
-+    .over-art[data-ui='settings-tab-group'],
-+    .over-art[data-ui='pill-tabs']
-+  ) {
-+  background-color: rgb(255 255 255 / 0.02);
-+  background-image:
-+    linear-gradient(
-+      125deg,
-+      rgb(255 255 255 / 0.16) 0%,
-+      rgb(255 255 255 / 0.04) 22%,
-+      rgb(255 255 255 / 0) 45%,
-+      rgb(255 255 255 / 0) 70%,
-+      rgb(255 255 255 / 0.06) 100%
-+    ),
-+    linear-gradient(to bottom, rgb(255 255 255 / 0.07), rgb(255 255 255 / 0) 30%);
-+  border-color: rgb(255 255 255 / 0.14);
-+  border-top-color: rgb(255 255 255 / 0.42);
-+  border-bottom-color: rgb(255 255 255 / 0.08);
-+  box-shadow:
-+    inset 0 1px 0 rgb(255 255 255 / 0.35),
-+    inset 1px 0 0 rgb(255 255 255 / 0.12),
-+    inset -1px 0 0 rgb(255 255 255 / 0.06),
-+    inset 0 -1px 0 rgb(255 255 255 / 0.05),
-+    inset 0 0 18px rgb(255 255 255 / 0.05),
-+    0 16px 40px -16px rgb(0 0 0 / 0.45);
-+  backdrop-filter: blur(2px) saturate(1.8) brightness(1.06);
-+}
-+/* Rows are parted by a hairline of light, not a dark band. */
-+html[data-host='ios-app'][data-art-wash][data-art-glass='liquid']:not(.playing)
-+  [data-ui='settings-tab-group']
-+  > * + * {
-+  border-color: rgb(255 255 255 / 0.08) !important;
-+  border-top-width: 1px !important;
-+}
-+html[data-host='ios-app'][data-art-wash][data-art-glass='liquid']:not(.playing)
-+  :is(
-+    .UI-Popover__root,
-+    .UI-DropdownMenu__root,
-+    .UI-DropdownMenu__subContent,
-+    .UI-ContextMenu__root,
-+    .UI-Select__content,
-+    .UI-Tooltip__root,
-+    .UI-Modal__content,
-+    .UI-Drawer__content
-+  ) {
-+  background-color: rgb(16 16 22 / 0.16);
-+  backdrop-filter: blur(9px) saturate(1.9) brightness(0.92);
-+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
-+}
-+html[data-host='ios-app'][data-art-wash][data-art-glass='liquid']:not(.playing)
-+  .UI-Input__root {
-+  --paper: rgb(0 0 0 / 0.14);
-+}
-+/* The iOS app draws this bar as the system's glass; the page's stays, unseen, to be tapped. */
-+[data-ui='mobile-nav'][data-native] .glass-surface {
-+  background: none !important;
-+  border-color: transparent !important;
-+  box-shadow: none !important;
-+  backdrop-filter: none !important;
-+}
-+[data-ui='mobile-nav'][data-native] .glass-surface * {
-+  opacity: 0 !important;
-+}
 +/*
 + * The iOS app draws the page under the status bar and the home indicator
 + * (viewport-fit=cover), so a dialog's scrolling box keeps clear of them: with no

@@ -12,14 +12,15 @@ struct ProtocolError: Error {
     init(_ message: String) { self.message = message }
 }
 
-enum SubtitleMode: String {
-    case `default`, always, smart, forced, none
+extension ProtocolError: LocalizedError {
+    var errorDescription: String? { message }
 }
 
 struct LoadRequest {
     let url: String
     let headers: [String: String]
-    let startMs: Double
+    /// Moved by a seek made before the engine has the load (`AetherPlayer.checkingLive`).
+    var startMs: Double
     /// Plays after the current file rather than in its place.
     let append: Bool
     let audioLanguages: [String]
@@ -32,7 +33,7 @@ struct LoadRequest {
     /// page), as the bridge script marks a load the page framed in the same turn (VideoStage). The TV keeps
     /// its mode for it: a muted preview isn't worth the screen blanking for Match Content.
     var framed = false
-    /// The page says it's a trailer (patches/web/0067, its `trailer:` sources).
+    /// The page says it's a trailer (patches/web/0102, its `trailer:` sources).
     var pageTrailer = false
     /// Where a trailer plays, as the page's trailer log names it (`home hero "Title"`, patches/web/0162), so
     /// the app's own trailer lines say so too. nil for anything else, or from a page before it sent it.
@@ -40,7 +41,7 @@ struct LoadRequest {
     /// The title's length from the server (patches/web/0102), which a source read straight through can't
     /// tell (`AetherPlayer.failed`, `LoadOptions.declaredDurationSeconds`). nil when the page sends none.
     var durationMs: Double?
-    /// The page says it's a programme from a channel's archive, a catch-up (patches/web/0138, a guide
+    /// The page says it's a programme from a channel's archive, a catch-up (patches/web/0102, a guide
     /// programme played as an item).
     var pageCatchUp = false
 
@@ -49,7 +50,10 @@ struct LoadRequest {
      * finished file, not live, so where the player tells video and channels apart (upscaling,
      * `AetherPlayer.options`) it goes with the channels.
      */
-    var isCatchUp: Bool { pageCatchUp || Timeshift(url) != nil }
+    var isCatchUp: Bool { pageCatchUp || archive != nil }
+
+    /// The Xtream archive a catch-up's address names, with the page's length where the address has none to read.
+    var archive: Timeshift? { Timeshift(url, length: durationMs.map { $0 / 1000 }) }
 
     /// A trailer: the page says so, or it's from YouTube (`YouTube.resolve`), whose streams all come from
     /// googlevideo.com.
@@ -124,6 +128,10 @@ struct PlayerSettings: Equatable {
     var dolbyVision = true
     /// `auto`, `stereo`, `5.1` or `7.1`.
     var audioChannels = "auto"
+    /// The page's Turn other surround sound into Dolby Digital, off by default, for a receiver on an optical or
+    /// ARC link: what can't be copied is encoded as Dolby Digital Plus 5.1 rather than sent as PCM, which such
+    /// a link takes only in stereo. Object audio's render is PCM too, so it gives way (`AetherPlayer.options`).
+    var encodesSurround = false
     /// The formats the receiver takes, in mpv's `audio-spdif` names: `ac3`, `eac3`, `dts`, `dts-hd`, `truehd`.
     var passthrough: [String] = []
     /// The page's Automatic: whatever the output takes, which on an Apple TV is decided by tvOS.
@@ -152,10 +160,10 @@ struct PlayerSettings: Equatable {
     var bitstreamDtsHdHbr = false
     /// The page's upscaling for what plays (`upscalingOn` in the web app's lib/playback/upscaling.ts): for a
     /// title it takes for anime (an AniList, Kitsu, MyAnimeList or AniDB id on it, its season or its show)
-    /// its Anime upscaling, for anything else its Upscale other video (patches/web/0033), or as its
+    /// its Anime upscaling, for anything else its Upscale other video (patches/web/0107), or as its
     /// shortcut set it for this video.
     var upscaling = false
-    /// The title is anime, by the page's own test above (patches/web/0038): the engine's line-art scaler
+    /// The title is anime, by the page's own test above (patches/web/0107): the engine's line-art scaler
     /// (Anime4K) then does the upscaling, which suits drawn content only. Anything else, or a page that
     /// doesn't send it, keeps the automatic scaler.
     var upscalingAnime = false
@@ -264,6 +272,7 @@ enum PlayerProtocol {
         settings.hardwareDecoding = message.flag("hardwareDecoding") != false
         settings.dolbyVision = message.flag("dolbyVision") != false
         settings.audioChannels = message.text("audioChannels") ?? "auto"
+        settings.encodesSurround = message.flag("ac3Encode") == true
         settings.passthroughAuto = message.flag("passthroughAuto") == true
         if !settings.passthroughAuto {
             settings.passthrough = (message["passthrough"] as? [Any])?
@@ -313,7 +322,7 @@ enum PlayerProtocol {
     }
 
     private static let colourPattern = "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
-    // Tags as written elsewhere: `pt-BR`, and `pt_BR`, which `AetherPlayer.sameLanguage` reads as the same.
+    // Tags as written elsewhere: `pt-BR`, and `pt_BR`, which `SubtitleChoice.sameLanguage` reads as the same.
     private static let languagePattern = "^[A-Za-z0-9_-]{1,16}$"
     private static let passthroughFormats: Set<String> = ["ac3", "eac3", "dts", "dts-hd", "truehd"]
     /// The peaks the page's HDR10 tone mapping offers (`HDR_TONE_MAPS` in patches/web/0072).

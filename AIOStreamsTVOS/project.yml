@@ -10,7 +10,7 @@ packages:
   # AetherEngine, pinned (see its Package.swift).
   AetherHost:
     path: Packages/AetherHost
-  # AIOStreams' torrent and usenet engine (Engine/), from scripts/build-engine.sh.
+  # AIOStreams' torrent and usenet engine (native/engine in the repository's root), from scripts/build-engine.sh.
   AIOEngine:
     path: Packages/AIOEngine
   # libass 0.17.3 with FreeType, HarfBuzz, FriBidi and CoreText, prebuilt: ASS/SSA subtitles as mpv drew them.
@@ -37,10 +37,16 @@ targets:
           - AIOStreamsTV.entitlements
       # What the app and the Top Shelf extension both read.
       - path: Shared
+      # What this app and the iPhone and iPad app are both built with, from the repository's root.
+      - path: ../Shared
       # The web app's standalone build, from scripts/fetch-web.sh. Kept outside App:
       # macOS ignores case in names, so App/web would be the same folder as App/Web.
       - path: WebBuild
         type: folder
+        buildPhase: resources
+        optional: true
+      # The renderer's licences, for the page's Licences list (AppAnswers.licenses), from scripts/fetch-renderer.sh.
+      - path: build/renderer-licenses.json
         buildPhase: resources
         optional: true
     settings:
@@ -54,11 +60,8 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
         TARGETED_DEVICE_FAMILY: "3"
         CODE_SIGN_STYLE: Automatic
-        # The WKWebView wrapper is Objective-C, as WebKit is only reached through the runtime.
+        # libass's mask blend (App/Player/AssBlend.c), which the Swift code calls.
         SWIFT_OBJC_BRIDGING_HEADER: App/AIOStreamsTV-Bridging-Header.h
-        CLANG_ENABLE_OBJC_ARC: YES
-        # WebKit is loaded at runtime; nothing links against it.
-        GCC_WARN_UNDECLARED_SELECTOR: NO
     dependencies:
       # Continue Watching and Next Up on the home screen, embedded in PlugIns.
       - target: AIOStreamsTopShelf
@@ -68,6 +71,9 @@ targets:
       - package: AetherHost
       - package: AIOEngine
       - package: SwiftLibass
+      # AIOStreams' renderer, which shows the page (App/Web/RendererPage.swift), from scripts/fetch-renderer.sh.
+      - framework: build/Renderer.xcframework
+        embed: true
       - sdk: MediaPlayer.framework
       - sdk: AVFoundation.framework
       - sdk: AVKit.framework

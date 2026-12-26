@@ -12,8 +12,8 @@ on:
   workflow_dispatch:
     inputs:
       aiostreams_ref:
-        description: AIOStreams branch, tag or commit to take the web app from
-        default: 7cde90513382336b64c2b4ab52c737b28babb539
+        description: AIOStreams branch, tag or commit to take the web app from (blank for pins.env's)
+        default: ""
 
 permissions:
   contents: write
@@ -29,14 +29,14 @@ jobs:
         with:
           node-version: 22
 
-      # The script WebKit runs before the page: one syntax error in it stops all of it, which left
-      # the page signed out, zoomed out and deaf to the remote (d22e6c8). Seconds, so it goes first.
+      # The script the renderer runs before the page: one syntax error in it stops all of it, which left
+      # the page signed out and deaf to Back (d22e6c8). Seconds, so it goes first.
       - name: Check the bridge script compiles
         run: node scripts/check-bridge.mjs
 
       - name: Build the web app
         env:
-          AIOSTREAMS_REF: ${{ inputs.aiostreams_ref || '7cde90513382336b64c2b4ab52c737b28babb539' }}
+          AIOSTREAMS_REF: ${{ inputs.aiostreams_ref }}
         run: |
           corepack enable
           bash scripts/fetch-web.sh
@@ -46,16 +46,16 @@ jobs:
           xcodebuild -version
           swift --version
 
-      # The torrent and usenet engine's Rust build (Engine/ and its crates), kept between runs.
+      # The torrent and usenet engine's Rust build (the repository's native/engine and its crates), kept between runs.
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            Engine/target
-            Engine/vendor
-          key: engine-${{ hashFiles('Engine/Cargo.toml', 'Engine/Cargo.lock', 'Engine/rust-toolchain.toml', 'Engine/src/**', 'Engine/patches/**', 'scripts/build-engine.sh') }}
-          restore-keys: engine-
+            native/engine/target
+            native/engine/vendor
+          key: tvos-engine-${{ hashFiles('native/engine/Cargo.toml', 'native/engine/Cargo.lock', 'native/engine/rust-toolchain.toml', 'native/engine/src/**', 'native/engine/patches/**', 'scripts/build-engine.sh', 'pins.env') }}
+          restore-keys: tvos-engine-
 
       # Before the project is generated: SwiftPM won't resolve Packages/AIOEngine without its
       # xcframework. The Apple TV only; the simulator's slice is for local builds.
@@ -69,12 +69,8 @@ jobs:
           export PATH="$HOME/.cargo/bin:$PATH"
           bash scripts/build-engine.sh
 
-      # The crates the engine built with, for Engine/Cargo.lock while it isn't committed or changes.
-      - uses: actions/upload-artifact@v4
-        with:
-          name: engine-cargo-lock
-          path: Engine/Cargo.lock
-          if-no-files-found: warn
+      - name: Fetch the renderer
+        run: bash scripts/fetch-renderer.sh
 
       - name: Generate the Xcode project
         run: |

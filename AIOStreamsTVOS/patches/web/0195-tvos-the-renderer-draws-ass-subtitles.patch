@@ -1,0 +1,276 @@
+diff --git a/packages/web/src/lib/hosts/shell/android.ts b/packages/web/src/lib/hosts/shell/android.ts
+index 79624e4..803c9d1 100644
+--- a/packages/web/src/lib/hosts/shell/android.ts
++++ b/packages/web/src/lib/hosts/shell/android.ts
+@@ -15,6 +15,7 @@ import {
+   followPhoneApp,
+ } from './mobile';
+ import { shellStreams, ifEngine } from './streams';
++import { withPageAss } from './page-ass';
+ import { appEngine, keepSubtitleFont, setEngine } from './player';
+ import { shellUpdates } from './updates';
+ import { resolveYouTube } from './youtube';
+@@ -132,7 +133,7 @@ export const androidHost = appHost({
+     return appleTv();
+   },
+   device: () => ({ id: appBridge()?.deviceId, name: appBridge()?.device }),
+-  player: appEngine,
++  player: withPageAss(appEngine),
+   // The Apple TV app has no updates of the Android app's: no section for it (AIOStreamsTVOS).
+   get updates() {
+     return appleTv() ? undefined : androidUpdates;
+diff --git a/packages/web/src/lib/hosts/shell/bridge.ts b/packages/web/src/lib/hosts/shell/bridge.ts
+index 1d0cdaa..9601354 100644
+--- a/packages/web/src/lib/hosts/shell/bridge.ts
++++ b/packages/web/src/lib/hosts/shell/bridge.ts
+@@ -6,6 +6,7 @@ import type { PlayerFeature } from '@/lib/playback/controller';
+ import type { TimeRange } from '@/lib/playback/playhead';
+ import type { Span } from '@/lib/subtitles/align';
+ import type { SubtitlePicture } from '@/lib/subtitles/picture-layer';
++import type { AssEvent } from '@/lib/subtitles/libass';
+ import type {
+   FileChoice,
+   Network,
+@@ -32,6 +33,17 @@ export interface AppTrack {
+ /** What draws the video in the Mac app. */
+ export type VideoOutput = 'mpv' | 'system' | 'compatibility';
+ 
++/** Where the app's picture is, and how to draw on it. */
++export interface AssPlace {
++  /** In shares of the window; past its edges where the picture is cropped. */
++  picture: { x: number; y: number; width: number; height: number };
++  /** The video's own size, 0 until it's known. */
++  video: { width: number; height: number };
++  frameRate: number | null;
++  /** 1 for full, less over HDR. */
++  brightness: number;
++}
++
+ /** `external` marks what the player in its own window sends. */
+ export type ShellMessage =
+   | {
+@@ -66,6 +78,19 @@ export type ShellMessage =
+       frameRate?: number;
+     }
+   | { type: 'player-tracks'; tracks: AppTrack[]; external?: boolean }
++  /** An ASS track for the page to draw over the app's video, and what comes of it after (`page-ass.ts`). */
++  | { type: 'player-ass'; header: string; ssa: boolean; place: AssPlace }
++  | { type: 'player-ass-place'; place: AssPlace }
++  | { type: 'player-ass-events'; events: AssEvent[] }
++  | { type: 'player-ass-fonts'; paths: string[] }
++  | {
++      type: 'player-ass-clock';
++      positionMs: number;
++      rate: number;
++      /** When the app read it, as `Date.now` tells it. */
++      atMs: number;
++    }
++  | { type: 'player-ass-end' }
+   /** A line of the subtitle picked from the player's tracks, which a player that draws none hands over as it shows. */
+   | { type: 'player-subtitle-text'; text: string; durationMs: number }
+   /** What the subtitle the player shows is drawn from, whose lines follow; a script comes with its header. */
+diff --git a/packages/web/src/lib/hosts/shell/page-ass.ts b/packages/web/src/lib/hosts/shell/page-ass.ts
+new file mode 100644
+index 0000000..be9b343
+--- /dev/null
++++ b/packages/web/src/lib/hosts/shell/page-ass.ts
+@@ -0,0 +1,199 @@
++import type { EngineFactory, PlayerEngine } from '@/lib/playback/engine';
++import { assHeader } from '@/lib/subtitles/ass-script';
++import {
++  assLayer,
++  hasNativeLibass,
++  type AssLayer,
++} from '@/lib/subtitles/libass';
++import { subtitleHeight, subtitleScale } from '@/lib/subtitles/style';
++import type {
++  LayerStart,
++  PictureSurface,
++  VideoClock,
++} from '@/lib/subtitles/surface';
++import { appBridge, appLog, type AssPlace, type ShellMessage } from './bridge';
++
++/** A clock sent longer ago than this was held up by more than the page being busy. */
++const LONGEST_HELD_MS = 2000;
++
++/**
++ * ASS and SSA drawn by the renderer's own libass, on a canvas over the app's video, as upstream's Apple app
++ * draws them: ahead of the video, on the graphics chip and at the video's own frames (AIOStreamsTVOS).
++ *
++ * The app reads the lines with the video and says when the page is to draw them (`player-ass`), as it knows
++ * where the picture is. It draws them itself where the page can't: in the mini player, for one.
++ */
++export const withPageAss =
++  (player: EngineFactory): EngineFactory =>
++  (emit, opts) => {
++    const inner = player(emit, opts);
++    if (opts.launched || !hasNativeLibass()) return inner;
++    const shell = appBridge()!;
++    const start: LayerStart = {
++      delayMs: 0,
++      height: subtitleHeight(),
++      scale: subtitleScale(),
++    };
++    let layer: AssLayer | null = null;
++    let canvas: HTMLElement | null = null;
++    let place: AssPlace | null = null;
++    let clock: VideoClock = { positionMs: 0, rate: 0 };
++    let clockAt = 0;
++    let clockMoved: ((clock: VideoClock) => void) | null = null;
++    let unsubscribe = () => {};
++
++    const positionMs = () =>
++      clock.positionMs + (performance.now() - clockAt) * clock.rate;
++
++    const surface: PictureSurface = {
++      box() {
++        const { innerWidth: w, innerHeight: h } = window;
++        const p = place?.picture ?? { x: 0, y: 0, width: 1, height: 1 };
++        return {
++          x: p.x * w,
++          y: p.y * h,
++          width: p.width * w,
++          height: p.height * h,
++        };
++      },
++      zIndex: () => 'auto',
++      insert(element) {
++        canvas = element;
++        document.body.prepend(element);
++      },
++      frames: () => () => {},
++      clock(changed) {
++        clockMoved = changed;
++        changed({ ...clock, positionMs: positionMs() });
++        return () => {
++          clockMoved = null;
++        };
++      },
++      watch(moved) {
++        window.addEventListener('resize', moved);
++        return () => window.removeEventListener('resize', moved);
++      },
++    };
++
++    const clear = () => {
++      layer?.destroy();
++      layer = canvas = place = null;
++    };
++
++    // Lines the script leaves unplaced sit in the part of a cropped picture that shows.
++    const height = () => {
++      const { y, height: tall } = place?.picture ?? { y: 0, height: 1 };
++      const below = Math.max(0, y + tall - 1);
++      const above = Math.max(0, -y);
++      if (!below && !above) return start.height;
++      return (below * 100 + start.height * (tall - below - above)) / tall;
++    };
++
++    const showPlace = (next: AssPlace) => {
++      place = next;
++      const { width, height: tall } = next.video;
++      clock = {
++        positionMs: positionMs(),
++        rate: clock.rate,
++        width: width || undefined,
++        height: tall || undefined,
++        frameRate: next.frameRate ?? undefined,
++      };
++      clockAt = performance.now();
++      if (!layer) return;
++      layer.place();
++      layer.setHeight(height());
++      clockMoved?.(clock);
++      dim();
++    };
++
++    // HDR's subtitle brightness, which multiplies the colours as the app's own drawing does.
++    const dim = () => {
++      if (canvas)
++        canvas.style.filter =
++          place && place.brightness < 1
++            ? `brightness(${place.brightness})`
++            : '';
++    };
++
++    const onShell = (m: ShellMessage) => {
++      switch (m.type) {
++        case 'player-ass': {
++          clear();
++          showPlace(m.place);
++          const failed = (error: unknown) => {
++            appLog('warn', `subtitles: libass failed: ${String(error)}`);
++            clear();
++            shell.send({ type: 'player-ass-ready', ready: false });
++          };
++          try {
++            layer = assLayer(
++              surface,
++              { header: assHeader(m.header, m.ssa) },
++              { ...start, height: height() },
++              failed
++            );
++            dim();
++          } catch (error) {
++            failed(error);
++          }
++          return;
++        }
++        case 'player-ass-place':
++          return showPlace(m.place);
++        case 'player-ass-events':
++          return layer?.addEvents(m.events);
++        case 'player-ass-fonts':
++          return layer?.addFontFiles?.(m.paths);
++        case 'player-ass-clock': {
++          // Sent as the app read it, so what it took to get here, the page being busy, is made up for.
++          const held = Math.min(
++            Math.max(0, Date.now() - m.atMs),
++            LONGEST_HELD_MS
++          );
++          clock = {
++            ...clock,
++            positionMs: m.positionMs + held * m.rate,
++            rate: m.rate,
++          };
++          clockAt = performance.now();
++          return clockMoved?.(clock);
++        }
++        case 'player-ass-end':
++          return clear();
++      }
++    };
++
++    const stop = () => {
++      unsubscribe();
++      unsubscribe = () => {};
++      clear();
++    };
++
++    // The player's own object, as it works some of its fields out when they're read.
++    const { load, close, setStyle } = inner;
++    return Object.assign(inner, {
++      load(next) {
++        stop();
++        unsubscribe = shell.subscribe(onShell);
++        shell.send({ type: 'player-ass-ready', ready: true });
++        load(next);
++      },
++      close() {
++        stop();
++        close();
++      },
++      setStyle(next) {
++        setStyle?.(next);
++        const { subtitleStyle: style } = next;
++        Object.assign(start, {
++          style,
++          height: next.height,
++          scale: subtitleScale(style),
++        });
++        layer?.setHeight(height());
++        layer?.setScale(start.scale);
++        if (style) layer?.setStyle?.(style);
++      },
++    } satisfies Partial<PlayerEngine>);
++  };

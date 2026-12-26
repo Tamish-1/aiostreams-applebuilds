@@ -1,8 +1,17 @@
 diff --git a/packages/web/src/app/settings/audio.tsx b/packages/web/src/app/settings/audio.tsx
-index 3642bff..d98158a 100644
+index 222239a..374fdf7 100644
 --- a/packages/web/src/app/settings/audio.tsx
 +++ b/packages/web/src/app/settings/audio.tsx
-@@ -21,8 +21,10 @@ import {
+@@ -6,6 +6,8 @@ import { Slider } from '@aiostreams/ui/slider';
+ import { currentHost } from '@/lib/hosts';
+ import { useShellInfo } from '@/lib/hosts/shell';
+ import { useAudioDevices } from '@/lib/hosts/shell/desktop';
++import { appleTv } from '@/lib/hosts/shell/bridge';
++import { tvText } from '@/lib/hosts/shell/tvos-text';
+ import { audioTypes, type AudioType } from '@/lib/playback/audio-tracks';
+ import {
+   audioLanguages,
+@@ -21,8 +23,10 @@ import {
    AUDIO_DELAY_LIMIT_MS,
    AUDIO_DELAY_STEP_MS,
    DIALOGUE_BOOSTS,
@@ -13,37 +22,46 @@ index 3642bff..d98158a 100644
    type Passthrough,
    type PassthroughFormat,
  } from '@/lib/settings';
-@@ -130,6 +132,10 @@ function OutputCard() {
-   const [passthrough, setPassthrough] = useSetting(settings.audio.passthrough);
+@@ -131,6 +135,9 @@ function OutputCard() {
    const [formats, setFormats] = useSetting(settings.audio.passthroughFormats);
    const [ac3Encode, setAc3Encode] = useSetting(settings.audio.ac3Encode);
-+  const [objectAudio, setObjectAudio] = useSetting(settings.audio.objectAudio);
+   const [objectAudio, setObjectAudio] = useSetting(settings.audio.objectAudio);
 +  const [objectLayout, setObjectLayout] = useSetting(
 +    settings.audio.objectAudioLayout
 +  );
    const info = useShellInfo();
    const layer = useSettingsLayer();
    const passes = options.includes('passthrough');
-@@ -199,10 +205,48 @@ function OutputCard() {
+@@ -139,6 +146,9 @@ function OutputCard() {
+   const encodes =
+     options.includes('dolby-digital') ||
+     (passing && formats.ac3 && info?.ac3Encoder !== false);
++  // The Apple TV app's object audio (AIOStreamsTVOS).
++  const tvos = appleTv();
++  const objectText = objectAudioText();
+   return (
+     <SettingsCard name="output" title={t`Output`} holds="device">
+       {options.includes('audio-device') && !layer && <AudioDeviceSelect />}
+@@ -212,10 +222,47 @@ function OutputCard() {
            onValueChange={setAc3Encode}
          />
        )}
 +      {tvos && audioChannels === 'auto' && (
 +        <Switch
 +          side="right"
-+          label={OBJECT_AUDIO.label}
-+          help={OBJECT_AUDIO.help}
++          label={objectText.label}
++          help={objectText.help}
 +          value={objectAudio}
 +          onValueChange={setObjectAudio}
 +        />
 +      )}
 +      {tvos && audioChannels === 'auto' && objectAudio && (
 +        <Select
-+          label={OBJECT_AUDIO.layoutLabel}
-+          help={OBJECT_AUDIO.layoutHelp}
++          label={objectText.layoutLabel}
++          help={objectText.layoutHelp}
 +          options={OBJECT_AUDIO_LAYOUTS.map((l) => ({
 +            value: l,
-+            label: OBJECT_AUDIO.layouts[l],
++            label: objectText.layouts[l],
 +          }))}
 +          value={objectLayout}
 +          onValueChange={(v) => setObjectLayout(v as ObjectAudioLayout)}
@@ -54,27 +72,26 @@ index 3642bff..d98158a 100644
  }
  
 +/*
-+ * The Apple TV app's object audio switch (`settings.audio.objectAudio`). In English only: the app's
-+ * own build, with no catalog entries for these.
++ * The Apple TV app's object audio switch (`settings.audio.objectAudio`), in the app's own catalog
++ * (`tvText`), read as the card draws so it follows the language.
 + */
-+/* eslint-disable lingui/no-unlocalized-strings -- the Apple TV app's own build, untranslated */
-+const OBJECT_AUDIO = {
-+  label: 'Object audio for TrueHD Atmos and DTS:X',
-+  help: 'Keeps their heights and objects, rendered for your speakers, instead of playing their 7.1. Needs tvOS 26 and an Atmos receiver or soundbar on HDMI. Dialogue boost and night mode turn it off.',
-+  layoutLabel: 'Speakers',
-+  layoutHelp: 'The layout object audio is rendered for. Your receiver or soundbar fits it to the speakers it has, so choose 9.1.6 only for a system with wide and middle height speakers.',
++const objectAudioText = () => ({
++  label: tvText('objectAudio.label'),
++  help: tvText('objectAudio.help'),
++  layoutLabel: tvText('objectAudio.layoutLabel'),
++  layoutHelp: tvText('objectAudio.layoutHelp'),
 +  layouts: {
-+    '7.1.4': '7.1.4, or fewer speakers',
++    '7.1.4': tvText('objectAudio.layout714'),
++    // eslint-disable-next-line lingui/no-unlocalized-strings -- a speaker layout's name
 +    '9.1.6': '9.1.6',
 +  } satisfies Record<ObjectAudioLayout, string>,
-+};
-+/* eslint-enable lingui/no-unlocalized-strings */
++});
 +
  function AudioDeviceSelect() {
    const [audioDevice, setAudioDevice] = useSetting(settings.audio.device);
    const devices = useAudioDevices();
 diff --git a/packages/web/src/lib/hosts/shell/player.ts b/packages/web/src/lib/hosts/shell/player.ts
-index 2c6f455..b81f870 100644
+index 0bdb08c..514e8e1 100644
 --- a/packages/web/src/lib/hosts/shell/player.ts
 +++ b/packages/web/src/lib/hosts/shell/player.ts
 @@ -37,6 +37,7 @@ import { currentHost, type Host } from '..';
@@ -85,19 +102,18 @@ index 2c6f455..b81f870 100644
    ask,
    type AppTrack,
    type ShellMessage,
-@@ -563,6 +564,10 @@ export function playerSettings() {
-     ac3Encode: audio.ac3Encode.read(),
+@@ -565,6 +566,9 @@ export function playerSettings() {
+     objectAudio: audio.objectAudio.read(),
      cacheMb: Number(settings.player.cacheSize.read()) || 0,
      upscaling: upscalingOn(),
 +    ...(appleTv() && {
-+      objectAudio: audio.objectAudio.read(),
 +      objectAudioLayout: audio.objectAudioLayout.read(),
 +    }),
      frameRate: video.frameRate.read(),
      tunneling: video.tunneling.read(),
      gpuSubtitles: video.gpuSubtitles.read(),
 diff --git a/packages/web/src/lib/settings/index.ts b/packages/web/src/lib/settings/index.ts
-index 2766cd2..4b376a3 100644
+index 0fe303b..4b376a3 100644
 --- a/packages/web/src/lib/settings/index.ts
 +++ b/packages/web/src/lib/settings/index.ts
 @@ -251,6 +251,10 @@ const isPercent = (value: number) => value >= 0 && value <= 100;
@@ -111,10 +127,11 @@ index 2766cd2..4b376a3 100644
  /** What plays versions inside the Android app. */
  /** `auto` is the browser's own player in a browser. */
  export const PLAYER_ENGINES = [
-@@ -884,6 +888,14 @@ export const settings = {
+@@ -884,7 +888,14 @@ export const settings = {
        undefined,
        ['aiostreams-app-ac3-encode']
      ),
+-    objectAudio: device<boolean>('aiostreams-web-audio-objects', false),
 +    /** The Apple TV app renders TrueHD Atmos and DTS:X objects and heights instead of playing their 7.1. */
 +    objectAudio: device<boolean>('aiostreams-web-audio-object-audio', false),
 +    /** The speakers the Apple TV app renders object audio for. */

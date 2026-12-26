@@ -34,10 +34,15 @@ final class PlayerChannel: PlayerListener {
             catchUpOffset: { [weak player] in player?.catchUpOffsetSeconds ?? 0 },
             catchUpGeneration: { [weak player] in player?.thumbnailGeneration ?? 0 },
             catchUpReady: { [weak player] in player?.catchUpThumbnailsReady ?? false },
+            archive: { [weak player] in player?.archive(for: $0) },
             send: send
         )
         player.listener = self
+        player.pageASS.send = send
     }
+
+    /// The page has loaded, or loaded again, with nothing of the last one's.
+    func pageLoaded() { player.pageASS.setReady(false) }
 
     /// A file is loaded, playing or paused.
     var playing: Bool { loaded }
@@ -104,10 +109,11 @@ final class PlayerChannel: PlayerListener {
                 player.change(try PlayerProtocol.change(message))
             case "player-seek":
                 if let at = message.number("positionMs") {
-                    player.seek(at)
+                    // A skip says how far off a keyframe may be; the page's other seeks take the quick landing.
+                    player.seek(at, exact: message.number("snapMs").map { $0 < 10_000 } ?? false)
                     if resumeAsked { resume() }
                 }
-            // Go live, inside a live channel's rewind window (patches/web/0103).
+            // Go live, inside a live channel's rewind window (patches/web/0127).
             case "player-live-edge":
                 player.goLive()
             case "player-subtitle-add":
@@ -122,6 +128,9 @@ final class PlayerChannel: PlayerListener {
                     replace: message.number("replace").map { Int($0) },
                     pageURL: url
                 )
+            // Whether the page can draw ASS subtitles itself (patches/web/0195).
+            case "player-ass-ready":
+                player.pageASS.setReady(message.flag("ready") == true)
             case "player-style":
                 player.setStyle(try PlayerProtocol.style(message))
             case "player-settings":

@@ -70,11 +70,23 @@ final class AetherPlayer {
     private var muted = false
     private var speed = 1.0
     private var leftWithFile = false
-    private var lastBuffered: Double?
+    private var lastBuffered: [ClosedRange<Double>] = []
+    /// The source refused the credentials mid-video (401, 403), as the engine said.
+    private var refusedStatus: Int?
+    /// AVPlayer's own subtitle lines, read for the overlay (`attachCaptions`).
+    private lazy var captions = NativeCaptions { [weak self] cues in
+        // Not over an added subtitle's, which the engine lists: AVPlayer has no lines of its own then. Nor once
+        // they're off, which AVPlayer takes a moment to hear: a line lasts until the next, and there'd be none.
+        guard let self, self.readsCaptions, self.engine.activeSubtitleTrackIndex != nil,
+              self.engine.subtitleCues.isEmpty else { return }
+        self.subtitles.setCues(cues)
+    }
     /// The file's buffer, stalls, dropped frames and rates, for the report.
     private var health = PlaybackHealth()
     /// The source connection the file opened with, which a change in the menu leaves as it is.
     private var openedHeld = false
+    /// Whether the address about to load is a live playlist is being asked (`LiveHLS`).
+    private var checkingLive = false
     /// The file is loading, or playing, again as live after AVPlayer gave up on it (`failed`), so it isn't again.
     private var reloadedAsLive = false
     /**
@@ -90,6 +102,8 @@ final class AetherPlayer {
      */
     private var timeshiftMinutes = 0
     private var timeshiftOffset: Double { Double(timeshiftMinutes) * 60 }
+    /// The archive the catch-up playing is asked for from, by the page's address for it (`Thumbnails`).
+    func archive(for url: String) -> Timeshift? { current?.url == url ? current?.archive : Timeshift(url) }
     /// Where in a catch-up programme the address now playing starts, in seconds, for the seek bar's pictures
     /// (`Thumbnails`), which the engine's own seconds run from. 0 for anything else.
     var catchUpOffsetSeconds: Double { timeshiftOffset }
@@ -97,7 +111,7 @@ final class AetherPlayer {
     var thumbnailGeneration: Int { generation }
     /// A catch-up session has loaded and still owns its cache, so a still can be asked of it (`Thumbnails`).
     var catchUpThumbnailsReady: Bool {
-        guard current.map({ Timeshift($0.url) != nil }) == true else { return false }
+        guard current.map({ $0.archive != nil }) == true else { return false }
         return loadedAt != nil && !ended
     }
     /// Where in that address the seek that asked for it lands, once the read holds it (`land(within:)`).
@@ -189,7 +203,7 @@ final class AetherPlayer {
     /// The video playing is a catch-up from an Xtream archive read straight through, which the engine can't
     /// reload partway or switch the audio of: the app asks its archive again from a minute instead.
     private var catchUpReadsStraight: Bool {
-        guard let request = current, !ended, !engine.isLive, Timeshift(request.url) != nil else { return false }
+        guard let request = current, !ended, !engine.isLive, request.archive != nil else { return false }
         return engine.isSequentialOrigin || reloadedSequentially
     }
 
@@ -214,13 +228,6 @@ final class AetherPlayer {
     private var addedTracks: [(pageID: Int, engineID: Int, track: ExternalSubtitleTrack, pageURL: String?)] = []
     /// The id the next added subtitle is known to the page by: the engine's own, until a reopened load.
     private var nextAddedPageID = AetherEngine.externalSubtitleTrackIDBase
-    /// The page's `player-subtitle-lines` ask, asked again after a reopened load.
-    private var linesAsked: (id: String, onLines: ([Message]) -> Void)?
-    /// The lines already sent for it, so a reopened load sends only new ones, and whether the file's index's
-    /// lines were among them: a reopen can cancel the watch while it still waits on the index.
-    private var linesKept: (id: String, lines: SentLines, indexSent: Bool)?
-    /// The watch under way has sent the file's index's lines (`watchLines`).
-    private var indexLinesSent = false
     /// The last position the page was told, in its measure, which a reload read straight through resumes from.
     private var shownSeconds: Double = 0
     /// A live channel's rewind window, in whole seconds, as the page was last told (`liveRangeChanged`).
@@ -301,6 +308,9 @@ final class AetherPlayer {
         set { UserDefaults.standard.set(newValue, forKey: "player.heldSourceConnection") }
     }
 
+    /// ASS subtitles drawn by the page.
+    var pageASS: PageASS { subtitles.page }
+
     init(view: AetherPlayerView, subtitles: SubtitleOverlay) throws {
         EngineLogBook.install()
         engine = try AetherEngine()
@@ -312,6 +322,7 @@ final class AetherPlayer {
         // The app plays no other sound, so the session goes when playback does; otherwise a
         // receiver can keep repeating the last Atmos frame after the player is gone.
         engine.deactivatesAudioSessionOnStop = true
+        applySubtitleReach()
         // A video paused on the way to the Home screen (the app pauses it as it goes to the background) keeps its session
         // through the background, so coming back doesn't open it again (`becameActive`). It doesn't play in the
         // background. Where tvOS took the decoder all the same, the engine says so (`needsForegroundVideoRestore`)
@@ -319,6 +330,7 @@ final class AetherPlayer {
         engine.retainsVideoPipelineWhenBackgrounded = true
         engine.bind(view: view)
         subtitles.videoRect = { [weak self] in self?.videoRect() ?? .zero }
+        subtitles.videoFrameRate = { [weak self] in self?.engine.sourceVideoFrameRate }
         subtitles.videoSize = { [weak self] in
             guard let engine = self?.engine else { return .zero }
             return CGSize(width: Double(engine.sourceVideoWidth), height: Double(engine.sourceVideoHeight))
@@ -408,8 +420,8 @@ final class AetherPlayer {
         retryOnReturn = nil
         // A pick still settling was the last video's: a new one's tracks are numbered afresh, and a
         // reopened load puts the page's pick back itself (`restorePicks`).
-        cancelSubtitlePicks()
-        let shift = seconds.flatMap { at in Timeshift(request.url).map { (archive: $0, minute: Int(at / 60)) } }
+        picker.cancel()
+        let shift = seconds.flatMap { at in request.archive.map { (archive: $0, minute: Int(at / 60)) } }
         guard let url = URL(string: shift.map { $0.archive.address(from: $0.minute) } ?? request.url) else { return }
         // Each retry keeps the other's mark, so the two can't take turns on the same file.
         reloadedAsLive = asLive || (sequential && reloadedAsLive)
@@ -472,23 +484,16 @@ final class AetherPlayer {
             // The page sends the next file's skips once it has loaded it.
             skipEnds = []
             health = PlaybackHealth()
-            linesAsked = nil
         }
         lastPickedOver = nil
         boxed = request.framed
         fullScreenPick = nil
-        lastBuffered = nil
+        lastBuffered = []
+        refusedStatus = nil
         // The page asks again for the next file's reference track; a reopened load asks for it itself
         // (`restorePicks`), as the engine's second subtitle channel goes with the load, and sends only the
         // lines the page hasn't had.
-        if reopen, let asked = linesAsked, watchedTrack != nil {
-            // A resumed watch started from what was kept, so what it has sent covers it.
-            let before = linesKept?.id == asked.id ? linesKept : nil
-            linesKept = (asked.id, sentLines, indexLinesSent || before?.indexSent == true)
-        } else if !reopen {
-            linesKept = nil
-        }
-        endLineWatch()
+        if reopen { lines.pause() } else { lines.stop() }
         subtitles.reset()
         // Full brightness until the new file's first picture says what the TV shows it in.
         subtitles.brightness = 1
@@ -509,7 +514,7 @@ final class AetherPlayer {
         // The engine keeps the picture-in-picture subtitle delay from one load to the next, and the page's
         // delay arrives before the load it belongs to: so each load sets it for its own kind, the page's
         // delay for a file and none for an Xtream catch-up, whose panel mustn't be read ahead on.
-        engine.setSoftwareSubtitleDelay(Timeshift(request.url) == nil ? subtitleDelaySeconds : 0)
+        engine.setSoftwareSubtitleDelay(request.archive == nil ? subtitleDelaySeconds : 0)
         loading?.cancel()
         // A live stream has to be declared to the engine; it plays from the live edge. A Live TV channel
         // comes declared by the page, which spares it `LiveHLS`'s requests (the master playlist, then its
@@ -518,6 +523,7 @@ final class AetherPlayer {
         // is asked, alongside the audio session's activation rather than after it.
         let declaredLive = asLive || onAVPlayer || request.live
         let checks = !declaredLive && !request.isTrailer && LiveHLS.mayBePlaylist(url)
+        checkingLive = checks
         let waitsForSession = primes
         loading = Task { [weak self] in
             async let checked: LiveHLS.Verdict? = checks ? LiveHLS.check(url, headers: request.headers) : nil
@@ -543,6 +549,7 @@ final class AetherPlayer {
             var live = declaredLive
             if let verdict = await checked {
                 guard generation == self.generation else { return }
+                self.checkingLive = false
                 live = verdict.live
                 // The load waited for it, so its time is the start's too.
                 self.markStart("live check done")
@@ -551,6 +558,8 @@ final class AetherPlayer {
                 EngineLogBook.note("[player] live: the page says so (\(Self.shortened(url)))")
             }
             guard generation == self.generation else { return }
+            // From where the page has seeked to meanwhile, if it has.
+            let request = self.current ?? request
             if asLive { EngineLogBook.note("[player] loading again as live (\(Self.shortened(url)))") }
             if onAVPlayer { EngineLogBook.note("[player] loading the live channel again on AVPlayer (\(Self.shortened(url)))") }
             do {
@@ -565,7 +574,7 @@ final class AetherPlayer {
                 )
                 guard generation == self.generation else { return }
                 self.loadedAt = ProcessInfo.processInfo.systemUptime
-                self.loaded(request)
+                self.loaded(self.current ?? request)
             } catch is CancellationError {
                 // Another load took its place.
             } catch {
@@ -628,8 +637,8 @@ final class AetherPlayer {
         // The engine would skip the pass on a held source connection (the default here), which it reads
         // as an origin that refuses a second request. This app holds it for throughput, and debrid and
         // Jellyfin sources take a second request, so the pass runs on its own handle either way.
-        options.confirmAtmos = Timeshift(request.url) == nil
-        options.confirmsAtmosOnHeldSourceConnection = Timeshift(request.url) == nil
+        options.confirmAtmos = request.archive == nil
+        options.confirmsAtmosOnHeldSourceConnection = request.archive == nil
         if let manager = view.window?.avDisplayManager {
             options.matchContentEnabled = manager.isDisplayCriteriaMatchingEnabled
         }
@@ -648,10 +657,11 @@ final class AetherPlayer {
         // TrueHD, DTS and DTS-HD can't leave an Apple TV as a bitstream, so they're decoded and reach
         // the receiver as multichannel PCM, up to 7.1, as Infuse plays them: TrueHD Atmos and DTS:X
         // as their 7.1, without the objects and heights, unless the page's Object audio switch is on
-        // (below). A TV's plain ARC takes only stereo PCM, so a soundbar behind one gets stereo;
-        // `.surroundCompat` would give it Dolby Digital Plus 5.1 instead, lossy, with 7.1 folded into
-        // 5.1, which is why it isn't used. E-AC-3 and AC-3 are copied on the AVPlayer route either way.
-        options.audioBridgeMode = .lossless
+        // (below). A TV's plain ARC and optical take only stereo PCM, so a soundbar behind one gets stereo,
+        // unless the page's Turn other surround sound into Dolby Digital is on: `.surroundCompat` gives it Dolby
+        // Digital Plus 5.1 instead, lossy, with 7.1 folded into 5.1, which is why it's off by default. E-AC-3 and
+        // AC-3 are copied on the AVPlayer route either way.
+        options.audioBridgeMode = settings.encodesSurround ? .surroundCompat : .lossless
         // The page's Object audio switch, off by default: the engine renders TrueHD Atmos objects and
         // DTS:X heights into the page's Speakers layout, 7.1.4 (the default) or 9.1.6, the two DTS:X
         // renders into. tvOS sends it to the receiver as 12 or 16 channels of PCM inside Dolby MAT, so
@@ -666,7 +676,7 @@ final class AetherPlayer {
         // Only with the page's Audio channels on Automatic, the one setting the page shows the switch
         // under: 7.1 is a limit too, and plays their 7.1; Stereo and 5.1 shape the sound, which the
         // engine would put ahead of the render anyway.
-        if settings.objectAudio && settings.audioChannels == "auto" {
+        if settings.objectAudio && settings.audioChannels == "auto" && !settings.encodesSurround {
             options.objectAudioRendering = .render(settings.objectAudioLayout)
         }
         // The page's (Experimental) Bitstream passthrough switch (patches/web/0165), off by default. With Object audio
@@ -691,7 +701,7 @@ final class AetherPlayer {
         options.audioBitstreamMediaClock = passthrough
         options.audioShaping = shaping
         options.audioDelaySeconds = settings.audioDelayMs / 1000
-        // The page's Anime upscaling for anime, and its Upscale other video (patches/web/0033) for the rest:
+        // The page's Anime upscaling for anime, and its Upscale other video (patches/web/0107) for the rest:
         // the engine's automatic route for SDR video below 1080p, which then plays on its software player.
         // Since engine 7.82 (AE#1229) that is VideoToolbox super resolution then Lanczos-3 for SD (Lanczos-3
         // alone where the device has no super resolution, an A12 Apple TV), and Lanczos-3 alone above SD, as
@@ -773,7 +783,7 @@ final class AetherPlayer {
             // the start, so a short window keeps both the re-read and a skip past a damaged stretch small.
             // An IPTV archive is a few Mbit/s, so a minute still rides out an ordinary hiccup; a seek further
             // ahead than it asks the archive again (`seekEvent`).
-            if sequential, Timeshift(request.url) != nil { options.forwardBufferSegments = Self.catchUpWindowSegments }
+            if sequential, request.archive != nil { options.forwardBufferSegments = Self.catchUpWindowSegments }
             // Without a budget, a window of 150 or fewer keeps the engine's 2 GiB cap, under 4 minutes
             // of a remux. Asking for more than any Apple TV holds leaves only the quarter-of-free-space
             // cap; 1 TiB rather than Int.max, so nothing the engine adds to it can overflow.
@@ -901,6 +911,14 @@ final class AetherPlayer {
         if engine.isLive {
             EngineLogBook.note("[player] live channel loaded on \(liveOnAVPlayer ? "AVPlayer" : "\(engine.videoRoute)"), "
                 + "\(paused ? "paused, as the page last asked" : "playing"), engine \(engine.state)")
+        }
+        // A catch-up the engine found it can only read straight through, which can't start partway: its archive from
+        // the minute the page asked to start at, landing on it, rather than the programme's start.
+        if !reopenedLoad, !reloadedSequentially, engine.isSequentialOrigin, request.archive != nil,
+           request.startMs > 1000, engine.currentTime + 1 < request.startMs / 1000 {
+            EngineLogBook.note("[player] catch-up: read straight through from its start; its archive from \(Int(request.startMs / 1000)) s instead")
+            start(request, sequential: true, at: request.startMs / 1000, reopen: true)
+            return
         }
         if paused { engine.pause() }
         if speed != 1 { engine.setRate(Float(speed)) }
@@ -1044,6 +1062,25 @@ final class AetherPlayer {
     /// subtitles (`applyRest`, `start`).
     private var subtitleDelaySeconds = 0.0
 
+    /**
+     * How far from the video the subtitles are shown, for the engine. Told that they can come early, it reads
+     * the file a second time for them, which on a remote MKV is the whole video again. For pictures, as
+     * Blu-ray's, that's asked for only with a delay past the 15 s it decodes ahead anyway: without it the engine
+     * still reads the few seconds around each seek. For text it doesn't, and a line, or an ASS sign, that began
+     * before the place a seek lands on would be missing, so text keeps the second read, as the engine has it.
+     * A later delay needs only what was kept.
+     */
+    private func applySubtitleReach() {
+        let delay = subtitleDelaySeconds
+        // The one shown, and the one the page's subtitle sync reads the lines of.
+        let isText = engine.subtitleTracks.contains {
+            !$0.isExternal && ($0.id == engine.activeSubtitleTrackIndex || $0.id == lines.track) && !SubtitleCodec.isPicture($0.codec)
+        }
+        let early = isText ? 60 : delay < -10 ? min(5 - delay, 60) : 0, late = max(60, delay + 5)
+        if engine.maximumSubtitleAdvanceSeconds != early { engine.maximumSubtitleAdvanceSeconds = early }
+        if engine.maximumSubtitleDelaySeconds != late { engine.maximumSubtitleDelaySeconds = late }
+    }
+
     /// The speed the page asked for, up to what the engine plays at; 0 while the video doesn't play.
     private func applySubtitleRate() {
         subtitles.setPlaying(rate: subtitlesPlaying ? min(speed, Double(engine.maxSupportedRate)) : 0)
@@ -1111,7 +1148,7 @@ final class AetherPlayer {
         case .off: listener?.playerState(["subtitle": NSNull()])
         }
         listener?.playerState(["audio": nullable(engine.activeAudioTrackIndex.map(String.init))])
-        if let asked = linesAsked { watchLines(track: asked.id, onLines: asked.onLines, resumed: true) }
+        lines.resume()
     }
 
     /// The engine's id for a subtitle the page knows by `id`: an added one's now, the file's own as they are.
@@ -1173,7 +1210,7 @@ final class AetherPlayer {
             // An Xtream archive picks up where it was, or where the page asked it to start, from that minute.
             let resume = max(shownSeconds, request.startMs / 1000)
             // Mid-video, the page goes on seeing the same video, its picks kept (`reopenedLoad`).
-            start(request, sequential: true, at: Timeshift(request.url) != nil && resume > 1 ? resume : nil,
+            start(request, sequential: true, at: request.archive != nil && resume > 1 ? resume : nil,
                   reopen: pageHeardLoaded)
             return
         }
@@ -1194,7 +1231,7 @@ final class AetherPlayer {
          * still on air (upstream does so since f7a8f39). A certificate rejection or full disk still goes to the page.
          */
         if catchUpPlayed, let request = current, !request.live, !request.isTrailer, !engine.isLive,
-           let archive = Timeshift(request.url), Self.catchUpMayRetry(info) {
+           let archive = request.archive, Self.catchUpMayRetry(info) {
             let status = info.flatMap { info -> Int? in
                 guard info.kind == .sourceRefused || info.kind == .sourceOpenFailed || info.kind == .sourceRateLimited,
                       let code = info.underlyingCode, (400..<600).contains(code) else { return nil }
@@ -1303,6 +1340,8 @@ final class AetherPlayer {
            info?.kind == .sourceRefused || info?.kind == .sourceRateLimited || info?.kind == .sourceOpenFailed {
             status = code
         }
+        // Refused mid-video, whose error may not carry it.
+        status = status ?? refusedStatus
         NSLog("[player] failed: %@ (%@)", error, info.map { "\($0.kind.rawValue)" } ?? "no kind")
         if current?.isTrailer == true {
             let host = current.flatMap { URL(string: $0.url)?.host } ?? "no host"
@@ -1338,7 +1377,7 @@ final class AetherPlayer {
     func stop() {
         flushStartTiming()
         generation += 1
-        cancelSubtitlePicks()
+        picker.cancel()
         recoveryWait?.cancel()
         recoveryWait = nil
         retryOnReturn = nil
@@ -1354,7 +1393,7 @@ final class AetherPlayer {
             EngineLogBook.note(String(format: "[player] stopped: the page was told %.1f s, the clock read %.1f s",
                                       shownSeconds, engine.clock.currentTime))
         }
-        endLineWatch()
+        lines.stop()
         current = nil
         ended = true
         engine.stop()
@@ -1392,7 +1431,7 @@ final class AetherPlayer {
             // By its index, which a load under way may not list yet; the language is for the index's fallback.
             pageAudio = (index, engine.audioTracks.first { $0.id == index }?.language
                 ?? (pageAudio?.id == index ? pageAudio?.language : nil))
-            if let request = current, Timeshift(request.url) != nil, !engine.isLive,
+            if let request = current, request.archive != nil, !engine.isLive,
                engine.isSequentialOrigin || reloadedSequentially {
                 // A catch-up read straight through: the engine can't switch its audio, which would read it again
                 // from its start, so it's reopened where it is with the track picked (`audioSourceStreamIndex`).
@@ -1423,221 +1462,35 @@ final class AetherPlayer {
             switch subtitle {
             case .track(let id):
                 // The page's id, which an added subtitle's engine id may differ from (`addedTracks`).
-                if let index = Int(id) { pickSubtitleSettled(engineSubtitleID(index)) }
+                if let index = Int(id) { picker.pick(engineSubtitleID(index)) }
             case .off:
-                subtitlePickCheck?.cancel()
-                pendingSubtitlePick?.cancel()
-                pendingSubtitlePick = nil
+                picker.cancel()
                 engine.clearSubtitle()
             }
         }
         if let delay = change.subtitleDelayMs {
             subtitles.delay = delay / 1000
             subtitleDelaySeconds = delay / 1000
+            applySubtitleReach()
             // The software player's picture-in-picture frames carry the subtitles composited into them by
             // the engine, which takes the delay itself; AVPlayer's own renditions can't be moved. A negative
             // delay (an advance) makes the engine read subtitles ahead on a second connection to the source,
             // which an Xtream catch-up's panel may refuse, so a catch-up goes without. The page sends the
             // delay before the load it belongs to, so each load sets it again for its own kind (`start`).
-            if current.map({ Timeshift($0.url) == nil }) ?? true {
+            if current.map({ $0.archive == nil }) ?? true {
                 engine.setSoftwareSubtitleDelay(delay / 1000)
             }
         }
     }
 
-    private var subtitlePickCheck: Task<Void, Never>?
-    private var pendingSubtitlePick: Task<Void, Never>?
-
-    /// Drops a pick still settling and a pick's check under way, as the video they were for goes.
-    private func cancelSubtitlePicks() {
-        pendingSubtitlePick?.cancel()
-        pendingSubtitlePick = nil
-        subtitlePickCheck?.cancel()
-        subtitlePickCheck = nil
-    }
-    /// `selectSubtitleAfresh`'s clear and pick are under way, so the page isn't told of the clear.
-    private var reselectingSubtitle = false
-
-    /**
-     * A pick of the file's own subtitle. The engine decodes embedded tracks from the session's packet store,
-     * asking the source for nothing. A bitmap track can also start its forward subtitle prefetcher, a side
-     * demuxer on the source; `checkPickedSubtitle` doesn't restart that work on an Xtream catch-up.
-     * Picks close together still settle into one, the last, so their decoders aren't rebuilt repeatedly.
-     */
-    private func pickSubtitleSettled(_ index: Int) {
-        pendingSubtitlePick?.cancel()
-        let now = CACurrentMediaTime()
-        let quiet = now - lastSubtitlePickAt >= Self.subtitlePickSettle
-        lastSubtitlePickAt = now
-        guard !quiet else {
-            pendingSubtitlePick = nil
-            engine.selectSubtitleTrack(index: index)
-            return checkPickedSubtitle(index)
-        }
-        subtitlePickCheck?.cancel()
-        let generation = generation
-        pendingSubtitlePick = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.subtitlePickSettle * 1_000_000_000))
-            // The same load's: a pick for the video before, made on the next, picked whatever track had its number.
-            guard let self, !Task.isCancelled, generation == self.generation,
-                  self.current != nil, !self.ended else { return }
-            self.pendingSubtitlePick = nil
-            self.lastSubtitlePickAt = CACurrentMediaTime()
-            if self.engine.activeSubtitleTrackIndex != index { self.engine.selectSubtitleTrack(index: index) }
-            self.checkPickedSubtitle(index)
-        }
-    }
-
-    private var lastSubtitlePickAt: CFTimeInterval = 0
-    /// Picks closer together than this are one run, of which only the last is made.
-    private static let subtitlePickSettle: TimeInterval = 0.8
-
-    /**
-     * A pick still missing its lines well after it was made: clearing it first drops the packet-store drainer
-     * and any forward subtitle prefetcher, then the pick builds them again at the playhead. The forward
-     * prefetcher is a source connection for bitmap tracks (and for an advance reach), so this last resort is
-     * not used on an Xtream catch-up (`checkPickedSubtitle`). Once per pick (`pickedSubtitleReads`).
-     */
-    private func selectSubtitleAfresh(_ index: Int) {
-        guard index < AetherEngine.externalSubtitleTrackIDBase, !engine.isLive,
-              engine.activeSubtitleTrackIndex != nil else {
-            return engine.selectSubtitleTrack(index: index)
-        }
-        reselectingSubtitle = true
-        engine.clearSubtitle()
-        engine.selectSubtitleTrack(index: index)
-        reselectingSubtitle = false
-    }
-
-    /**
-     * A subtitle of the file's own picked while it plays sometimes showed nothing. The engine decodes
-     * a picked track from the packets it has kept of every subtitle stream, around the playhead; mpv,
-     * in the desktop app, reads the stream again from the playhead on every pick instead (its
-     * "refresh" seek, the buffering you see there). Here a pick still missing a line it should show
-     * well after it was made starts the engine's subtitle reader again at the playhead, once
-     * (`selectSubtitleAfresh`). A seek to where the video is did nothing for the subtitles (Nov 9 report).
-     *
-     * With the file's subtitle index (`subtitleIndex()`, read once per file for the subtitle sync) the
-     * app knows when the track's lines are, and watches the pick until one of them is on screen
-     * (`watchPickedSubtitle`), reading again whenever a line is due and the engine has none there.
-     * Without an index, only a pick that has decoded no line at all `pickedSubtitleWait` later is read
-     * again. Each outcome goes in the app menu's log.
-     */
-    private func checkPickedSubtitle(_ index: Int) {
-        subtitlePickCheck?.cancel()
-        guard index < AetherEngine.externalSubtitleTrackIDBase, !engine.isLive,
-              engine.hasFirstFrameReadyForDisplay, let request = current,
-              Timeshift(request.url) == nil,
-              let track = engine.subtitleTracks.first(where: { $0.id == index }) else { return }
-        let generation = generation
-        let name = "track \(index) (\(track.codec), \(track.language ?? "no language"))"
-        subtitlePickCheck = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.pickedSubtitleLook * 1_000_000_000))
-            guard let self, self.pickStillCurrent(index, generation) else { return }
-            // Read once per file, a second or so the first time; the sync may have read it already.
-            let all = await self.subtitleIndex()
-            let indexed = self.current?.url == request.url ? all?[index] : nil
-            guard self.pickStillCurrent(index, generation) else { return }
-            if let indexed {
-                return await self.watchPickedSubtitle(index, generation: generation, name: name, lines: indexed)
-            } else {
-                guard !self.engine.isSeeking else { return }
-                try? await Task.sleep(nanoseconds: UInt64((Self.pickedSubtitleWait - Self.pickedSubtitleLook) * 1_000_000_000))
-                guard self.pickStillCurrent(index, generation), !self.engine.isSeeking else { return }
-                let lines = self.engine.subtitleCues.count
-                guard lines == 0 else {
-                    return EngineLogBook.note("[subtitles] \(name) picked: \(lines) lines decoded around the playhead")
-                }
-                EngineLogBook.note(String(format: "[subtitles] %@ picked: no line decoded in %.0f s and no index; starting its reader again at the playhead",
-                                          name, Self.pickedSubtitleWait))
-            }
-            self.selectSubtitleAfresh(index)
-            try? await Task.sleep(nanoseconds: UInt64(Self.pickedSubtitleRestartWait * 1_000_000_000))
-            guard self.pickStillCurrent(index, generation) else { return }
-            let at = self.engine.sourceTime
-            let shown = self.engine.subtitleCues.contains { $0.startTime <= at && $0.endTime > at }
-            EngineLogBook.note("[subtitles] \(name) after starting its reader again: \(self.engine.subtitleCues.count) lines decoded, "
-                + (shown ? "one on screen" : "none on screen"))
-        }
-    }
-
-    /**
-     * A pick's lines checked against the file's index as it plays, until one of them is on screen as the
-     * index has it or `pickedSubtitleWatch` has passed: a switch that showed nothing for a minute had
-     * lines due all along, so a look at the moment of the pick alone could miss it. Each line the engine
-     * hasn't decoded `pickedSubtitleDue` into it, twice running, starts the track's reader again at the
-     * playhead, at most `pickedSubtitleReads` times.
-     */
-    private func watchPickedSubtitle(_ index: Int, generation: Int, name: String,
-                                     lines: [(start: Double, end: Double)]) async {
-        let started = CACurrentMediaTime()
-        var reads = 0
-        var missed = 0
-        var reported = false
-        while pickStillCurrent(index, generation), CACurrentMediaTime() - started < Self.pickedSubtitleWatch {
-            if !engine.isSeeking, engine.state == .playing {
-                let now = engine.sourceTime
-                // A line under way long enough for its decode to have landed, and not about to end.
-                if let due = lines.first(where: { $0.start / 1000 <= now - Self.pickedSubtitleDue && $0.end / 1000 > now + 0.2 }) {
-                    let decoded = engine.subtitleCues
-                    if decoded.contains(where: { $0.startTime <= now && $0.endTime > now }) {
-                        return EngineLogBook.note(String(format: "[subtitles] %@ on screen at %.1f s, the file's line from %.1f s%@",
-                                                         name, now, due.start / 1000,
-                                                         reads > 0 ? ", after starting its reader again \(reads)×" : ""))
-                    }
-                    missed += 1
-                    // The plain pick's move to the playhead gets its own time first; a restart opens a connection.
-                    if missed >= 2, CACurrentMediaTime() - started >= Self.pickedSubtitleRestartAfter {
-                        missed = 0
-                        guard reads < Self.pickedSubtitleReads else {
-                            return EngineLogBook.note(String(format: "[subtitles] %@ still not on screen at %.1f s after starting its reader again %d×; %d lines decoded",
-                                                             name, now, reads, decoded.count))
-                        }
-                        reads += 1
-                        EngineLogBook.note(String(format: "[subtitles] %@: the file's line from %.1f s to %.1f s isn't decoded at %.1f s (%d lines are); starting its reader again at the playhead",
-                                                  name, due.start / 1000, due.end / 1000, now, decoded.count))
-                        selectSubtitleAfresh(index)
-                        // A new reader opens the file, finds its place and reads: seconds, not a tick.
-                        try? await Task.sleep(nanoseconds: UInt64(Self.pickedSubtitleRestartWait * 1_000_000_000))
-                        continue
-                    }
-                } else {
-                    missed = 0
-                }
-            }
-            if !reported {
-                reported = true
-                EngineLogBook.note("[subtitles] \(name) picked; watching for its lines against the file's index")
-            }
-            try? await Task.sleep(nanoseconds: UInt64(Self.pickedSubtitleStep * 1_000_000_000))
-        }
-        guard pickStillCurrent(index, generation) else { return }
-        EngineLogBook.note(String(format: "[subtitles] %@: no line of the file's was due in %.0f s of watching",
-                                  name, Self.pickedSubtitleWatch))
-    }
-
-    private func pickStillCurrent(_ index: Int, _ generation: Int) -> Bool {
-        !Task.isCancelled && generation == self.generation && current != nil && !ended
-            && engine.activeSubtitleTrackIndex == index
-    }
-
-    /// How long after a pick the app looks for its line, against the file's index.
-    private static let pickedSubtitleLook: TimeInterval = 0.75
-    /// A line starting this soon after the playhead counts as due now.
-    private static let pickedSubtitleDue: TimeInterval = 0.75
-    /// Without an index, how long a pick has to decode any line before the stream is read again for it.
-    private static let pickedSubtitleWait: TimeInterval = 2
-    /// How long a pick's lines are watched for, against the index.
-    private static let pickedSubtitleWatch: TimeInterval = 120
-    /// How often they're looked at.
-    private static let pickedSubtitleStep: TimeInterval = 0.5
-    /// Restarts of the subtitle reader for one pick, at most: each opens a connection to the source.
-    private static let pickedSubtitleReads = 1
-    /// How long a restarted subtitle reader gets to open the file, find the playhead and read before
-    /// the pick is looked at again (the engine's own budgets: 8 s each for its index read and its seek).
-    private static let pickedSubtitleRestartWait: TimeInterval = 8
-    /// How long a pick's plain move gets before its reader is restarted.
-    private static let pickedSubtitleRestartAfter: TimeInterval = 6
+    /// The page's picks of the file's own subtitles.
+    private lazy var picker = SubtitlePicker(
+        engine: engine,
+        lines: { [weak self] in await self?.subtitleIndex()?[$0] },
+        isOpen: { [weak self] in self.map { $0.current != nil && !$0.ended } ?? false },
+        isCatchUp: { [weak self] in self?.current?.archive != nil },
+        note: { EngineLogBook.note("[subtitles] \($0)") }
+    )
 
     /// Where the page's skips end (intro, recap, credits), in ms. The engine fetches the bytes each
     /// lands on ahead of the skip while the link has room, as the Android app's player does, so the
@@ -1745,7 +1598,9 @@ final class AetherPlayer {
                                   engine.clock.currentTime))
     }
 
-    func seek(_ positionMs: Double) {
+    /// `exact`: on the very second, where the software player would land on a keyframe up to 10 s away (AV1), which
+    /// is quicker but wrong for the end of an intro. Every other route is exact either way.
+    func seek(_ positionMs: Double, exact: Bool = false) {
         guard let request = current else { return }
         let seconds = max(0, positionMs / 1000)
         seekBegan = ProcessInfo.processInfo.systemUptime
@@ -1755,20 +1610,27 @@ final class AetherPlayer {
         catchUpRecovery = nil
         // A catch-up's retry waiting (`failed`), or its straight read still loading, which would land where the
         // load was asked for once it returns, over this seek: from where the page now asks for, at once.
-        if Timeshift(request.url) != nil,
+        if request.archive != nil,
            recoveryWait != nil || (!ended && loadedAt == nil && reloadedSequentially) {
             return start(request, sequential: true, at: seconds, reopen: true)
+        }
+        // Whether it's live is being asked: the engine has nothing loading to keep the seek for, so it starts there.
+        if checkingLive {
+            current?.startMs = seconds * 1000
+            shownSeconds = seconds
+            listener?.playerState(["positionMs": seconds * 1000])
+            return
         }
         // Catch-up from an Xtream archive read straight through: the engine seeks inside what the read holds,
         // and refuses the rest (`seekEvent`), which, as anything before where its address starts, the archive
         // is asked for again from.
-        if !ended, !engine.isLive, engine.isSequentialOrigin || reloadedSequentially, Timeshift(request.url) != nil {
+        if !ended, !engine.isLive, engine.isSequentialOrigin || reloadedSequentially, request.archive != nil {
             let within = seconds - timeshiftOffset
             guard within >= 0 else { return start(request, sequential: true, at: seconds, reopen: true) }
             timeshiftSeek = seconds
             let generation = generation
             Task { [weak self] in
-                await self?.engine.seek(to: within)
+                await self?.engine.seek(to: within, exact: exact)
                 // Held to land (`landingHold`), the page's seek took the landing's place; a refused one has
                 // started another load, with a hold of its own.
                 guard let self, generation == self.generation else { return }
@@ -1776,8 +1638,11 @@ final class AetherPlayer {
             }
             return
         }
+        // As a catch-up first loads, which refuses it where it can only be read straight through: it's asked for
+        // from there then (`loaded`).
+        if request.archive != nil, loadedAt == nil { current?.startMs = seconds * 1000 }
         // A live channel's seek lands inside its rewind window, which the engine keeps it to.
-        Task { [weak self] in await self?.engine.seek(to: seconds) }
+        Task { [weak self] in await self?.engine.seek(to: seconds, exact: exact) }
     }
 
     /// The page's Go live inside a live channel's rewind window: back to its edge, without opening it again.
@@ -1859,7 +1724,7 @@ final class AetherPlayer {
     }
 
     /**
-     * A live channel's rewind window, for the page's seek bar over it (patches/web/0103), in whole seconds
+     * A live channel's rewind window, for the page's seek bar over it (patches/web/0127), in whole seconds
      * on the position's axis. Sent as it changes; none while it's shorter than `liveRangeLeast`, which is
      * also when AVPlayer reads a playlist with no window of its own, nor for a channel loaded with the
      * page's Live TV rewind Off (`rewindsLive`).
@@ -2021,19 +1886,8 @@ final class AetherPlayer {
     // MARK: Subtitle choice
 
     /**
-     * The page's subtitle mode, as mpv's options for it pick: `default` the
-     * first preferred language, else the file's default track, else forced
-     * ones; `always` falls back to any track; `smart` shows only forced ones
-     * when the audio is already in a preferred language; `forced` only a
-     * forced one; `none` none.
-     *
-     * "Forced" is the page's reading of a track (`subtitleType` in its
-     * `lib/subtitles/tracks.ts`): the file's flag, or a title that says forced
-     * or signs and songs, which anime releases often leave unflagged
-     * (`isForcedLike`). A forced track is taken in the audio's language, else in
-     * a preferred subtitle language (a Signs & Songs track in English over
-     * Japanese audio is that), else with no language; never one in another
-     * language, which would subtitle the film's foreign lines in a language not chosen.
+     * The subtitle a video starts with (`SubtitleChoice`). Where `default` finds none on a stream AVPlayer reads
+     * itself, one it picked by the system's caption settings stays.
      */
     private func pickSubtitle(_ request: LoadRequest) {
         lastPickedOver = (engine.subtitleTracks.count, engine.activeSubtitleTrackIndex)
@@ -2046,57 +1900,20 @@ final class AetherPlayer {
             engine.clearSubtitle()
             return
         }
-        let tracks = engine.subtitleTracks.filter { !$0.isExternal }
-        let audioLanguage = engine.audioTracks.first { $0.id == engine.activeAudioTrackIndex }?.language
-        let wanted = request.subtitleLanguages
-        func speaks(_ track: TrackInfo, _ code: String?) -> Bool {
-            guard let code, let language = track.language else { return false }
-            return Self.sameLanguage(language, code)
-        }
-        func preferred() -> TrackInfo? {
-            for code in wanted {
-                if let track = tracks.first(where: { speaks($0, code) && !Self.isForcedLike($0) }) ?? tracks.first(where: { speaks($0, code) }) {
-                    return track
-                }
-            }
-            return nil
-        }
-        func forcedPick() -> TrackInfo? {
-            let candidates = tracks.filter(Self.isForcedLike)
-            if let track = candidates.first(where: { speaks($0, audioLanguage) }) { return track }
-            for code in wanted {
-                if let track = candidates.first(where: { speaks($0, code) }) { return track }
-            }
-            // No language as the page reads it: none given, or und, mul and zxx, which the engine passes
-            // through unchanged (it only fills in a disc's), and the track list leaves out (`noLanguages`).
-            return candidates.first(where: { Self.hasNoLanguage($0) })
-        }
-        let forced = forcedPick()
-        var pick: TrackInfo?
-        switch request.subtitleMode {
-        case .none:
-            pick = nil
-        case .forced:
-            // As mpv's `subs-fallback-forced`, with the page's reading of what is forced and its subtitle
-            // languages too, for a Signs & Songs track over audio that isn't in them.
-            pick = forced
-        case .always:
-            pick = preferred() ?? tracks.first { $0.isDefault } ?? tracks.first
-        case .smart:
-            let audioWanted = wanted.contains { code in audioLanguage.map { Self.sameLanguage($0, code) } ?? false }
-            pick = audioWanted ? forced : preferred() ?? forced
-        case .default:
-            pick = preferred() ?? tracks.first { $0.isDefault && !Self.isForcedLike($0) } ?? forced
-        }
+        let pick = SubtitleChoice.pick(
+            from: engine.subtitleTracks, audio: engine.audioTracks.first { $0.id == engine.activeAudioTrackIndex },
+            mode: request.subtitleMode, languages: request.subtitleLanguages)
         if request.isTrailer {
-            let listed = tracks.map { "\($0.id) \($0.language ?? "no language")\(Self.isForcedLike($0) ? " forced" : "")\($0.isDefault ? " default" : "")" }
+            let wanted = request.subtitleLanguages
+            let listed = engine.subtitleTracks.filter { !$0.isExternal }.map { "\($0.id) \($0.language ?? "no language")\(SubtitleChoice.isForced($0) ? " forced" : "")\($0.isDefault ? " default" : "")" }
             EngineLogBook.note("[player] trailer subtitles on the whole screen: mode \(request.subtitleMode.rawValue), "
                 + "wanted \(wanted.isEmpty ? "none" : wanted.joined(separator: ",")), tracks [\(listed.joined(separator: "; "))], "
                 + "active \(engine.activeSubtitleTrackIndex.map(String.init) ?? "none"), picked \(pick.map { String($0.id) } ?? "none")")
         }
         if let pick {
             if engine.activeSubtitleTrackIndex != pick.id { engine.selectSubtitleTrack(index: pick.id) }
-        } else if engine.activeSubtitleTrackIndex != nil {
+        } else if engine.activeSubtitleTrackIndex != nil,
+                  request.isTrailer || engine.videoRoute != .remoteBypass || request.subtitleMode != .default {
             engine.clearSubtitle()
         }
         // A trailer on AVPlayer, on the whole screen, with the mode picking nothing: AVPlayer's own pick by
@@ -2129,8 +1946,9 @@ final class AetherPlayer {
         if !isBoxed, let pick = fullScreenPick {
             switch pick {
             case .track(let id):
-                if let index = Int(id) { pickSubtitleSettled(engineSubtitleID(index)) }
+                if let index = Int(id) { picker.pick(engineSubtitleID(index)) }
             case .off:
+                picker.cancel()
                 engine.clearSubtitle()
             }
             return
@@ -2167,71 +1985,29 @@ final class AetherPlayer {
     }
 
     /**
-     * A trailer on AVPlayer listed its subtitle tracks, or AVPlayer picked one, after the app's pick at
+     * A trailer or stream on AVPlayer listed its subtitle tracks, or AVPlayer picked one, after the app's pick at
      * the load: the app picks again by the page's subtitle mode, unless the page has picked since.
      */
     private func repickLateSubtitles() {
-        guard let request = current, !ended, loadedAt != nil, request.playsOnAVPlayer,
-              !subtitlePickedByPage else { return }
+        guard let request = current, !ended, loadedAt != nil, !restoringPicks,
+              request.playsOnAVPlayer || engine.videoRoute == .remoteBypass, !subtitlePickedByPage else { return }
         let now = (tracks: engine.subtitleTracks.count, active: engine.activeSubtitleTrackIndex)
         if let last = lastPickedOver, last.tracks == now.tracks, last.active == now.active { return }
         pickSubtitle(request)
     }
 
     /**
-     * A subtitle track the page counts as forced (`forcedOnly` over its `subtitleType`): flagged forced, or
-     * its title says forced, or signs or songs (`Signs & Songs`), which files often flag neither. A track
-     * titled commentary never is. The page's own correction can't make up for a track the app leaves off:
-     * it only refines one the app has already turned on.
+     * A stream AVPlayer reads itself (a remote HLS stream's renditions): its lines are read off the item and drawn in
+     * the overlay, in the page's style, AVPlayer's own drawing in the system's caption style held back. Not a
+     * trailer's, which AVPlayer draws (`pickSubtitle`), nor in the picture-in-picture window, where the overlay can't go.
      */
-    static func isForcedLike(_ track: TrackInfo) -> Bool {
-        let title = track.name.lowercased()
-        func says(_ pattern: String) -> Bool { title.range(of: pattern, options: .regularExpression) != nil }
-        if says(#"\bcommentary\b"#) { return false }
-        return track.isForced || says(#"\b(signs?|songs?)\b"#) || says(#"\bforced\b"#)
+    private var readsCaptions: Bool {
+        engine.videoRoute == .remoteBypass && current != nil && current?.isTrailer != true && !engine.pictureInPictureActive
     }
 
-    /// `en` and `eng`, or `pt` and `pt-BR`, as mpv matches them.
-    static func sameLanguage(_ a: String, _ b: String) -> Bool {
-        let a = a.lowercased(), b = b.lowercased()
-        if a == b { return true }
-        // `pt-BR` and `pt_BR` (the underscore is how Android and some muxers write it).
-        let isSeparator: (Character) -> Bool = { $0 == "-" || $0 == "_" }
-        let baseA = a.split(whereSeparator: isSeparator).first.map(String.init) ?? a
-        let baseB = b.split(whereSeparator: isSeparator).first.map(String.init) ?? b
-        if baseA == baseB { return true }
-        let short = baseA.count < baseB.count ? baseA : baseB
-        let long = baseA.count < baseB.count ? baseB : baseA
-        return short.count == 2 && long.count == 3 && (Self.twoToThree[short] ?? []).contains(long)
+    private func attachCaptions() {
+        captions.attach(to: readsCaptions ? engine.currentAVPlayerItem : nil)
     }
-
-    /**
-     * The ISO 639-1 codes and their ISO 639-2 forms (both the bibliographic and the terminological where
-     * they differ), written out rather than matched by prefix: a prefix rule would join `ar` with `arm`
-     * (Armenian), `ta` with `tat` (Tatar) and `ka` with `kan` (Kannada). A language missing here matches
-     * only itself and its own two- or three-letter form with the same letters. Keys are unique, as a
-     * dictionary literal with a repeated key stops the app.
-     */
-    private static let twoToThree: [String: Set<String>] = [
-        "af": ["afr"], "am": ["amh"], "az": ["aze"], "be": ["bel"], "bs": ["bos"], "eo": ["epo"],
-        "gd": ["gla"], "gu": ["guj"], "jv": ["jav"], "kk": ["kaz"], "km": ["khm"], "kn": ["kan"],
-        "ku": ["kur"], "ky": ["kir"], "la": ["lat"], "lb": ["ltz"], "lo": ["lao"], "mg": ["mlg"],
-        "mi": ["mao", "mri"], "ml": ["mal"], "mn": ["mon"], "mr": ["mar"], "mt": ["mlt"], "my": ["bur", "mya"],
-        "nb": ["nob"], "ne": ["nep"], "nn": ["nno"], "pa": ["pan"], "ps": ["pus"], "sd": ["snd"],
-        "si": ["sin"], "so": ["som"], "sw": ["swa"], "tg": ["tgk"], "tk": ["tuk"], "uz": ["uzb"],
-        "yi": ["yid"], "yo": ["yor"], "zu": ["zul"],
-        "en": ["eng"], "es": ["spa"], "fr": ["fre", "fra"], "de": ["ger", "deu"], "it": ["ita"],
-        "pt": ["por"], "nl": ["dut", "nld"], "sv": ["swe"], "no": ["nor", "nob", "nno"], "da": ["dan"],
-        "fi": ["fin"], "pl": ["pol"], "cs": ["cze", "ces"], "sk": ["slo", "slk"], "hu": ["hun"],
-        "ro": ["rum", "ron"], "el": ["gre", "ell"], "tr": ["tur"], "ru": ["rus"], "uk": ["ukr"],
-        "ja": ["jpn"], "ko": ["kor"], "zh": ["chi", "zho"], "ar": ["ara"], "he": ["heb"], "hi": ["hin"],
-        "th": ["tha"], "vi": ["vie"], "id": ["ind"], "ms": ["may", "msa"], "fa": ["per", "fas"],
-        "bg": ["bul"], "hr": ["hrv"], "sr": ["srp"], "sl": ["slv"], "et": ["est"], "lv": ["lav"],
-        "lt": ["lit"], "is": ["ice", "isl"], "ca": ["cat"], "eu": ["baq", "eus"], "gl": ["glg"],
-        "cy": ["wel", "cym"], "ga": ["gle"], "sq": ["alb", "sqi"], "mk": ["mac", "mkd"], "hy": ["arm", "hye"],
-        // Filipino and Tagalog are one language for a subtitle's purposes, as players treat them.
-        "ka": ["geo", "kat"], "ta": ["tam"], "te": ["tel"], "bn": ["ben"], "ur": ["urd"], "tl": ["tgl", "fil"],
-    ]
 
     // MARK: Reports
 
@@ -2329,6 +2105,12 @@ final class AetherPlayer {
         engine.seekEvents
             .sink { [weak self] event in self?.seekEvent(event) }
             .store(in: &watching)
+        engine.sourceAuthorizationRefused
+            .sink { [weak self] status in self?.refusedStatus = status }
+            .store(in: &watching)
+        Publishers.CombineLatest(engine.$currentAVPlayerItem, engine.$videoRoute)
+            .sink { [weak self] _, _ in DispatchQueue.main.async { self?.attachCaptions() } }
+            .store(in: &watching)
         engine.clock.$sourceTime
             .sink { [weak self] seconds in self?.setOverlayTime(seconds) }
             .store(in: &watching)
@@ -2348,6 +2130,10 @@ final class AetherPlayer {
                 guard let self else { return }
                 self.setOverlayTime(self.engine.clock.sourceTime, active: index)
             }
+            .store(in: &watching)
+        engine.$activeSubtitleTrackIndex.map { _ in () }.merge(with: engine.$subtitleTracks.map { _ in () })
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.applySubtitleReach() }
             .store(in: &watching)
         engine.$subtitleCues
             .sink { [weak self] cues in self?.subtitles.setCues(cues) }
@@ -2400,7 +2186,7 @@ final class AetherPlayer {
         engine.$activeSubtitleTrackIndex
             .removeDuplicates()
             .sink { [weak self] index in
-                guard let self, self.current != nil, !self.reselectingSubtitle, !self.restoringPicks else { return }
+                guard let self, self.current != nil, !self.picker.reselecting, !self.restoringPicks else { return }
                 // An added subtitle by the page's id for it (`addedTracks`).
                 self.listener?.playerState(["subtitle": nullable(index.map { String(self.pageSubtitleID($0)) })])
             }
@@ -2591,7 +2377,7 @@ final class AetherPlayer {
      */
     private func readOnInArchive() -> Bool {
         guard let request = current, !request.live, !request.isTrailer, !engine.isLive, queued == nil,
-              let archive = Timeshift(request.url), let began = readBegan else { return false }
+              let archive = request.archive, let began = readBegan else { return false }
         let reached = shownSeconds
         let length = Double(archive.minutes * 60)
         let readFor = ProcessInfo.processInfo.systemUptime - began
@@ -2626,11 +2412,17 @@ final class AetherPlayer {
         let offset = timeshiftOffset
         shownSeconds = seconds + offset
         var state: Message = ["positionMs": shownSeconds * 1000]
+        // All the player holds, behind the playhead too, by the whole second; where the engine lists none, from the
+        // playhead to its read-ahead.
         let ahead = engine.clock.bufferedPosition
-        if ahead != lastBuffered {
-            lastBuffered = ahead
-            state["buffered"] = ahead > seconds
-                ? [["startMs": shownSeconds * 1000, "endMs": (ahead + offset) * 1000]] : []
+        var held = engine.residentRanges.compactMap { range -> ClosedRange<Double>? in
+            let start = (range.lowerBound + offset).rounded(.up), end = (range.upperBound + offset).rounded(.down)
+            return start.isFinite && end.isFinite && end > start ? start...end : nil
+        }
+        if held.isEmpty, ahead > seconds { held = [shownSeconds.rounded(.down)...max(shownSeconds, (ahead + offset).rounded(.down))] }
+        if held != lastBuffered {
+            lastBuffered = held
+            state["buffered"] = held.map { ["startMs": $0.lowerBound * 1000, "endMs": $0.upperBound * 1000] }
         }
         listener?.playerState(state)
     }
@@ -2638,52 +2430,15 @@ final class AetherPlayer {
     // MARK: Reference lines
 
     /// The file's own subtitle track the page is lining an added one up against, decoded beside the one
-    /// shown and never drawn, and the lines already handed over.
-    private var watchedTrack: Int?
-    private var sentLines = SentLines()
-    private var lineWatch: AnyCancellable?
-
-    /**
-     * The lines sent to the page's sync, each with the load that decoded it. Within a load a line is the same
-     * line only at the same times. Across a catch-up's reopened loads, whose clocks the minute offset only
-     * brings near (a panel starts "minute m" at a packet near it, not on it), one starting within
-     * `tolerance` with a like length is taken for the same, so the page doesn't get a stretch twice at two
-     * offsets. A picture line goes by its start alone.
-     */
-    private struct SentLines {
-        private var buckets: [Int: [(start: Double, end: Double?, load: Int)]] = [:]
-        private(set) var count = 0
-        /// The load lines are being decoded on now, counted from the watch's first.
-        var load = 0
-        static let tolerance: Double = 1.5
-        static let exact: Double = 0.05
-        static let lengthTolerance: Double = 0.25
-
-        /// Records the line; false when it was sent already.
-        mutating func insert(start: Double, end: Double?) -> Bool {
-            let key = Int(start.rounded(.down))
-            for bucket in (key - 2)...(key + 2) {
-                for line in buckets[bucket] ?? [] {
-                    let sameLoad = line.load == load
-                    guard abs(line.start - start) <= (sameLoad ? Self.exact : Self.tolerance) else { continue }
-                    switch (end, line.end) {
-                    case (nil, nil):
-                        return false
-                    case let (end?, sentEnd?):
-                        if abs((sentEnd - line.start) - (end - start)) <= (sameLoad ? Self.exact : Self.lengthTolerance) {
-                            return false
-                        }
-                    default:
-                        continue
-                    }
-                }
-            }
-            buckets[key, default: []].append((start, end, load))
-            count += 1
-            return true
-        }
-    }
-    private var indexWatch: Task<Void, Never>?
+    /// shown and never drawn.
+    private lazy var lines = SubtitleLines(
+        engine: engine,
+        indexed: { [weak self] in await self?.subtitleIndex()?[$0] },
+        isCatchUp: { [weak self] in self?.current?.archive != nil },
+        offset: { [weak self] in self?.timeshiftOffset ?? 0 },
+        changed: { [weak self] in self?.applySubtitleReach() },
+        note: { EngineLogBook.note("[sync] \($0)") }
+    )
     /// The file's subtitle index, read once per file (`SubtitleIndex`); nil inside for a file without one.
     private var fileIndex: (url: String, timelines: Task<[SubtitleIndex.Timeline]?, Never>)?
 
@@ -2696,7 +2451,7 @@ final class AetherPlayer {
     func subtitleIndex() async -> [Int: [(start: Double, end: Double)]]? {
         // An Xtream catch-up archive is MPEG-TS, which has no index, and reading its head would be a second
         // connection to a panel that may allow only one, breaking the stream playing or refusing its next.
-        guard let request = current, Timeshift(request.url) == nil, let url = URL(string: request.url) else { return nil }
+        guard let request = current, request.archive == nil, let url = URL(string: request.url) else { return nil }
         if fileIndex?.url != request.url {
             // The last file's read stops after the request it has under way (`RangeReader.read`).
             fileIndex?.timelines.cancel()
@@ -2731,7 +2486,7 @@ final class AetherPlayer {
             return nil
         }
         // Said, as a pairing the kinds disagree on may be off by a track, though it's used as theirs is.
-        if !zip(own, timelines).allSatisfy({ Self.isPictureCodec($0.codec) == $1.isPicture }) {
+        if !zip(own, timelines).allSatisfy({ SubtitleCodec.isPicture($0.codec) == $1.isPicture }) {
             EngineLogBook.note("[sync] the file's index pairs with the player's subtitles by count, their kinds differing: \(listed)")
         }
         return Dictionary(uniqueKeysWithValues: zip(own, timelines).map { ($0.id, $1.lines) })
@@ -2741,160 +2496,15 @@ final class AetherPlayer {
         engine.subtitleTracks.filter { !$0.isExternal }.sorted { $0.id < $1.id }
     }
 
-    /**
-     * The page's `player-subtitle-lines`: the times of `id`'s lines, for its automatic subtitle sync,
-     * which compares them with an added subtitle's. All at once from the file's index where it has
-     * one; otherwise, and for a text track also, as the engine decodes the track on its second
-     * subtitle channel, so what's on screen is untouched. Nil, or a track that isn't the file's own,
-     * stops.
-     */
-    /// `resumed`: asked again after a reopened load (`restorePicks`), sending only the lines the page hasn't had.
-    func watchLines(track id: String?, onLines: @escaping ([Message]) -> Void, resumed: Bool = false) {
-        endLineWatch()
-        linesAsked = id.map { ($0, onLines) }
-        // After a reopened load, the index's lines go only if the earlier watch didn't get to send them.
-        var indexAlreadySent = false
-        if resumed, let kept = linesKept, kept.id == id {
-            sentLines = kept.lines
-            // Lines from here are another load's, matched to the kept ones with `SentLines.tolerance`.
-            sentLines.load += 1
-            indexAlreadySent = kept.indexSent
-            indexLinesSent = kept.indexSent
-        } else {
-            linesKept = nil
-        }
-        guard let id else { return }
-        // Each step in the app menu's log, so a sync that never settles shows where it stopped.
-        guard let request = current, !ended else {
+    /// The page's `player-subtitle-lines`: the times of `id`'s lines, for its automatic subtitle sync, which
+    /// compares them with an added subtitle's (`SubtitleLines`). Nil, or with nothing playing, stops.
+    func watchLines(track id: String?, onLines: @escaping ([Message]) -> Void) {
+        guard let id else { return lines.stop() }
+        guard let index = Int(id), current != nil, !ended else {
+            lines.stop()
             return EngineLogBook.note("[sync] the page asked for track \(id)'s lines with nothing playing")
         }
-        guard let index = Int(id),
-              let track = engine.subtitleTracks.first(where: { $0.id == index && !$0.isExternal }) else {
-            return EngineLogBook.note("[sync] the page asked for track \(id)'s lines, which isn't one of the file's own")
-        }
-        // Text tracks decode from the session's packet store. A picture track additionally starts the engine's
-        // forward subtitle prefetcher, a second source connection a one-connection catch-up panel may refuse.
-        guard Timeshift(request.url) == nil || !Self.isPictureCodec(track.codec) else {
-            linesAsked = nil
-            return EngineLogBook.note("[sync] no second read of catch-up picture subtitle track \(id)")
-        }
-        watchedTrack = index
-        let pictures = Self.isPictureCodec(track.codec)
-        /*
-         * Every line from the file's index at once where it has one, as AIOStreams' desktop and Android
-         * apps send them: the page's match then has the whole file and settles in a moment, a subtitle
-         * timed for another frame rate included, whose drift a few minutes of lines hide. A text track's
-         * lines then come from the engine's decode as well, for any the index leaves out; a picture
-         * track's come from the index alone, as its decoded ends can still change after it shows.
-         */
-        indexWatch = Task { [weak self] in
-            let indexed = await self?.subtitleIndex()?[index]
-            guard let self, !Task.isCancelled, self.watchedTrack == index else { return }
-            // Any lines the index has, as the desktop and Android apps send them; after a reopened load the
-            // page has had them already.
-            if let indexed, !indexed.isEmpty {
-                if !indexAlreadySent {
-                    EngineLogBook.note(String(format: "[sync] %d lines of track %d from the file's index sent to the page, %.1f s to %.1f s",
-                                              indexed.count, index, (indexed.first?.start ?? 0) / 1000, (indexed.last?.end ?? 0) / 1000))
-                    onLines(indexed.map { line -> Message in ["startMs": line.start, "endMs": line.end] })
-                    self.indexLinesSent = true
-                }
-                if pictures { return }
-            }
-            EngineLogBook.note("[sync] reading track \(index)'s lines (\(track.codec), \(track.language ?? "no language")) for the page's subtitle sync")
-            self.watchDecoded(index: index, pictures: pictures, onLines: onLines)
-        }
-    }
-
-    /// The lines of the file's own track `index` as the engine's second subtitle channel decodes them.
-    /// The lines go to the page on the programme's time: a catch-up's archive asked for from a later minute
-    /// starts its own at zero (`timeshiftOffset`), as the index's lines and the page's added subtitles don't.
-    private func watchDecoded(index: Int, pictures: Bool, onLines: @escaping ([Message]) -> Void) {
-        engine.selectSecondarySubtitleTrack(index: index)
-        let offset = timeshiftOffset
-        var reported = 0
-        var long = 0
-        var skipped = 0
-        var lastPlayhead: Double?
-        /*
-         * A picture subtitle (PGS, DVD, DVB) has no end of its own. The engine publishes each with an
-         * open placeholder end (49.7 days) and closes it later from the next packet on its stream, and
-         * that end can still shorten after a later picture shows: the engine withholds an end it can't
-         * vouch for yet, takes an upper bound across a stretch it hasn't read, and leaves a second
-         * picture of the same display set open. The page keeps the first end it gets for a line and
-         * drops any longer than 12 s, so taking each picture as soon as a later one came lost those
-         * lines or stretched them into the gap after, and the match never came out sure of itself.
-         * A picture goes once the playhead has passed its end, as the engine has read past it by
-         * then, one line for all the pictures of a display set. A text line's end is its own from
-         * the first.
-         */
-        lineWatch = engine.$secondarySubtitleCues
-            .combineLatest(engine.clock.$sourceTime)
-            .sink { [weak self] cues, playhead in
-                guard let self, self.watchedTrack == index else { return }
-                // A jump: pictures behind the new position may be closed at the landing rather than
-                // their own end, so the ones not sent yet stay out.
-                let jumped = lastPlayhead.map { abs(playhead - $0) > Self.lineJumpSeconds } ?? false
-                lastPlayhead = playhead
-                var lines: [(start: Double, end: Double)] = []
-                if pictures {
-                    // A display set's pictures share its start; the line ends with the last of them.
-                    var ends: [Double: Double] = [:]
-                    for cue in cues where cue.endTime > cue.startTime {
-                        let open = cue.endTime - cue.startTime >= Self.openEndedSeconds
-                        ends[cue.startTime] = max(ends[cue.startTime] ?? 0, open ? .infinity : cue.endTime)
-                    }
-                    for (start, end) in ends where start < playhead {
-                        if jumped {
-                            if self.sentLines.insert(start: start + offset, end: nil) { skipped += 1 }
-                            continue
-                        }
-                        guard end <= playhead, self.sentLines.insert(start: start + offset, end: nil) else { continue }
-                        lines.append((start + offset, end + offset))
-                    }
-                } else {
-                    for cue in cues where cue.endTime > cue.startTime
-                        && cue.endTime - cue.startTime < Self.openEndedSeconds {
-                        // Cues come again as the decoded window moves; each line goes once.
-                        let start = cue.startTime + offset, end = cue.endTime + offset
-                        guard self.sentLines.insert(start: start, end: end) else { continue }
-                        lines.append((start, end))
-                    }
-                }
-                guard !lines.isEmpty else { return }
-                long += lines.filter { $0.end - $0.start > Self.longestLineSeconds }.count
-                // The first lines, then at 30 and 60, where the page tries a match (30 lines over a minute, 60 to
-                // stand alone), then every hundred.
-                let count = self.sentLines.count - skipped
-                if reported == 0 || (reported < 30 && count >= 30) || (reported < 60 && count >= 60)
-                    || count / 100 > reported / 100 {
-                    reported = count
-                    EngineLogBook.note(String(format: "[sync] %d lines of track %d sent to the page, from %.1f s to %.1f s (playing at %.1f s); %d longer than 12 s, %d left out at jumps",
-                                              reported, index, lines.map(\.start).min() ?? 0, lines.map(\.end).max() ?? 0,
-                                              playhead, long, skipped))
-                }
-                onLines(lines.sorted { $0.start < $1.start }.map { line -> Message in
-                    ["startMs": line.start * 1000, "endMs": line.end * 1000]
-                })
-            }
-    }
-
-    /// The engine's open end for a line whose end hasn't come, an hour being past any authored one.
-    private static let openEndedSeconds: Double = 3600
-    /// The page's longest line; longer ones it takes for signs or songs and leaves out of the match.
-    private static let longestLineSeconds: Double = 12
-    /// A playhead move between two of the clock's ticks that only a seek makes.
-    private static let lineJumpSeconds: Double = 3
-
-    private func endLineWatch() {
-        indexWatch?.cancel()
-        indexWatch = nil
-        lineWatch = nil
-        sentLines = SentLines()
-        indexLinesSent = false
-        guard watchedTrack != nil else { return }
-        watchedTrack = nil
-        engine.clearSecondarySubtitle()
+        lines.start(index) { onLines($0) }
     }
 
     private func reportTracks() {
@@ -2936,8 +2546,7 @@ final class AetherPlayer {
         if !title.isEmpty { entry["title"] = title }
         // No language rather than ISO 639's "none" codes, as the Android app leaves them out: the page takes two
         // "und" tracks for the same language, and one without a language for no language.
-        if let language = track.language, !language.isEmpty,
-           !Self.noLanguages.contains(language.lowercased()) { entry["language"] = language }
+        if !SubtitleChoice.hasNoLanguage(track) { entry["language"] = track.language }
         if !track.codec.isEmpty { entry["codec"] = Self.pageCodec(track.codec) }
         if type == "subtitle", let added = addedTracks.first(where: { $0.engineID == track.id }) {
             entry["id"] = String(added.pageID)
@@ -2969,23 +2578,6 @@ final class AetherPlayer {
         case "libdav1d": return "av1"
         default: return codec
         }
-    }
-
-    /// A picture subtitle, by the engine's decoder name or FFmpeg's descriptor name.
-    static func isPictureCodec(_ codec: String) -> Bool {
-        ["pgssub", "dvdsub", "dvbsub", "hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle"].contains(codec.lowercased())
-    }
-
-    /// ISO 639 codes for no language: undetermined, no linguistic content, uncoded, multiple; and the
-    /// words `unknown` and `undetermined`, which the page also takes for none and some muxers write out.
-    private static let noLanguages: Set<String> = ["und", "zxx", "mis", "mul", "unknown", "undetermined"]
-
-    /// The track names no language, by none given or one of `noLanguages`.
-    private static func hasNoLanguage(_ track: TrackInfo) -> Bool {
-        guard let language = track.language?.trimmingCharacters(in: .whitespaces).lowercased(), !language.isEmpty else {
-            return true
-        }
-        return noLanguages.contains(language)
     }
 
     private func reportChapters() {
@@ -3060,6 +2652,10 @@ final class AetherPlayer {
         // Off at once; on only once the window shows (`showSubtitlesInWindow`), as picking the
         // rendition makes AVPlayer fetch it, which held up the window's start.
         if !on { engine.setNativeSubtitleRendering(false) }
+        // A line read before the window took the video would stay on under it; an added subtitle's stay, as the
+        // engine lists them once.
+        if on, engine.videoRoute == .remoteBypass { subtitles.setCues(engine.subtitleCues) }
+        attachCaptions()
         // Closed out in the background: the engine lets the video go, so it's opened again on the way back.
         if !on, UIApplication.shared.applicationState == .background { heldByWindow = false }
     }
@@ -3154,7 +2750,7 @@ final class AetherPlayer {
      * passthrough included. `cpuMs` and `atMs` give it the app's CPU use.
      */
     func stats() -> Message {
-        // The page's readout names the engine from this, where it writes ExoPlayer otherwise (patches/web/0009).
+        // The page's readout names the engine from this, where it writes ExoPlayer otherwise (patches/web/0007).
         var stats: Message = ["engine": "AetherEngine \(Self.version)"]
         if let codec = engine.sourceVideoCodecName {
             stats["videoMime"] = Self.videoMimes[codec] ?? "video/\(codec)"

@@ -12,7 +12,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
         // A write to a socket the other end closed raises SIGPIPE, which ends the app, unless the socket
-        // has SO_NOSIGPIPE. The torrent and usenet engine (Engine/) opens its sockets through mio and
+        // has SO_NOSIGPIPE. The torrent and usenet engine (native/engine) opens its sockets through mio and
         // socket2, which don't set it, and Rust's runtime only ignores the signal for a program's own
         // main, not a library linked into an app. Ignored, such a write fails with EPIPE instead.
         signal(SIGPIPE, SIG_IGN)
@@ -40,10 +40,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
-        // Takes the remote before WebKit's content view, which is first responder.
+        // The remote reaches the page through tvOS's focus and MainViewController's presses; the window sees them
+        // first, for the Search page's keys (`AppWindow`).
         let window = AppWindow(windowScene: scene)
         window.rootViewController = main
-        window.remote = main
+        window.presses = main
         window.backgroundColor = .black
         window.makeKeyAndVisible()
         self.window = window

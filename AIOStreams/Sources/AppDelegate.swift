@@ -11,9 +11,15 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
     ) -> Bool {
+        // A write to a connection the player has closed, as after a seek, raises SIGPIPE, which ends the app
+        // unless it's ignored: the torrent and usenet engine's sockets don't turn it off, and Rust ignores it
+        // only in its own programs. Before anything opens a socket, as on the Apple TV.
+        signal(SIGPIPE, SIG_IGN)
         // Sound plays with the ringer switch on silent, and on in the background.
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         AppLog.info("app", "started \(AppInfo.version) on \(AppInfo.deviceModel) iOS \(UIDevice.current.systemVersion)")
+        // The last run's crash, before the page starts and the renderer's log moves on.
+        Crashes.start()
         // The subtitle font file kept at an earlier launch, which iOS forgot as the app quit.
         SubtitleFont.shared.restore()
         // Set before launch ends, so a tap that launched the app reaches it too.

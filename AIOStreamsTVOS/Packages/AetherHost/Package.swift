@@ -6,8 +6,8 @@ import PackageDescription
  * AetherEngine, for the app to link, pinned to one commit: the engine ships
  * its FFmpeg build with it, and the app is tested against one.
  *
- * A new pin also goes to the iOS packages (Packages/AetherEngineFeatures, Packages/AetherEngineHeights) and to
- * both apps' licence links, which name the commit (AppSupport.swift here, AIOStreams/Sources/Support.swift).
+ * The commit is pins.env's, in the repository's root, which both apps share: change it there and run
+ * scripts/pins.py, which writes it here, in the iOS packages and in both apps' licence links.
  *
  * The commit is the app's fork's `main` (mickey2266/AetherEngine, 96973c6d): upstream's release 7.87.0 merged into
  * the fork's commits, which keep its 32 MB forward-seek read. Since the last pin, 7.86.0 and 7.87.0 add prewarming at

@@ -45,7 +45,8 @@ struct SubtitleLook: Equatable {
     static func family(_ name: String?) -> String? {
         switch name {
         case "serif": return "Georgia"
-        case "monospace", "serif-monospace": return "Menlo"
+        case "monospace": return "Menlo"
+        case "serif-monospace": return "Courier New"
         case "casual": return "Chalkboard SE"
         case "cursive": return "Snell Roundhand"
         default: return nil
@@ -58,7 +59,7 @@ final class SubtitleOverlayView: UIView {
     var look = SubtitleLook() {
         didSet {
             guard look != oldValue else { return }
-            if look.forceStyle != oldValue.forceStyle, let engine = assEngine { chooseASS(engine) }
+            if look.forceStyle != oldValue.forceStyle { chooseASS() }
             if look.scale != oldValue.scale || look.position != oldValue.position
                 || look.hdrBrightness != oldValue.hdrBrightness {
                 applyASSLayout()
@@ -81,7 +82,7 @@ final class SubtitleOverlayView: UIView {
     private var dimming: CGFloat { hdrVideo ? CGFloat(look.hdrBrightness / 100) : 1 }
 
     /// Seconds the subtitles show later than the file says.
-    var delay: Double = 0 { didSet { if delay != oldValue { timeMoved() } } }
+    var delay: Double = 0 { didSet { if delay != oldValue { timeMoved(); tellClock(exactly: true) } } }
     /// Off while the page's mini player or a menu covers the picture.
     var shown = true { didSet { isHidden = !shown; updateLink() } }
     var videoSize: CGSize = .zero { didSet { if videoSize != oldValue { setNeedsDisplay(); renderASS() } } }
@@ -124,6 +125,12 @@ final class SubtitleOverlayView: UIView {
     private var assWanted = false
     private var assFonts: [FontAttachment] = []
     private weak var assEngine: AetherEngine?
+    /**
+     * ASS and SSA drawn by the renderer in the page, as upstream's Apple app has them: ahead of the video and on the
+     * graphics chip, with the page's style forced on dialogue alone. The app's own libass (`ass`) has them where the
+     * page can't draw: in the mini player, and until the page says it can (`pagePlace`).
+     */
+    let page = PageASS()
     /// The active track's events are raw ASS lines (the engine keeps their markup for libass),
     /// which, when the page's style overrides them, are drawn here as their words alone.
     private var rawASS = false
@@ -136,13 +143,17 @@ final class SubtitleOverlayView: UIView {
         contentMode = .redraw
         assView.isHidden = true
         addSubview(assView)
+        page.log = { AppLog.info("subtitles", $0) }
+        page.readyChanged = { [weak self] in self?.chooseASS() }
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
     func setCues(_ cues: [SubtitleCue]) {
         self.cues = cues
-        if let ass {
+        if page.isOpen {
+            feedPage()
+        } else if let ass {
             // `draw` has nothing of libass's to draw, and a typeset file's lines come often.
             ass.feed(cues)
             renderASS()
@@ -158,11 +169,27 @@ final class SubtitleOverlayView: UIView {
         let behind = time - seconds
         if runRate <= 0 || behind <= 0 || behind >= Self.readingJitter { time = seconds }
         clockBase = (seconds, CACurrentMediaTime())
+        // Not all that decides who draws lays the overlay out.
+        if rawASS, (pagePlace() != nil) != page.isOpen { chooseASS() }
         timeMoved()
+        tellClock()
+    }
+
+    /// While the page draws, no display link runs the time on, so it's brought up to now from the last reading here:
+    /// a pause would otherwise show the subtitles of up to 0.1 s before.
+    private func catchUp() {
+        guard page.isOpen, runRate > 0, let base = clockBase else { return }
+        time = max(time, base.seconds + min((CACurrentMediaTime() - base.at) * runRate, Self.runOnLimit))
+    }
+
+    /// The page runs on from it by itself.
+    private func tellClock(exactly: Bool = false) {
+        catchUp()
+        page.setClock(time - delay, rate: runRate, exactly: exactly)
     }
 
     private func timeMoved() {
-        if ass != nil { renderASS() } else { refresh() }
+        if page.isOpen || ass != nil { renderASS() } else { refresh() }
     }
 
     /// The video plays at `rate` seconds of media a second, or doesn't (0): the display link runs the time
@@ -170,15 +197,17 @@ final class SubtitleOverlayView: UIView {
     func setPlaying(rate: Double) {
         let next = rate.isFinite ? max(0, rate) : 0
         guard next != runRate else { return }
+        catchUp()
         runRate = next
         // Starts from where the subtitles are, not from a reading made before a pause.
         if next > 0 { clockBase = (time, CACurrentMediaTime()) }
         updateLink()
+        tellClock()
     }
 
     /// Runs while the video plays and there are subtitles to draw where they can be seen.
     private func updateLink() {
-        let wanted = runRate > 0 && window != nil && shown && (ass != nil || !cues.isEmpty)
+        let wanted = runRate > 0 && window != nil && shown && !page.isOpen && (ass != nil || !cues.isEmpty)
         guard wanted else {
             displayLink?.invalidate()
             displayLink = nil
@@ -217,6 +246,7 @@ final class SubtitleOverlayView: UIView {
 
     func clear() {
         cues = []
+        page.close()
         clockBase = nil
         assFrame = nil
         refresh(force: true)
@@ -225,11 +255,18 @@ final class SubtitleOverlayView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        chooseASS()
         updateLink()
+    }
+
+    override var isHidden: Bool {
+        didSet { if isHidden != oldValue { chooseASS() } }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // The page draws full screen, and the app the mini player.
+        chooseASS()
         placeASS()
         renderASS()
     }
@@ -247,8 +284,8 @@ final class SubtitleOverlayView: UIView {
         // After the change lands: a @Published sends before it stores.
         .receive(on: DispatchQueue.main)
         .sink { [weak self, weak engine] in
-            guard let self, let engine else { return }
-            self.chooseASS(engine)
+            guard let self, engine != nil else { return }
+            self.chooseASS()
         }
         .store(in: &bag)
         // The video's dynamic range, which can settle after the first picture (a late HDR10+ or Dolby
@@ -262,19 +299,63 @@ final class SubtitleOverlayView: UIView {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] fonts in
                 self?.assFonts = fonts
+                self?.page.setFonts(fonts.map { ($0.filename, $0.data) })
                 self?.ass?.add(fonts: fonts)
                 self?.renderASS()
             }
             .store(in: &bag)
     }
 
-    private func chooseASS(_ engine: AetherEngine) {
+    /// The cues the page's libass has had, by id, so a list the engine sends again costs a lookup for each it has.
+    private var pageFed = Set<Int>()
+
+    private func feedPage() {
+        page.feed(cues.compactMap { cue in
+            guard pageFed.insert(cue.id).inserted, case .text(let text) = cue.body else { return nil }
+            return PageASS.Event(text: text, start: cue.startTime, end: cue.endTime)
+        })
+    }
+
+    /// Where the page would draw, or nil while it can't: it hasn't said it can, or the video isn't full screen here.
+    private func pagePlace() -> PageASS.Place? {
+        guard page.isReady, !isHidden, alpha > 0, let window else { return nil }
+        let full = window.bounds, here = convert(bounds, to: window)
+        // To within a point.
+        guard here.insetBy(dx: -1, dy: -1).contains(full), full.insetBy(dx: -1, dy: -1).contains(here) else { return nil }
+        return PageASS.Place(rect: videoRect, window: bounds.size, video: videoSize,
+                             frameRate: assEngine?.sourceVideoFrameRate, brightness: Double(dimming))
+    }
+
+    /// The header the page's libass has, of the track `pageTrack`.
+    private var pageHeader: String?
+    private var pageTrack: Int?
+    /// The page had the track as this was last settled, so what's drawn here starts over.
+    private var pageHadIt = false
+
+    /// Hands the track to the page's libass or this one, whichever is to draw it now.
+    private func chooseASS() {
+        guard let engine = assEngine else { return }
         let track = engine.subtitleTracks.first { $0.id == engine.activeSubtitleTrackIndex }
         let styled = track.map { AssRenderer.handles(codec: $0.codec) } ?? false
         rawASS = styled
-        let header = styled && !look.forceStyle ? (track?.assHeader ?? engine.sidecarASSHeader) : nil
+        let script = styled ? (track?.assHeader ?? engine.sidecarASSHeader) : nil
+        let place = script == nil ? nil : pagePlace()
+        if let script, let place {
+            if page.isOpen, pageHeader == script, pageTrack == track?.id { return page.move(to: place) }
+            pageHeader = script
+            pageTrack = track?.id
+            page.open(header: script, ssa: script.range(of: "[V4 Styles]", options: .caseInsensitive) != nil, at: place)
+            pageFed.removeAll()
+            feedPage()
+            tellClock()
+        } else {
+            page.close()
+        }
+        // This one draws in the page's own style where that's forced, as it has no other way to.
+        let header = place == nil && !look.forceStyle ? script : nil
         let id = header == nil ? nil : track?.id
-        guard header != assHeader || id != assTrack else { return }
+        guard header != assHeader || id != assTrack || place != nil || pageHadIt else { return }
+        pageHadIt = place != nil
         assHeader = header
         assTrack = id
         assFrame = nil
@@ -302,6 +383,10 @@ final class SubtitleOverlayView: UIView {
 
     /// One frame at a time from libass, always for the latest time.
     private func renderASS() {
+        if page.isOpen {
+            if let place = pagePlace() { page.move(to: place) }
+            return
+        }
         guard let ass else { return }
         guard !assRendering else {
             assWanted = true
@@ -390,8 +475,8 @@ final class SubtitleOverlayView: UIView {
     }
 
     private func drawSubtitles() {
-        // libass's picture is `assView`'s.
-        guard ass == nil else { return }
+        // libass's picture is `assView`'s, or the page's.
+        guard ass == nil, !page.isOpen else { return }
         let cues = showing
         guard !cues.isEmpty, let context = UIGraphicsGetCurrentContext() else { return }
         let video = videoRect.intersection(bounds).isNull ? bounds : videoRect
@@ -400,19 +485,24 @@ final class SubtitleOverlayView: UIView {
         var bottomStack: [NSAttributedString] = []
         var placed: [(NSAttributedString, Int, CGPoint?)] = []
         let line = bottomLine(video: shownVideo)
+        let height = textHeight(picture: shownVideo)
 
+        drawImages(cues.compactMap { cue -> SubtitleImage? in
+            if case .image(let image) = cue.body { return image }
+            return nil
+        }, in: video, at: line, context: context)
         for cue in cues {
             switch cue.body {
-            case .image(let image):
-                drawImage(image, in: video, below: line, context: context)
+            case .image:
+                continue
             case .text(let raw):
                 // A file's ASS tags in plain text are its instructions, not its words.
                 let (text, alignment) = SubtitleTags.clean(rawASS ? AssRenderer.eventText(raw) : raw)
-                let string = attributed(runs: nil, text: text, height: shownVideo.height)
+                let string = attributed(runs: nil, text: text, height: height)
                 route(string, placement: cue.placement ?? alignment.map { SubtitleTextPlacement(alignment: $0, position: nil) },
                       bottom: &bottomStack, placed: &placed)
             case .richText(let runs):
-                let string = attributed(runs: runs, text: nil, height: shownVideo.height)
+                let string = attributed(runs: runs, text: nil, height: height)
                 let alignment = SubtitleTags.clean(runs.map(\.text).joined()).alignment
                 route(string, placement: cue.placement ?? alignment.map { SubtitleTextPlacement(alignment: $0, position: nil) },
                       bottom: &bottomStack, placed: &placed)
@@ -431,24 +521,49 @@ final class SubtitleOverlayView: UIView {
             bottom -= size.height
         }
 
+        // Cues at the same place stack too, down from the top and up from the bottom, rather than on each other.
+        var taken: [Int: CGFloat] = [:]
         for (string, alignment, anchor) in placed {
-            let layout = TextLayout(string, width: shownVideo.width * 0.92)
-            let size = measure(layout)
             let column = (alignment - 1) % 3 // 0 left, 1 centre, 2 right
             let row = (alignment - 1) / 3 // 0 bottom, 1 middle, 2 top
+            // Its lines to the side it's placed at.
+            let layout = TextLayout(Self.aligned(string, column), width: shownVideo.width * 0.92)
+            let size = measure(layout)
             let margin = shownVideo.height * 0.04
             var point: CGPoint
             if let anchor {
                 point = CGPoint(x: video.minX + video.width * anchor.x, y: video.minY + video.height * anchor.y)
             } else {
                 let x = [shownVideo.minX + margin, shownVideo.midX, shownVideo.maxX - margin][column]
-                let y = [shownVideo.maxY - margin, shownVideo.midY, shownVideo.minY + margin][row]
+                let used = taken[alignment] ?? 0
+                let y = [shownVideo.maxY - margin - used, shownVideo.midY, shownVideo.minY + margin + used][row]
                 point = CGPoint(x: x, y: y)
+                if row != 1 { taken[alignment] = used + size.height }
             }
             let x = [point.x, point.x - size.width / 2, point.x - size.width][column]
             let y = [point.y - size.height, point.y - size.height / 2, point.y][row]
             drawText(layout, at: CGRect(x: x, y: y, width: size.width, height: size.height), context: context)
         }
+    }
+
+    /**
+     * The height text is sized to: that of a 16:9 picture as wide as the view, so a 2.39:1 film's subtitles are as
+     * large as a 16:9 episode's, on their side or upright, as the web and Apple TV apps size them to the screen. The
+     * picture's own where it's taller, and never past the view.
+     */
+    private func textHeight(picture: CGRect) -> CGFloat {
+        max(picture.height, min(bounds.height, bounds.width * 9 / 16))
+    }
+
+    /// `string` with its lines to the left, centred or to the right.
+    private static func aligned(_ string: NSAttributedString, _ column: Int) -> NSAttributedString {
+        guard column != 1, string.length > 0 else { return string }
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = column == 0 ? .left : .right
+        paragraph.lineBreakMode = .byWordWrapping
+        let result = NSMutableAttributedString(attributedString: string)
+        result.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: result.length))
+        return result
     }
 
     /// Where the lowest unplaced line's bottom sits. The page's height is a share of the screen
@@ -664,64 +779,42 @@ final class SubtitleOverlayView: UIView {
         return font.pointSize
     }
 
-    private func drawImage(_ image: SubtitleImage, in video: CGRect, below line: CGFloat, context: CGContext) {
-        // `position` is normalised against the subtitle canvas, laid onto the picture.
-        var frame = CGRect(
-            x: video.minX + image.position.minX * video.width,
-            y: video.minY + image.position.minY * video.height,
-            width: image.position.width * video.width,
-            height: image.position.height * video.height
-        )
-        // A picture in the lower half rises with the line, as the Android app lifts it, no higher than the top.
-        if frame.midY > video.midY, frame.maxY > line {
-            frame.origin.y = max(min(frame.minY, video.minY), frame.minY - (frame.maxY - line))
+    /**
+     * The pictures showing now (PGS, DVB, DVD), as the Apple TV app places them. A picture's place is a share of the
+     * disc's canvas, laid over the picture so an encode with the black bars cut off (1920x800) doesn't squash them
+     * (`SubtitleCanvas`). At the page's Size, about the edge each belongs to. Those in the lower half
+     * then move together so the lowest one's bottom sits at the subtitles' line, as discs often put them well above
+     * it; those in the upper half stay where the disc put them.
+     */
+    private func drawImages(_ images: [SubtitleImage], in video: CGRect, at line: CGFloat, context: CGContext) {
+        guard !images.isEmpty else { return }
+        let coded = CGSize(width: Int(assEngine?.sourceVideoWidth ?? 0), height: Int(assEngine?.sourceVideoHeight ?? 0))
+        var placed = images.map { image -> (image: SubtitleImage, frame: CGRect, isLower: Bool) in
+            let canvas = SubtitleCanvas.rect(image.canvasSize, coded: coded, over: video)
+            let frame = CGRect(
+                x: canvas.minX + image.position.minX * canvas.width,
+                y: canvas.minY + image.position.minY * canvas.height,
+                width: image.position.width * canvas.width,
+                height: image.position.height * canvas.height
+            )
+            return (image, Self.scaled(frame, by: CGFloat(look.scale), in: canvas), frame.midY >= canvas.midY)
         }
-        UIImage(cgImage: image.cgImage).draw(in: frame)
-    }
-}
-
-/// ASS override tags left in a text subtitle, as an SRT made from an ASS file often keeps them:
-/// `{\an8}` and the like are its instructions, never its words. The blocks are taken out, stray
-/// forms whose brace or backslash went missing too (`\an8}`, `an8}` at a line's start), and `\N`
-/// and `\h` become a line break and a space. The last `\anN` is where the line asks to sit (1
-/// bottom left to 9 top right). A backslash can come as the full-width `＼`.
-enum SubtitleTags {
-    private static let tags = try! NSRegularExpression(pattern:
-        #"\{[^{}]*[\\＼][^{}]*\}|\{?[\\＼]+(?:an?\d+|pos\([^)]*\)|move\([^)]*\)|[ibus][01]|fad?e?\([^)]*\))\}?|(?:^|(?<=\s))\{?an\d\}"#)
-    private static let alignment = try! NSRegularExpression(pattern: #"(?:[\\＼]+|\{)an(\d)"#)
-    private static let breaks = try! NSRegularExpression(pattern: #"[\\＼][Nn]"#)
-    private static let hardSpace = try! NSRegularExpression(pattern: #"[\\＼]h"#)
-
-    static func clean(_ text: String) -> (text: String, alignment: Int?) {
-        let line = NSMutableAttributedString(string: text)
-        let found = alignmentOf(text)
-        strip(line)
-        return (line.string.trimmingCharacters(in: .whitespaces), found)
+        if let lowest = placed.filter({ $0.isLower }).map({ $0.frame.maxY }).max() {
+            for i in placed.indices where placed[i].isLower { placed[i].frame.origin.y += line - lowest }
+        }
+        for (image, frame, _) in placed { UIImage(cgImage: image.cgImage).draw(in: frame) }
     }
 
-    static func alignmentOf(_ text: String) -> Int? {
-        let range = NSRange(text.startIndex..., in: text)
-        guard let match = alignment.matches(in: text, range: range).last,
-              let digits = Range(match.range(at: 1), in: text), let value = Int(text[digits]),
-              (1...9).contains(value) else { return nil }
-        return value
-    }
-
-    /// Takes the tags out of a styled line in place, whichever runs they fall across.
-    static func strip(_ line: NSMutableAttributedString) {
-        let text = line.string
-        guard text.contains("\\") || text.contains("＼") || text.contains("{") || text.contains("}") else { return }
-        for match in tags.matches(in: text, range: NSRange(location: 0, length: line.length)).reversed() {
-            line.deleteCharacters(in: match.range)
-        }
-        for match in breaks.matches(in: line.string, range: NSRange(location: 0, length: line.length)).reversed() {
-            line.replaceCharacters(in: match.range, with: "\n")
-        }
-        for match in hardSpace.matches(in: line.string, range: NSRange(location: 0, length: line.length)).reversed() {
-            line.replaceCharacters(in: match.range, with: " ")
-        }
-        // A tag at the start leaves the line's first space behind.
-        while line.length > 0, line.string.first == " " { line.deleteCharacters(in: NSRange(location: 0, length: 1)) }
+    /// `rect` resized about the edge it belongs to: its bottom in the canvas's lower half, its top in the upper, its
+    /// centre across kept, and inside the canvas.
+    private static func scaled(_ rect: CGRect, by factor: CGFloat, in canvas: CGRect) -> CGRect {
+        guard factor > 0, factor != 1 else { return rect }
+        let width = rect.width * factor, height = rect.height * factor
+        var x = rect.midX - width / 2
+        var y = rect.midY >= canvas.midY ? rect.maxY - height : rect.minY
+        if width <= canvas.width { x = min(max(x, canvas.minX), canvas.maxX - width) }
+        if height <= canvas.height { y = min(max(y, canvas.minY), canvas.maxY - height) }
+        return CGRect(x: x, y: y, width: width, height: height)
     }
 }
 

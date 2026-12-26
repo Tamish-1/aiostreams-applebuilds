@@ -26,6 +26,10 @@ It follows the design of the official Android and desktop apps, which are a web 
 - The page is AIOStreams' own web app (`packages/web`, standalone build). It draws every screen and the player's controls.
 - The page talks to the app through `window.aiostreamsApp`, the same bridge (protocol 2) the Android and desktop apps use. The page itself is almost unchanged: `web/ios-host.patch` adds one small host (`platform: 'ios'`) so the page knows it's on iOS.
 - The video is drawn by AetherEngine beneath a transparent `WKWebView`. AetherEngine replaces mpv and ExoPlayer and brings FFmpeg demuxing, VideoToolbox and dav1d decoding, HDR10, HDR10+, Dolby Vision and HLG, and Atmos.
+- Torrents and usenet releases stream through AIOStreams' own engine inside the app. iOS closes a suspended app's connections, so the engine stops 15 seconds after the app leaves the screen with nothing playing on, and starts again once it's back, with the video where it was.
+- Finished downloads are in the Files app, under On My iPhone → AIOStreams, and in Finder: the app's Documents folder, which holds nothing else and is kept out of backups. Those from before are moved there the first time the app opens. One deleted or moved in Files shows as failed in the app, and Retry fetches it again, or finds it put back.
+- Torrents and usenet releases download through the engine inside the app, so only while the app runs: on screen, or off it under iOS's progress card (iOS 26 and later). Otherwise they wait, and go on from where they were once the app is back. Stop on the card pauses one rather than cancelling it, as iOS doesn't tell Stop from its own ending of a card.
+- A download that fails in a way that may pass, as a server's error or a dropped connection, is tried again by itself after 2, 5, 15, 30 and 60 seconds before it shows as failed.
 - The engine leaves subtitle drawing to the app. A native layer between the video and the page draws them, in the style chosen in the page's subtitle settings.
 - Settings → Subtitles → **Font file** takes a .ttf or .otf from Files. The app keeps it in its own storage and registers it for itself alone, and subtitles draw in it, in Picture in Picture too. ASS subtitles keep their own fonts unless **Override styled** is on.
 - The app plays haptic feedback for the page, through the system's own generators (`Haptics.swift`): a tick as a choice changes, a tap as a press lands, and success, warning or error for outcomes, where iOS's own apps give one. A script watches the page for them; Settings → Interface → **Haptic feedback** turns it off, and it follows System Haptics in the iPhone's settings.
@@ -96,16 +100,22 @@ To run it from Xcode instead, run `scripts/build-web.sh`, then `xcodegen generat
 
 ## Apple TV
 
-The Apple TV app is mickey2266's [AIOStreamsTVOS](https://github.com/mickey2266/AIOStreamsTVOS), in `AIOStreamsTVOS/`: the AIOStreams web app on tvOS, with its own patches (`AIOStreamsTVOS/patches/web`), its own build of the torrent and usenet engine, and AetherEngine. Its README explains how it works. The `Build IPA` workflow builds it as `AIOStreams-tvOS.ipa`, as the same version as the iPhone app, under this repository's bundle identifier (`io.github.aiostreams-ios.tv`), so the earlier Apple TV app updates in place to it.
+The Apple TV app is mickey2266's [AIOStreamsTVOS](https://github.com/mickey2266/AIOStreamsTVOS), in `AIOStreamsTVOS/`: the AIOStreams web app on tvOS, with its own patches (`AIOStreamsTVOS/patches/web`), and AetherEngine. Its README explains how it works. `Shared/` holds the Swift files both apps are built with; anything put there goes into both. `native/engine` is the torrent and usenet engine of both, built for each by `scripts/build-engine.sh`. The `Build IPA` workflow builds it as `AIOStreams-tvOS.ipa`, as the same version as the iPhone app, under this repository's bundle identifier (`io.github.aiostreams-ios.tv`), so the earlier Apple TV app updates in place to it.
 
 ## Not done yet
 
-- **Stats overlay.** mpv's stats pages have no AetherEngine equivalent here.
 - **Desktop-only settings.** Cards such as mpv config, video output and audio devices may still show; the app answers each with an empty list.
 
 ## Updating
 
-`web/AIOSTREAMS_REF` pins the AIOStreams commit the web app is built from, so the patch applies cleanly. To move to a newer one, change it and check that `git apply` of `web/ios-host.patch` still succeeds. If it doesn't, regenerate the patch. `Packages/AetherEngineFeatures` and `Packages/AetherEngineHeights` pin AetherEngine to a commit of mickey2266's fork.
+`pins.env` pins the web app, the torrent and usenet engine, AetherEngine and the renderer, once for the iPhone and iPad app and the Apple TV app. After changing a pin, run `python3 scripts/pins.py`, which writes it into the files that can't read `pins.env` (the Swift packages and the licence links), and commit those too. The build fails while one of them disagrees. What else goes with each:
+
+| Pin | Also |
+| --- | --- |
+| `WEB_COMMIT` | Check that `web/ios-host.patch` and every patch in `AIOStreamsTVOS/patches/web` still apply with `git apply`; redo those that don't. |
+| `ENGINE_TAG`, `ENGINE_COMMIT` | `native/engine/patches` has to apply. `native/engine/Cargo.lock` holds the engine's version too, so a build stops at it once `scripts/build-engine.sh` has checked the new release out: run `cargo update -p host` in `native/engine`, then `python3 scripts/engine-licences.py` for the licence list, and commit both. |
+| `AETHER_COMMIT` | Note what it brings in `AIOStreamsTVOS/Packages/AetherHost/Package.swift`. |
+| `RENDERER_REPO`, `RENDERER_RELEASE`, `RENDERER_SHA256` | The hash is `renderer-apple.zip`'s in the release's `SHA256SUMS`. |
 
 ## Optional AetherEngine components
 

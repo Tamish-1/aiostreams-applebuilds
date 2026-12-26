@@ -1,9 +1,10 @@
 import AIOEngineFFI
 import Foundation
+import os
 
-/// AIOStreams' torrent and usenet engine, run inside the app as the Android and desktop apps run it:
+/// AIOStreams' torrent and usenet engine (native/engine, which the iPhone and iPad app is built with too), run inside the app as the Android and desktop apps run it:
 /// the page's `stream-open` and the rest go in with `send`, and the engine's answers come back to the
-/// `onMessage` given to `start`, as JSON, with a loopback address for the player once a stream is ready.
+/// `onMessage` given to `setUp`, as JSON, with a loopback address for the player once a stream is ready.
 public enum EngineHost {
     /// Sizes the engine's memory, peers and upload.
     public enum Profile: String, Sendable {
@@ -15,10 +16,6 @@ public enum EngineHost {
         case desktop
         /// The engine's largest: 512 MB of pieces, 120 then 50 peers, 96 dials at once.
         case server
-    }
-
-    public struct Failure: Error, CustomStringConvertible, Sendable {
-        public let description: String
     }
 
     /// The engine's release, such as 1.2.2.
@@ -38,32 +35,22 @@ public enum EngineHost {
 
     /// Sets up the engine's host, which keeps its state and disk cache in `directory` and passes each
     /// message for the page to `onMessage`, as JSON, on its own threads. The host starts with the first
-    /// message that needs it, and again after a `stop`. Once per process: later calls change nothing,
-    /// and their `onMessage` is never called.
-    public static func start(
+    /// message that needs it, and again after a `stop` or once it has ended by itself, which it says with
+    /// `engine-ended`. Later calls change nothing, and their `onMessage` is never called.
+    public static func setUp(
         directory: URL,
-        profile: Profile = .tv,
+        profile: Profile,
         onMessage: @escaping @Sendable (String) -> Void
-    ) throws {
-        // Kept for the process: the host may call it from any of its threads until the app ends.
-        let sink = Unmanaged.passRetained(Sink(onMessage)).toOpaque()
-        let failed = directory.path.withCString { dir in
-            profile.rawValue.withCString { name in
-                aio_engine_start(dir, name, { context, text in
-                    guard let context, let text else { return }
-                    Unmanaged<Sink>.fromOpaque(context).takeUnretainedValue().call(String(cString: text))
-                }, sink)
-            }
-        }
-        if let failed {
-            Unmanaged<Sink>.fromOpaque(sink).release()
-            throw Failure(description: take(failed))
+    ) {
+        kept.withLock {
+            guard $0.place == nil else { return }
+            $0.place = Place(directory: directory.path, profile: profile, sink: Sink(onMessage))
         }
     }
 
     /// Stops the host and both engines, with every stream they serve: tvOS takes a suspended app's
-    /// sockets, the host's loopback listener among them. The next `send` or `hold` starts a host again,
-    /// on a new address, with the last `engine-settings` sent. Whether a host was running.
+    /// sockets, the host's loopback listener among them. The next `send` that needs one starts a host
+    /// again, on a new address, with the last `engine-settings` sent. Whether a host was running.
     @discardableResult
     public static func stop() -> Bool {
         aio_engine_stop()
@@ -71,33 +58,50 @@ public enum EngineHost {
 
     /// A page message as JSON, starting the host where it needs one (`engine-settings` are kept for it,
     /// and a `stream-close` needs none); false when it can't start or the message is none of its.
+    /// Starting can wait seconds on a host that's stopping, so not on the main thread, and from one queue,
+    /// for the messages to keep their order.
     @discardableResult
     public static func send(_ json: String) -> Bool {
-        json.withCString { aio_engine_send($0) }
-    }
-
-    /// A loopback address a torrent's or usenet release's file can be read from, held open until
-    /// `release(key:)` whatever the page sends; a torrent's only as verified. `held` is JSON with
-    /// `torrent` or `usenet`, and `choose`. Blocks up to `timeout`, so never on the main thread.
-    public static func hold(key: String, held: String, timeout: TimeInterval) throws -> String {
-        var error: UnsafeMutablePointer<CChar>?
-        let ms = UInt64(max(0, timeout) * 1000)
-        let url = key.withCString { key in
-            held.withCString { held in aio_engine_hold(key, held, ms, &error) }
+        let type = (try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])?["type"] as? String
+        if type == "engine-settings" {
+            // A new host has none but these.
+            kept.withLock { $0.settings = json }
+            return aio_engine_is_running() ? pass(json) : true
         }
-        if let url { return take(url) }
-        throw Failure(description: error.map(take) ?? "the engine held nothing")
+        if !aio_engine_is_running() {
+            if type == "stream-close" { return true }
+            guard start() else { return false }
+        }
+        return pass(json)
     }
 
-    public static func release(key: String) {
-        key.withCString { aio_engine_release($0) }
+    private static func start() -> Bool {
+        let (place, settings) = kept.withLock { ($0.place, $0.settings) }
+        guard let place else { return false }
+        // The sink stays for the process (`kept`): the host may call it from any of its threads.
+        let failed = aio_engine_start(place.directory, place.profile.rawValue, { context, text in
+            guard let context, let text else { return }
+            Unmanaged<Sink>.fromOpaque(context).takeUnretainedValue().call(String(cString: text))
+        }, Unmanaged.passUnretained(place.sink).toOpaque())
+        if let failed {
+            // Why is in the engine's log lines (`log`).
+            aio_engine_free(failed)
+            return false
+        }
+        if let settings { _ = pass(settings) }
+        return true
     }
 
-    /// A string the engine handed out, freed.
-    private static func take(_ text: UnsafeMutablePointer<CChar>) -> String {
-        defer { aio_engine_free(text) }
-        return String(cString: text)
+    private static func pass(_ json: String) -> Bool { aio_engine_send(json) }
+
+    private struct Place: Sendable {
+        let directory: String
+        let profile: Profile
+        let sink: Sink
     }
+
+    /// Where the hosts keep their files and send their messages, and the last settings, for the next to start with.
+    private static let kept = OSAllocatedUnfairLock(initialState: (place: Place?.none, settings: String?.none))
 }
 
 /// What the engine's C callbacks reach through their context pointer.

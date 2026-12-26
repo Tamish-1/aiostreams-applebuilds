@@ -1,0 +1,15 @@
+diff --git a/packages/web/src/lib/hosts/shell/android.ts b/packages/web/src/lib/hosts/shell/android.ts
+index 288f3a4..e8cf77b 100644
+--- a/packages/web/src/lib/hosts/shell/android.ts
++++ b/packages/web/src/lib/hosts/shell/android.ts
+@@ -125,6 +125,10 @@ export const androidHost = appHost({
+   get tv() {
+     return appBridge()?.tv === true;
+   },
++  // tvOS has no files to pick from (AIOStreamsTVOS).
++  get noFilePicker() {
++    return appleTv();
++  },
+   device: () => ({ id: appBridge()?.deviceId, name: appBridge()?.device }),
+   player: appEngine,
+   // The Apple TV app has no updates of the Android app's: no section for it (AIOStreamsTVOS).

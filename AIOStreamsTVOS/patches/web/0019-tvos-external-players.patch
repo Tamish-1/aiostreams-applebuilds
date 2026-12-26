@@ -1,0 +1,33 @@
+diff --git a/packages/web/src/lib/playback/player-choice.ts b/packages/web/src/lib/playback/player-choice.ts
+index 85f4792..785a734 100644
+--- a/packages/web/src/lib/playback/player-choice.ts
++++ b/packages/web/src/lib/playback/player-choice.ts
+@@ -1,5 +1,6 @@
+ import { t } from '@lingui/core/macro';
+ import { currentHost } from '@/lib/hosts';
++import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { settings } from '@/lib/settings';
+ import { storage } from '@/lib/storage';
+ 
+@@ -80,8 +81,10 @@ export const LINK_PLAYERS: readonly {
+     id: 'infuse',
+     // eslint-disable-next-line lingui/no-unlocalized-strings -- an app's name
+     name: 'Infuse',
++    // Infuse shows the title, with the episode for an episode, rather than the
++    // file's name, and gets the link back first (AIOStreamsTVOS).
+     template:
+-      'infuse://x-callback-url/play?url={encodedUrl}&filename={filename}&sub={subtitles}&position={position}&x-success={returnUrl}',
++      'infuse://x-callback-url/play?x-success={returnUrl}&url={encodedUrl}&filename={title}&sub={subtitles}&position={position}',
+     platforms: ['ios', 'tvos', 'macos'],
+   },
+   {
+@@ -146,6 +149,9 @@ migrate();
+ const PLATFORMS: readonly string[] = ['ios', 'tvos', 'android', 'macos'];
+ 
+ function platform(): Platform | null {
++  // The Apple TV app says it is the Android app on a TV, and offers the iOS players, VLC among them, which
++  // tvOS has too (AIOStreamsTVOS).
++  if (appleTv()) return 'ios';
+   const system = currentHost().app?.system;
+   if (system && PLATFORMS.includes(system)) return system as Platform;
+   const ua = navigator.userAgent;
