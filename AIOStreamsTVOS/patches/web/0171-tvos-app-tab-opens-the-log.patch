@@ -1,5 +1,5 @@
 diff --git a/packages/web/src/app/settings/apps.tsx b/packages/web/src/app/settings/apps.tsx
-index aedfc02..32ac32a 100644
+index aedfc02..24eafe7 100644
 --- a/packages/web/src/app/settings/apps.tsx
 +++ b/packages/web/src/app/settings/apps.tsx
 @@ -25,6 +25,8 @@ import {
@@ -11,37 +11,36 @@ index aedfc02..32ac32a 100644
  import { useServerInfo } from '@/lib/jellyfin/server-info';
  import { SettingsCard, SettingsRow } from './_components/settings-card';
  
-@@ -155,7 +157,28 @@ function DiscordCard({ discord }: { discord: AppDiscord }) {
+@@ -155,7 +157,27 @@ function DiscordCard({ discord }: { discord: AppDiscord }) {
  }
  
  export function AppSettingsSection() {
 -  const app = currentHost().settings;
 +  const host = currentHost();
 +  const app = host.settings;
-+  // The Apple TV app's tab has its update notices, and its full log, which opens on a phone or goes to a
-+  // server that takes reports (AIOStreamsTVOS).
++  // The Apple TV app's tab has its update notices, and its full log, which opens on a phone. It isn't sent
++  // to the server, whose admins don't make the app (AIOStreamsTVOS).
 +  if (appleTv())
 +    return (
 +      <>
 +        <TvUpdateNoticeCard />
 +        <SettingsCard>
-+          {app && host.diagnostics && (
-+            <DiagnosticsRow
-+              diagnostics={host.diagnostics}
-+              share={{
-+                label: tvText('app.share'),
-+                help: app.help,
-+                open: app.open,
-+              }}
-+            />
-+          )}
++          <SettingsRow label={t`Report a problem`} help={app?.help}>
++            <Button
++              intent="gray-outline"
++              className="w-full rounded-full sm:w-auto"
++              onClick={app?.open}
++            >
++              {tvText('app.share')}
++            </Button>
++          </SettingsRow>
 +        </SettingsCard>
 +      </>
 +    );
    return (
      <SettingsCard>
        <SettingsRow label={t`App settings`} help={app?.help}>
-@@ -171,6 +194,22 @@ export function AppSettingsSection() {
+@@ -171,6 +193,22 @@ export function AppSettingsSection() {
    );
  }
  
@@ -64,46 +63,6 @@ index aedfc02..32ac32a 100644
  export function AppSection() {
    const host = currentHost();
    const server = useServerInfo();
-@@ -209,8 +248,11 @@ export function AppSection() {
- 
- function DiagnosticsRow({
-   diagnostics,
-+  share,
- }: {
-   diagnostics: NonNullable<Host['diagnostics']>;
-+  /** The app's own way to hand the log over, in place of Copy. */
-+  share?: { label: string; help: string; open(): void };
- }) {
-   const server = useServerInfo();
-   const [sending, setSending] = React.useState(false);
-@@ -221,9 +263,10 @@ function DiagnosticsRow({
-     <SettingsRow
-       label={t`Report a problem`}
-       help={
--        server.reports
-+        share?.help ??
-+        (server.reports
-           ? t`Sends this device's details and the app's recent log to the server, with a code to give whoever looks into it.`
--          : t`Versions and the recent log, to paste into a bug report.`
-+          : t`Versions and the recent log, to paste into a bug report.`)
-       }
-     >
-       <div className="flex w-full flex-wrap gap-2 sm:w-auto">
-@@ -236,8 +279,13 @@ function DiagnosticsRow({
-             <Trans>Send report</Trans>
-           </Button>
-         )}
-+        {share && (
-+          <Button intent="gray-outline" className={button} onClick={share.open}>
-+            {share.label}
-+          </Button>
-+        )}
-         {/* Nothing to paste into on a TV. */}
--        {!currentHost().tv && (
-+        {!share && !currentHost().tv && (
-           <Button
-             intent="gray-outline"
-             className={button}
 diff --git a/packages/web/src/app/settings/page.tsx b/packages/web/src/app/settings/page.tsx
 index 574d11f..8b1c9cc 100644
 --- a/packages/web/src/app/settings/page.tsx
@@ -150,16 +109,17 @@ index e8cf77b..c3167f8 100644
    get downloads() {
      return appBridge()?.tv ? undefined : androidDownloads;
 diff --git a/packages/web/src/lib/hosts/shell/tvos-text.ts b/packages/web/src/lib/hosts/shell/tvos-text.ts
-index 2051c80..7cf0e7a 100644
+index 2051c80..c94e8ff 100644
 --- a/packages/web/src/lib/hosts/shell/tvos-text.ts
 +++ b/packages/web/src/lib/hosts/shell/tvos-text.ts
-@@ -9,8 +9,13 @@ import { i18n } from '@lingui/core';
+@@ -9,8 +9,14 @@ import { i18n } from '@lingui/core';
  /* eslint-disable lingui/no-unlocalized-strings -- the Apple TV app's catalog */
  const TEXT = {
    "en-GB": {
 +    "app.description": "Update notices, and diagnostics for a problem report",
 +    "app.share": "Share",
 +    "app.logHelp": "Shares the app's logs and device details, for a problem report.",
++    "crash.help": "This is what the device recorded about it. Saving the report helps get it fixed.",
      "row.seeAll": "See all",
      "about.tvosApp": "Apple TV app",
 +    "about.updateNoticeLabel": "Update notices",
@@ -167,13 +127,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "Reads every file and decodes what the Apple TV has no decoder for.",
      "credit.dav1d": "Decodes AV1, inside FFmpeg.",
      "credit.libdovi": "Reads and converts the Dolby Vision metadata.",
-@@ -67,8 +72,13 @@ const TEXT = {
+@@ -67,8 +73,14 @@ const TEXT = {
      "engineCache.help": "How much of what was played stays saved, so going back, watching again or coming back to the app needs no download. The oldest goes first. It uses a quarter of this Apple TV's free space at most, which tvOS may clear when it runs short.",
    },
    "ar": {
 +    "app.description": "إشعارات التحديث، والتشخيصات لتقرير عن مشكلة",
 +    "app.share": "مشاركة",
 +    "app.logHelp": "يشارك سجلات التطبيق وتفاصيل الجهاز، لتقرير عن مشكلة.",
++    "crash.help": "هذا ما سجّله الجهاز عنه. يساعد حفظ التقرير على إصلاحه.",
      "row.seeAll": "عرض الكل",
      "about.tvosApp": "تطبيق Apple TV",
 +    "about.updateNoticeLabel": "إشعارات التحديث",
@@ -181,13 +142,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "يقرأ كل الملفات ويفك ترميز ما لا يملك Apple TV مفكّ ترميز له.",
      "credit.dav1d": "يفك ترميز AV1 داخل FFmpeg.",
      "credit.libdovi": "يقرأ بيانات Dolby Vision الوصفية ويحوّلها.",
-@@ -125,8 +135,13 @@ const TEXT = {
+@@ -125,8 +137,14 @@ const TEXT = {
      "engineCache.help": "مقدار ما تم تشغيله الذي يبقى محفوظًا، حتى لا يحتاج الرجوع أو المشاهدة مرة أخرى أو العودة إلى التطبيق إلى تنزيل. يُحذف الأقدم أولًا. يستخدم ربع المساحة الفارغة على Apple TV هذا على الأكثر، وقد يمسحه tvOS عندما تنفد المساحة.",
    },
    "ca": {
 +    "app.description": "Avisos d'actualització i diagnòstics per a un informe de problema",
 +    "app.share": "Comparteix",
 +    "app.logHelp": "Comparteix els registres de l'app i els detalls del dispositiu, per a un informe de problema.",
++    "crash.help": "Això és el que el dispositiu n'ha registrat. Desar l'informe ajuda a solucionar-ho.",
      "row.seeAll": "Mostra-ho tot",
      "about.tvosApp": "Aplicació d'Apple TV",
 +    "about.updateNoticeLabel": "Avisos d'actualització",
@@ -195,13 +157,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "Llegeix tots els fitxers i descodifica allò que l'Apple TV no sap descodificar.",
      "credit.dav1d": "Descodifica AV1, dins de FFmpeg.",
      "credit.libdovi": "Llegeix i converteix les metadades de Dolby Vision.",
-@@ -183,8 +198,13 @@ const TEXT = {
+@@ -183,8 +201,14 @@ const TEXT = {
      "engineCache.help": "Quant del que s'ha reproduït queda desat, perquè tornar enrere, tornar-ho a veure o tornar a l'app no calgui baixar res. El més antic s'esborra primer. Fa servir com a màxim una quarta part de l'espai lliure d'aquest Apple TV, que tvOS pot buidar quan se'n queda curt.",
    },
    "de": {
 +    "app.description": "Update-Hinweise und Diagnosedaten für einen Problembericht",
 +    "app.share": "Teilen",
 +    "app.logHelp": "Teilt die Protokolle der App und Gerätedetails, für einen Problembericht.",
++    "crash.help": "Das hat das Gerät dazu aufgezeichnet. Speichere den Bericht, um bei der Fehlerbehebung zu helfen.",
      "row.seeAll": "Alle anzeigen",
      "about.tvosApp": "Apple-TV-App",
 +    "about.updateNoticeLabel": "Update-Hinweise",
@@ -209,13 +172,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "Liest jede Datei und dekodiert, wofür der Apple TV keinen Decoder hat.",
      "credit.dav1d": "Dekodiert AV1, innerhalb von FFmpeg.",
      "credit.libdovi": "Liest und konvertiert die Dolby-Vision-Metadaten.",
-@@ -241,8 +261,13 @@ const TEXT = {
+@@ -241,8 +265,14 @@ const TEXT = {
      "engineCache.help": "Wie viel des Abgespielten gespeichert bleibt, damit Zurückspringen, erneutes Ansehen oder die Rückkehr zur App keinen Download braucht. Das Älteste wird zuerst entfernt. Belegt höchstens ein Viertel des freien Speichers dieses Apple TV, den tvOS bei Platzmangel leeren kann.",
    },
    "el": {
 +    "app.description": "Ειδοποιήσεις ενημερώσεων και διαγνωστικά για αναφορά προβλήματος",
 +    "app.share": "Κοινοποίηση",
 +    "app.logHelp": "Μοιράζεται τα αρχεία καταγραφής της εφαρμογής και τις λεπτομέρειες της συσκευής, για αναφορά προβλήματος.",
++    "crash.help": "Αυτά κατέγραψε η συσκευή για το συμβάν. Η αποθήκευση της αναφοράς βοηθά στην επίλυσή του.",
      "row.seeAll": "Προβολή όλων",
      "about.tvosApp": "Εφαρμογή Apple TV",
 +    "about.updateNoticeLabel": "Ειδοποιήσεις ενημέρωσης",
@@ -223,13 +187,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "Διαβάζει κάθε αρχείο και αποκωδικοποιεί ό,τι δεν διαθέτει αποκωδικοποιητή το Apple TV.",
      "credit.dav1d": "Αποκωδικοποιεί AV1, μέσα στο FFmpeg.",
      "credit.libdovi": "Διαβάζει και μετατρέπει τα μεταδεδομένα Dolby Vision.",
-@@ -299,8 +324,13 @@ const TEXT = {
+@@ -299,8 +329,14 @@ const TEXT = {
      "engineCache.help": "Πόσο από ό,τι αναπαράχθηκε μένει αποθηκευμένο, ώστε η επιστροφή πίσω, η νέα προβολή ή η επιστροφή στην εφαρμογή να μη χρειάζονται λήψη. Τα παλαιότερα διαγράφονται πρώτα. Χρησιμοποιεί το πολύ το ένα τέταρτο του ελεύθερου χώρου αυτού του Apple TV, τον οποίο το tvOS μπορεί να αδειάσει όταν ο χώρος δεν επαρκεί.",
    },
    "es": {
 +    "app.description": "Avisos de actualización y diagnósticos para un informe de problema",
 +    "app.share": "Compartir",
 +    "app.logHelp": "Comparte los registros de la app y los datos del dispositivo, para un informe de problema.",
++    "crash.help": "Esto es lo que el dispositivo registró al respecto. Guardar el informe ayuda a solucionarlo.",
      "row.seeAll": "Ver todo",
      "about.tvosApp": "App de Apple TV",
 +    "about.updateNoticeLabel": "Avisos de actualización",
@@ -237,13 +202,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "Lee todos los archivos y decodifica lo que el Apple TV no sabe decodificar.",
      "credit.dav1d": "Decodifica AV1, dentro de FFmpeg.",
      "credit.libdovi": "Lee y convierte los metadatos de Dolby Vision.",
-@@ -357,8 +387,13 @@ const TEXT = {
+@@ -357,8 +393,14 @@ const TEXT = {
      "engineCache.help": "Cuánto de lo reproducido se guarda, para que retroceder, volver a verlo o volver a la app no requiera descargar nada. Lo más antiguo se borra primero. Usa como máximo una cuarta parte del espacio libre de este Apple TV, que tvOS puede vaciar cuando le falta espacio.",
    },
    "fi": {
 +    "app.description": "Päivitysilmoitukset ja vianmääritystiedot ongelmaraporttia varten",
 +    "app.share": "Jaa",
 +    "app.logHelp": "Jakaa sovelluksen lokit ja laitteen tiedot ongelmaraporttia varten.",
++    "crash.help": "Tämän laite tallensi tapahtuneesta. Raportin tallentaminen auttaa korjaamaan ongelman.",
      "row.seeAll": "Näytä kaikki",
      "about.tvosApp": "Apple TV -sovellus",
 +    "about.updateNoticeLabel": "Päivitysilmoitukset",
@@ -251,13 +217,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "Lukee jokaisen tiedoston ja purkaa sen, mitä Apple TV ei itse osaa purkaa.",
      "credit.dav1d": "Purkaa AV1:n FFmpegin sisällä.",
      "credit.libdovi": "Lukee ja muuntaa Dolby Visionin metadatan.",
-@@ -415,8 +450,13 @@ const TEXT = {
+@@ -415,8 +457,14 @@ const TEXT = {
      "engineCache.help": "Kuinka paljon toistetusta säilytetään, jotta taaksepäin siirtyminen, uudelleen katsominen tai sovellukseen palaaminen ei vaadi latausta. Vanhin poistetaan ensin. Käyttää enintään neljänneksen tämän Apple TV:n vapaasta tilasta, jonka tvOS voi tyhjentää tilan käydessä vähiin.",
    },
    "fr": {
 +    "app.description": "Avis de mise à jour et diagnostics pour signaler un problème",
 +    "app.share": "Partager",
 +    "app.logHelp": "Partage les journaux de l'app et les détails de l'appareil, pour signaler un problème.",
++    "crash.help": "Voici ce que l'appareil a consigné à ce sujet. Enregistrer le rapport aide à corriger le problème.",
      "row.seeAll": "Tout voir",
      "about.tvosApp": "App Apple TV",
 +    "about.updateNoticeLabel": "Avis de mise à jour",
@@ -265,13 +232,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "Lit chaque fichier et décode ce pour quoi l'Apple TV n'a pas de décodeur.",
      "credit.dav1d": "Décode l'AV1, au sein de FFmpeg.",
      "credit.libdovi": "Lit et convertit les métadonnées Dolby Vision.",
-@@ -473,8 +513,13 @@ const TEXT = {
+@@ -473,8 +521,14 @@ const TEXT = {
      "engineCache.help": "Quelle part de ce qui a été lu reste enregistrée, pour que revenir en arrière, revoir ou revenir dans l'app ne demande aucun téléchargement. Le plus ancien part en premier. Utilise au plus un quart de l'espace libre de cette Apple TV, que tvOS peut vider en cas de manque d'espace.",
    },
    "he": {
 +    "app.description": "התראות עדכון, ואבחון לדיווח על בעיה",
 +    "app.share": "שיתוף",
 +    "app.logHelp": "משתף את יומני האפליקציה ופרטי המכשיר, לדיווח על בעיה.",
++    "crash.help": "זה מה שהמכשיר תיעד על הבעיה. שמירת הדוח תעזור לתקן אותה.",
      "row.seeAll": "הצג הכול",
      "about.tvosApp": "אפליקציית Apple TV",
 +    "about.updateNoticeLabel": "הודעות עדכון",
@@ -279,13 +247,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "קורא כל קובץ ומפענח את מה שאין ל־Apple TV מפענח עבורו.",
      "credit.dav1d": "מפענח AV1, בתוך FFmpeg.",
      "credit.libdovi": "קורא וממיר את המטא־נתונים של Dolby Vision.",
-@@ -531,8 +576,13 @@ const TEXT = {
+@@ -531,8 +585,14 @@ const TEXT = {
      "engineCache.help": "כמה ממה שהופעל נשאר שמור, כך שחזרה אחורה, צפייה חוזרת או חזרה לאפליקציה לא ידרשו הורדה. הישן ביותר נמחק ראשון. משתמש לכל היותר ברבע מהשטח הפנוי ב-Apple TV הזה, ש-tvOS עשוי לפנות כשחסר מקום.",
    },
    "id": {
 +    "app.description": "Pemberitahuan pembaruan, dan diagnostik untuk laporan masalah",
 +    "app.share": "Bagikan",
 +    "app.logHelp": "Membagikan log aplikasi dan detail perangkat, untuk laporan masalah.",
++    "crash.help": "Inilah informasi yang dicatat perangkat tentang masalah tersebut. Menyimpan laporan membantu memperbaikinya.",
      "row.seeAll": "Lihat semua",
      "about.tvosApp": "Aplikasi Apple TV",
 +    "about.updateNoticeLabel": "Pemberitahuan pembaruan",
@@ -293,13 +262,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "Membaca semua file dan mendekode format yang tidak punya dekoder di Apple TV.",
      "credit.dav1d": "Mendekode AV1, di dalam FFmpeg.",
      "credit.libdovi": "Membaca dan mengonversi metadata Dolby Vision.",
-@@ -589,8 +639,13 @@ const TEXT = {
+@@ -589,8 +649,14 @@ const TEXT = {
      "engineCache.help": "Seberapa banyak yang sudah diputar tetap tersimpan, agar mundur, menonton lagi, atau kembali ke aplikasi tidak perlu mengunduh. Yang terlama dihapus lebih dulu. Memakai paling banyak seperempat ruang kosong Apple TV ini, yang dapat dikosongkan tvOS saat ruang menipis.",
    },
    "it": {
 +    "app.description": "Avvisi di aggiornamento e diagnostica per segnalare un problema",
 +    "app.share": "Condividi",
 +    "app.logHelp": "Condivide i registri dell'app e i dettagli del dispositivo, per segnalare un problema.",
++    "crash.help": "Questo è quanto registrato dal dispositivo. Salvare il report aiuta a risolvere il problema.",
      "row.seeAll": "Mostra tutto",
      "about.tvosApp": "App Apple TV",
 +    "about.updateNoticeLabel": "Avvisi di aggiornamento",
@@ -307,13 +277,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "Legge ogni file e decodifica ciò per cui l'Apple TV non ha un decoder.",
      "credit.dav1d": "Decodifica AV1, all'interno di FFmpeg.",
      "credit.libdovi": "Legge e converte i metadati Dolby Vision.",
-@@ -647,8 +702,13 @@ const TEXT = {
+@@ -647,8 +713,14 @@ const TEXT = {
      "engineCache.help": "Quanto di ciò che è stato riprodotto resta salvato, così tornare indietro, rivedere o tornare all'app non richiede download. Il più vecchio viene eliminato per primo. Usa al massimo un quarto dello spazio libero di questa Apple TV, che tvOS può svuotare quando lo spazio scarseggia.",
    },
    "ms": {
 +    "app.description": "Notis kemas kini, dan diagnostik untuk laporan masalah",
 +    "app.share": "Kongsi",
 +    "app.logHelp": "Berkongsi log aplikasi dan butiran peranti, untuk laporan masalah.",
++    "crash.help": "Ini adalah rekod peranti mengenainya. Menyimpan laporan membantu menyelesaikan masalah ini.",
      "row.seeAll": "Lihat semua",
      "about.tvosApp": "Aplikasi Apple TV",
 +    "about.updateNoticeLabel": "Notis kemas kini",
@@ -321,13 +292,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "Membaca semua fail dan menyahkod format yang tiada penyahkod pada Apple TV.",
      "credit.dav1d": "Menyahkod AV1, di dalam FFmpeg.",
      "credit.libdovi": "Membaca dan menukar metadata Dolby Vision.",
-@@ -705,8 +765,13 @@ const TEXT = {
+@@ -705,8 +777,14 @@ const TEXT = {
      "engineCache.help": "Berapa banyak yang telah dimainkan kekal disimpan, supaya mengundur, menonton semula atau kembali ke aplikasi tidak memerlukan muat turun. Yang tertua dibuang dahulu. Menggunakan paling banyak satu perempat ruang kosong Apple TV ini, yang mungkin dikosongkan oleh tvOS apabila ruang tidak mencukupi.",
    },
    "nb": {
 +    "app.description": "Oppdateringsvarsler og diagnostikk for en problemrapport",
 +    "app.share": "Del",
 +    "app.logHelp": "Deler appens logger og enhetsdetaljer, for en problemrapport.",
++    "crash.help": "Dette er det enheten registrerte om det. Å lagre rapporten hjelper med å få det fikset.",
      "row.seeAll": "Se alle",
      "about.tvosApp": "Apple TV-app",
 +    "about.updateNoticeLabel": "Oppdateringsvarsler",
@@ -335,13 +307,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "Leser hver fil og dekoder det Apple TV ikke har noen dekoder for.",
      "credit.dav1d": "Dekoder AV1, inne i FFmpeg.",
      "credit.libdovi": "Leser og konverterer Dolby Vision-metadataene.",
-@@ -763,8 +828,13 @@ const TEXT = {
+@@ -763,8 +841,14 @@ const TEXT = {
      "engineCache.help": "Hvor mye av det som er spilt av som blir lagret, så det å gå tilbake, se på nytt eller komme tilbake til appen ikke krever nedlasting. Det eldste slettes først. Bruker høyst en fjerdedel av den ledige plassen på denne Apple TV-en, som tvOS kan tømme når plassen blir knapp.",
    },
    "nl": {
 +    "app.description": "Updatemeldingen en diagnostiek voor een probleemrapport",
 +    "app.share": "Delen",
 +    "app.logHelp": "Deelt de logboeken van de app en apparaatgegevens, voor een probleemrapport.",
++    "crash.help": "Dit heeft het apparaat erover vastgelegd. Het rapport opslaan helpt om het op te lossen.",
      "row.seeAll": "Alles bekijken",
      "about.tvosApp": "Apple TV-app",
 +    "about.updateNoticeLabel": "Updatemeldingen",
@@ -349,13 +322,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "Leest elk bestand en decodeert wat de Apple TV zelf niet kan decoderen.",
      "credit.dav1d": "Decodeert AV1, binnen FFmpeg.",
      "credit.libdovi": "Leest en converteert de Dolby Vision-metadata.",
-@@ -821,8 +891,13 @@ const TEXT = {
+@@ -821,8 +905,14 @@ const TEXT = {
      "engineCache.help": "Hoeveel van wat is afgespeeld bewaard blijft, zodat teruggaan, opnieuw kijken of terugkeren naar de app geen download nodig heeft. Het oudste gaat eerst weg. Gebruikt hoogstens een kwart van de vrije ruimte op deze Apple TV, die tvOS kan leegmaken als de ruimte opraakt.",
    },
    "pl": {
 +    "app.description": "Powiadomienia o aktualizacjach i diagnostyka do zgłoszenia problemu",
 +    "app.share": "Udostępnij",
 +    "app.logHelp": "Udostępnia dzienniki aplikacji i dane urządzenia do zgłoszenia problemu.",
++    "crash.help": "Oto dane zarejestrowane przez urządzenie. Zapisanie raportu pomoże w naprawieniu błędu.",
      "row.seeAll": "Zobacz wszystko",
      "about.tvosApp": "Aplikacja Apple TV",
 +    "about.updateNoticeLabel": "Powiadomienia o aktualizacji",
@@ -363,13 +337,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "Odczytuje każdy plik i dekoduje to, do czego Apple TV nie ma dekodera.",
      "credit.dav1d": "Dekoduje AV1 wewnątrz FFmpeg.",
      "credit.libdovi": "Odczytuje i konwertuje metadane Dolby Vision.",
-@@ -879,8 +954,13 @@ const TEXT = {
+@@ -879,8 +969,14 @@ const TEXT = {
      "engineCache.help": "Ile z odtworzonych materiałów pozostaje zapisane, aby cofanie, ponowne oglądanie lub powrót do aplikacji nie wymagały pobierania. Najstarsze są usuwane jako pierwsze. Zajmuje najwyżej jedną czwartą wolnego miejsca na tym Apple TV, które tvOS może wyczyścić, gdy zabraknie miejsca.",
    },
    "pt": {
 +    "app.description": "Avisos de atualização e diagnósticos para um relatório de problema",
 +    "app.share": "Partilhar",
 +    "app.logHelp": "Partilha os registos da app e os detalhes do dispositivo, para um relatório de problema.",
++    "crash.help": "Isto é o que o dispositivo registou sobre o problema. Guardar o relatório ajuda a corrigi-lo.",
      "row.seeAll": "Ver tudo",
      "about.tvosApp": "App Apple TV",
 +    "about.updateNoticeLabel": "Avisos de atualização",
@@ -377,13 +352,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "Lê todos os ficheiros e descodifica o que a Apple TV não consegue descodificar.",
      "credit.dav1d": "Descodifica AV1, dentro do FFmpeg.",
      "credit.libdovi": "Lê e converte os metadados Dolby Vision.",
-@@ -937,8 +1017,13 @@ const TEXT = {
+@@ -937,8 +1033,14 @@ const TEXT = {
      "engineCache.help": "Quanto do que foi reproduzido fica guardado, para que recuar, voltar a ver ou regressar à app não precise de transferência. O mais antigo sai primeiro. Usa no máximo um quarto do espaço livre desta Apple TV, que o tvOS pode limpar quando fica sem espaço.",
    },
    "pt-BR": {
 +    "app.description": "Avisos de atualização e diagnósticos para um relatório de problema",
 +    "app.share": "Compartilhar",
 +    "app.logHelp": "Compartilha os registros do app e os detalhes do dispositivo, para um relatório de problema.",
++    "crash.help": "Isto é o que o dispositivo registrou sobre o problema. Salvar o relatório ajuda na correção.",
      "row.seeAll": "Ver tudo",
      "about.tvosApp": "App Apple TV",
 +    "about.updateNoticeLabel": "Avisos de atualização",
@@ -391,13 +367,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "Lê todos os arquivos e decodifica o que a Apple TV não tem decodificador para tratar.",
      "credit.dav1d": "Decodifica AV1, dentro do FFmpeg.",
      "credit.libdovi": "Lê e converte os metadados do Dolby Vision.",
-@@ -995,8 +1080,13 @@ const TEXT = {
+@@ -995,8 +1097,14 @@ const TEXT = {
      "engineCache.help": "Quanto do que foi reproduzido fica salvo, para que voltar, assistir de novo ou retornar ao app não precise de download. O mais antigo sai primeiro. Usa no máximo um quarto do espaço livre desta Apple TV, que o tvOS pode limpar quando faltar espaço.",
    },
    "ro": {
 +    "app.description": "Notificări de actualizare și diagnosticare pentru un raport de problemă",
 +    "app.share": "Distribuie",
 +    "app.logHelp": "Partajează jurnalele aplicației și detaliile dispozitivului, pentru un raport de problemă.",
++    "crash.help": "Aceasta este ce a înregistrat dispozitivul. Salvarea raportului ajută la remedierea problemei.",
      "row.seeAll": "Vezi tot",
      "about.tvosApp": "Aplicația Apple TV",
 +    "about.updateNoticeLabel": "Notificări de actualizare",
@@ -405,13 +382,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "Citește fiecare fișier și decodează ceea ce Apple TV nu are cu ce decoda.",
      "credit.dav1d": "Decodează AV1, în interiorul FFmpeg.",
      "credit.libdovi": "Citește și convertește metadatele Dolby Vision.",
-@@ -1053,8 +1143,13 @@ const TEXT = {
+@@ -1053,8 +1161,14 @@ const TEXT = {
      "engineCache.help": "Cât din ce s-a redat rămâne salvat, ca revenirea înapoi, revizionarea sau întoarcerea în aplicație să nu necesite descărcare. Cel mai vechi pleacă primul. Folosește cel mult un sfert din spațiul liber al acestui Apple TV, pe care tvOS îl poate goli când rămâne fără spațiu.",
    },
    "ru": {
 +    "app.description": "Уведомления об обновлениях и диагностика для отчёта о проблеме",
 +    "app.share": "Поделиться",
 +    "app.logHelp": "Отправляет журналы приложения и сведения об устройстве для отчёта о проблеме.",
++    "crash.help": "Вот что устройство записало об этом. Сохранённый отчёт поможет исправить ошибку.",
      "row.seeAll": "Показать все",
      "about.tvosApp": "Приложение Apple TV",
 +    "about.updateNoticeLabel": "Уведомления об обновлениях",
@@ -419,13 +397,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "Читает любые файлы и декодирует то, для чего в Apple TV нет декодера.",
      "credit.dav1d": "Декодирует AV1 внутри FFmpeg.",
      "credit.libdovi": "Читает и преобразует метаданные Dolby Vision.",
-@@ -1111,8 +1206,13 @@ const TEXT = {
+@@ -1111,8 +1225,14 @@ const TEXT = {
      "engineCache.help": "Сколько из просмотренного сохраняется, чтобы перемотка назад, повторный просмотр или возврат в приложение не требовали загрузки. Самое старое удаляется первым. Занимает не больше четверти свободного места на этом Apple TV, и tvOS может очистить его при нехватке места.",
    },
    "sl": {
 +    "app.description": "Obvestila o posodobitvah in diagnostika za poročilo o težavi",
 +    "app.share": "Deli",
 +    "app.logHelp": "Deli dnevnike aplikacije in podrobnosti naprave za poročilo o težavi.",
++    "crash.help": "To je naprava zabeležila o tem. Shranjeno poročilo pomaga odpraviti težavo.",
      "row.seeAll": "Prikaži vse",
      "about.tvosApp": "Aplikacija Apple TV",
 +    "about.updateNoticeLabel": "Obvestila o posodobitvah",
@@ -433,13 +412,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "Prebere vsako datoteko in dekodira to, za kar Apple TV nima dekodirnika.",
      "credit.dav1d": "Dekodira AV1 znotraj FFmpeg.",
      "credit.libdovi": "Prebere in pretvori metapodatke Dolby Vision.",
-@@ -1169,8 +1269,13 @@ const TEXT = {
+@@ -1169,8 +1289,14 @@ const TEXT = {
      "engineCache.help": "Koliko predvajanega ostane shranjenega, da previjanje nazaj, ponovni ogled ali vrnitev v aplikacijo ne zahtevajo prenosa. Najstarejše gre prvo. Porabi največ četrtino prostega prostora na tem Apple TV, ki ga lahko tvOS izprazni, ko zmanjka prostora.",
    },
    "sv": {
 +    "app.description": "Uppdateringsaviseringar och diagnostik för en problemrapport",
 +    "app.share": "Dela",
 +    "app.logHelp": "Delar appens loggar och enhetsuppgifter, för en problemrapport.",
++    "crash.help": "Det här registrerade enheten om problemet. Om du sparar rapporten kan det hjälpa till att lösa det.",
      "row.seeAll": "Visa alla",
      "about.tvosApp": "Apple TV-app",
 +    "about.updateNoticeLabel": "Uppdateringsmeddelanden",
@@ -447,13 +427,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "Läser alla filer och avkodar det som Apple TV saknar avkodare för.",
      "credit.dav1d": "Avkodar AV1, inuti FFmpeg.",
      "credit.libdovi": "Läser och konverterar metadata för Dolby Vision.",
-@@ -1227,8 +1332,13 @@ const TEXT = {
+@@ -1227,8 +1353,14 @@ const TEXT = {
      "engineCache.help": "Hur mycket av det som spelats upp som sparas, så att gå tillbaka, titta igen eller återvända till appen inte kräver nedladdning. Det äldsta tas bort först. Använder högst en fjärdedel av det lediga utrymmet på den här Apple TV:n, som tvOS kan tömma när utrymmet tar slut.",
    },
    "tr": {
 +    "app.description": "Güncelleme bildirimleri ve sorun bildirimi için tanılama",
 +    "app.share": "Paylaş",
 +    "app.logHelp": "Bir sorun bildirimi için uygulamanın günlüklerini ve cihaz ayrıntılarını paylaşır.",
++    "crash.help": "Cihazın sorunla ilgili kaydettiği bilgiler. Raporu kaydetmek sorunun çözülmesine yardımcı olur.",
      "row.seeAll": "Tümünü gör",
      "about.tvosApp": "Apple TV uygulaması",
 +    "about.updateNoticeLabel": "Güncelleme bildirimleri",
@@ -461,13 +442,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "Tüm dosyaları okur ve Apple TV'nin çözücüsü olmayan biçimleri çözer.",
      "credit.dav1d": "FFmpeg içinde AV1'i çözer.",
      "credit.libdovi": "Dolby Vision meta verilerini okur ve dönüştürür.",
-@@ -1285,8 +1395,13 @@ const TEXT = {
+@@ -1285,8 +1417,14 @@ const TEXT = {
      "engineCache.help": "Oynatılanın ne kadarının kayıtlı kalacağı; böylece geri dönmek, yeniden izlemek veya uygulamaya dönmek indirme gerektirmez. En eskisi önce silinir. Bu Apple TV'deki boş alanın en fazla dörtte birini kullanır; tvOS yer azaldığında bunu temizleyebilir.",
    },
    "vi": {
 +    "app.description": "Thông báo cập nhật và chẩn đoán để báo cáo sự cố",
 +    "app.share": "Chia sẻ",
 +    "app.logHelp": "Chia sẻ nhật ký của ứng dụng và thông tin thiết bị, để báo cáo sự cố.",
++    "crash.help": "Đây là những gì thiết bị ghi lại về sự cố. Lưu báo cáo giúp khắc phục sự cố.",
      "row.seeAll": "Xem tất cả",
      "about.tvosApp": "Ứng dụng Apple TV",
 +    "about.updateNoticeLabel": "Thông báo cập nhật",
@@ -475,13 +457,14 @@ index 2051c80..7cf0e7a 100644
      "credit.ffmpeg": "Đọc mọi tệp và giải mã những định dạng mà Apple TV không có bộ giải mã.",
      "credit.dav1d": "Giải mã AV1, bên trong FFmpeg.",
      "credit.libdovi": "Đọc và chuyển đổi siêu dữ liệu Dolby Vision.",
-@@ -1343,8 +1458,13 @@ const TEXT = {
+@@ -1343,8 +1481,14 @@ const TEXT = {
      "engineCache.help": "Lượng nội dung đã phát được lưu lại, để quay lại, xem lại hoặc trở lại ứng dụng mà không cần tải xuống. Nội dung cũ nhất bị xóa trước. Dùng tối đa một phần tư dung lượng còn trống của Apple TV này, và tvOS có thể xóa khi sắp hết chỗ.",
    },
    "zh-Hans": {
 +    "app.description": "更新提示，以及用于问题报告的诊断信息",
 +    "app.share": "分享",
 +    "app.logHelp": "分享应用的日志和设备信息，用于问题报告。",
++    "crash.help": "这是设备记录的相关信息。保存报告有助于排查问题。",
      "row.seeAll": "查看全部",
      "about.tvosApp": "Apple TV 应用",
 +    "about.updateNoticeLabel": "更新提醒",

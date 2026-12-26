@@ -1,0 +1,43 @@
+diff --git a/packages/web/src/components/shell/crash-report.tsx b/packages/web/src/components/shell/crash-report.tsx
+index 40f3e36..957ad4b 100644
+--- a/packages/web/src/components/shell/crash-report.tsx
++++ b/packages/web/src/components/shell/crash-report.tsx
+@@ -6,6 +6,8 @@ import { Button } from '@aiostreams/ui/button';
+ import { Modal } from '@aiostreams/ui/modal';
+ import { copyToClipboard } from '@aiostreams/ui/utils/clipboard';
+ import { currentHost, type CrashReport, type CrashReports } from '@/lib/hosts';
++import { appleTv } from '@/lib/hosts/shell/bridge';
++import { tvText } from '@/lib/hosts/shell/tvos-text';
+ import { useServerInfo } from '@/lib/jellyfin/server-info';
+ import { SendReportDialog, withContext } from '@/components/send-report';
+ 
+@@ -20,6 +22,8 @@ export function CrashReportDialog({
+   const [report, setReport] = React.useState<CrashReport | null>(null);
+   const [sending, setSending] = React.useState(false);
+   const info = useServerInfo();
++  // The Apple TV app is made by others than those a server's reports go to, so its reports are saved (AIOStreamsTVOS).
++  const sends = !appleTv();
+   React.useEffect(() => {
+     reports.read().then(setReport, () => undefined);
+   }, [reports]);
+@@ -56,14 +60,18 @@ export function CrashReportDialog({
+           ? t`The page restarted unexpectedly`
+           : t`The app closed unexpectedly`
+       }
+-      description={t`This is what the device recorded about it. Sending or saving the report helps get it fixed.`}
++      description={
++        sends
++          ? t`This is what the device recorded about it. Sending or saving the report helps get it fixed.`
++          : tvText('crash.help')
++      }
+       contentClass="max-w-3xl"
+     >
+       <pre className="max-h-[50vh] overflow-auto whitespace-pre-wrap break-words rounded-xl bg-black/40 p-3 font-mono text-xs leading-relaxed">
+         {report.summary}
+       </pre>
+       <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+-        {info.reports && canSend && (
++        {info.reports && canSend && sends && (
+           <Button
+             intent="gray-outline"
+             className="rounded-full"

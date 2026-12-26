@@ -569,10 +569,10 @@ index dbf77ce29..800f3c0c0 100644
 +];
 +/* eslint-enable lingui/no-unlocalized-strings */
 diff --git a/packages/web/src/app/settings/apps.tsx b/packages/web/src/app/settings/apps.tsx
-index aedfc0223..71271fbce 100644
+index aedfc0223..259221b23 100644
 --- a/packages/web/src/app/settings/apps.tsx
 +++ b/packages/web/src/app/settings/apps.tsx
-@@ -154,8 +154,40 @@ function DiscordCard({ discord }: { discord: AppDiscord }) {
+@@ -154,8 +154,47 @@ function DiscordCard({ discord }: { discord: AppDiscord }) {
    );
  }
  
@@ -596,51 +596,31 @@ index aedfc0223..71271fbce 100644
 -  const app = currentHost().settings;
 +  const host = currentHost();
 +  const app = host.settings;
-+  // The iOS app's settings are its update notices, and its log, which the share sheet takes anywhere.
++  // The iOS app's settings are its update notices, and its log, which the share sheet takes anywhere. It isn't
++  // sent to the server, whose admins don't make the app.
 +  if (host.name === 'ios-app')
 +    return (
 +      <>
 +        <UpdateNoticeCard />
 +        <SettingsCard>
-+          {app && host.diagnostics && (
-+            <DiagnosticsRow
-+              diagnostics={host.diagnostics}
-+              share={{ label: t`Share`, open: app.open }}
-+            />
-+          )}
++          <SettingsRow
++            label={t`Report a problem`}
++            help={t`Versions and the recent log, to paste into a bug report.`}
++          >
++            <Button
++              intent="gray-outline"
++              className="w-full rounded-full sm:w-auto"
++              onClick={app?.open}
++            >
++              {t`Share`}
++            </Button>
++          </SettingsRow>
 +        </SettingsCard>
 +      </>
 +    );
    return (
      <SettingsCard>
        <SettingsRow label={t`App settings`} help={app?.help}>
-@@ -209,8 +241,11 @@ export function AppSection() {
- 
- function DiagnosticsRow({
-   diagnostics,
-+  share,
- }: {
-   diagnostics: NonNullable<Host['diagnostics']>;
-+  /** The app's own way to hand the log over, in place of Copy. */
-+  share?: { label: string; open(): void };
- }) {
-   const server = useServerInfo();
-   const [sending, setSending] = React.useState(false);
-@@ -236,8 +271,13 @@ function DiagnosticsRow({
-             <Trans>Send report</Trans>
-           </Button>
-         )}
-+        {share && (
-+          <Button intent="gray-outline" className={button} onClick={share.open}>
-+            {share.label}
-+          </Button>
-+        )}
-         {/* Nothing to paste into on a TV. */}
--        {!currentHost().tv && (
-+        {!share && !currentHost().tv && (
-           <Button
-             intent="gray-outline"
-             className={button}
 diff --git a/packages/web/src/app/settings/audio.tsx b/packages/web/src/app/settings/audio.tsx
 index 222239a18..2f15e2e49 100644
 --- a/packages/web/src/app/settings/audio.tsx
@@ -1090,40 +1070,40 @@ index 167424aad..5283c0be9 100644
        {playable && !channel && (
          <ContextMenuItem
            data-name="add-to-playlist"
-diff --git a/packages/web/src/components/send-report.tsx b/packages/web/src/components/send-report.tsx
-index 50363e214..75deab8f6 100644
---- a/packages/web/src/components/send-report.tsx
-+++ b/packages/web/src/components/send-report.tsx
-@@ -73,6 +73,10 @@ export function SendReportDialog({
- }) {
-   const { client } = useSession();
-   const info = useServerInfo();
-+  // The iOS app is made by others than the developer the server forwards to, so its reports stay on the
-+  // server: no switch, and never sent on.
-+  const offersForward =
-+    !!info.reports?.forward && currentHost().name !== 'ios-app';
-   const [note, setNote] = React.useState('');
-   const [forward, setForward] = React.useState(true);
+diff --git a/packages/web/src/components/shell/crash-report.tsx b/packages/web/src/components/shell/crash-report.tsx
+index 40f3e3632..36f1ba7ff 100644
+--- a/packages/web/src/components/shell/crash-report.tsx
++++ b/packages/web/src/components/shell/crash-report.tsx
+@@ -20,6 +20,8 @@ export function CrashReportDialog({
+   const [report, setReport] = React.useState<CrashReport | null>(null);
    const [sending, setSending] = React.useState(false);
-@@ -98,7 +102,8 @@ export function SendReportDialog({
-         platform: host.app?.system || 'web',
-         appVersion: host.app?.version ?? __APP_COMMIT__,
-         device: (host.app && host.device?.()?.name) || navigator.userAgent,
--        forward,
-+        // Never on in the iOS app (below).
-+        forward: offersForward && forward,
-       });
-       setSent(result);
-       onSent?.();
-@@ -137,7 +142,7 @@ export function SendReportDialog({
-             onValueChange={setNote}
-             className="min-h-20"
-           />
--          {info.reports?.forward && (
-+          {offersForward && (
-             <Switch
-               side="right"
-               label={t`Also send to the developer`}
+   const info = useServerInfo();
++  // The iOS app is made by others than those a server's reports go to, so its reports are saved or copied.
++  const sends = currentHost().name !== 'ios-app';
+   React.useEffect(() => {
+     reports.read().then(setReport, () => undefined);
+   }, [reports]);
+@@ -56,14 +58,18 @@ export function CrashReportDialog({
+           ? t`The page restarted unexpectedly`
+           : t`The app closed unexpectedly`
+       }
+-      description={t`This is what the device recorded about it. Sending or saving the report helps get it fixed.`}
++      description={
++        sends
++          ? t`This is what the device recorded about it. Sending or saving the report helps get it fixed.`
++          : t`This is what the device recorded about it. Saving the report helps get it fixed.`
++      }
+       contentClass="max-w-3xl"
+     >
+       <pre className="max-h-[50vh] overflow-auto whitespace-pre-wrap break-words rounded-xl bg-black/40 p-3 font-mono text-xs leading-relaxed">
+         {report.summary}
+       </pre>
+       <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+-        {info.reports && canSend && (
++        {info.reports && canSend && sends && (
+           <Button
+             intent="gray-outline"
+             className="rounded-full"
 diff --git a/packages/web/src/components/shell/page-stack.tsx b/packages/web/src/components/shell/page-stack.tsx
 index 81195d7c0..77af02ac8 100644
 --- a/packages/web/src/components/shell/page-stack.tsx
@@ -3294,10 +3274,10 @@ index 6a1c43c67..dfc30f394 100644
      this.last = found;
      if (!found?.confident) {
 diff --git a/packages/web/src/locales/ar.po b/packages/web/src/locales/ar.po
-index 849d3c936..9d8412d8f 100644
+index 849d3c936..c40a56fd4 100644
 --- a/packages/web/src/locales/ar.po
 +++ b/packages/web/src/locales/ar.po
-@@ -6694,3 +6694,155 @@ msgstr "سجل مشاهدتك وإجمالياتها."
+@@ -6694,3 +6694,159 @@ msgstr "سجل مشاهدتك وإجمالياتها."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -3453,11 +3433,15 @@ index 849d3c936..9d8412d8f 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "iPad app"
 +msgstr "تطبيق iPad"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "هذا ما سجّله الجهاز عنه. يساعد حفظ التقرير على إصلاحه."
 diff --git a/packages/web/src/locales/ca.po b/packages/web/src/locales/ca.po
-index efafa6a75..681509085 100644
+index efafa6a75..fd874a0fe 100644
 --- a/packages/web/src/locales/ca.po
 +++ b/packages/web/src/locales/ca.po
-@@ -6584,3 +6584,19 @@ msgstr "El teu historial de visualitzacions i totals."
+@@ -6584,3 +6584,23 @@ msgstr "El teu historial de visualitzacions i totals."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Vídeo de Youtube"
@@ -3477,11 +3461,15 @@ index efafa6a75..681509085 100644
 +#: src/app/settings/player.tsx
 +msgid "Disk"
 +msgstr "Disc"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "Això és el que el dispositiu n'ha registrat. Desar l'informe ajuda a solucionar-ho."
 diff --git a/packages/web/src/locales/de.po b/packages/web/src/locales/de.po
-index 2c8142d1e..d0ebfb9cb 100644
+index 2c8142d1e..e12e50d0a 100644
 --- a/packages/web/src/locales/de.po
 +++ b/packages/web/src/locales/de.po
-@@ -6677,3 +6677,155 @@ msgstr "Dein Wiedergabeverlauf und deine Gesamtstatistiken."
+@@ -6677,3 +6677,159 @@ msgstr "Dein Wiedergabeverlauf und deine Gesamtstatistiken."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -3637,11 +3625,15 @@ index 2c8142d1e..d0ebfb9cb 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "iPad app"
 +msgstr "iPad-App"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "Das hat das Gerät dazu aufgezeichnet. Speichere den Bericht, um bei der Fehlerbehebung zu helfen."
 diff --git a/packages/web/src/locales/el.po b/packages/web/src/locales/el.po
-index 8e6312628..43eb914fe 100644
+index 8e6312628..a42b3ed99 100644
 --- a/packages/web/src/locales/el.po
 +++ b/packages/web/src/locales/el.po
-@@ -6605,3 +6605,155 @@ msgstr "Το ιστορικό παρακολούθησης και τα συνο
+@@ -6605,3 +6605,159 @@ msgstr "Το ιστορικό παρακολούθησης και τα συνο
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Βίντεο YouTube"
@@ -3797,11 +3789,15 @@ index 8e6312628..43eb914fe 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "iPad app"
 +msgstr "Εφαρμογή iPad"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "Αυτά κατέγραψε η συσκευή για το συμβάν. Η αποθήκευση της αναφοράς βοηθά στην επίλυσή του."
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 06ab76f55..900f7c9c8 100644
+index 06ab76f55..b67a241fa 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
-@@ -6823,3 +6823,155 @@ msgstr "Your watch history and totals."
+@@ -6823,3 +6823,159 @@ msgstr "Your watch history and totals."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "YouTube video"
@@ -3957,11 +3953,15 @@ index 06ab76f55..900f7c9c8 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "iPad app"
 +msgstr "iPad app"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "This is what the device recorded about it. Saving the report helps get it fixed."
 diff --git a/packages/web/src/locales/en.po b/packages/web/src/locales/en.po
-index a5fc3591a..701a8ea35 100644
+index a5fc3591a..8ca23eb9b 100644
 --- a/packages/web/src/locales/en.po
 +++ b/packages/web/src/locales/en.po
-@@ -6667,3 +6667,19 @@ msgstr "Your watch history and totals."
+@@ -6667,3 +6667,23 @@ msgstr "Your watch history and totals."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -3981,11 +3981,15 @@ index a5fc3591a..701a8ea35 100644
 +#: src/app/settings/player.tsx
 +msgid "Disk"
 +msgstr "Disk"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "This is what the device recorded about it. Saving the report helps get it fixed."
 diff --git a/packages/web/src/locales/es.po b/packages/web/src/locales/es.po
-index b6c555950..5c51ec560 100644
+index b6c555950..f03862494 100644
 --- a/packages/web/src/locales/es.po
 +++ b/packages/web/src/locales/es.po
-@@ -6649,3 +6649,155 @@ msgstr "Tu historial de visualizaciones y totales."
+@@ -6649,3 +6649,159 @@ msgstr "Tu historial de visualizaciones y totales."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video de Youtube"
@@ -4141,11 +4145,15 @@ index b6c555950..5c51ec560 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "iPad app"
 +msgstr "App de iPad"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "Esto es lo que el dispositivo registró al respecto. Guardar el informe ayuda a solucionarlo."
 diff --git a/packages/web/src/locales/fi.po b/packages/web/src/locales/fi.po
-index 18e3b0e97..f6d938a12 100644
+index 18e3b0e97..0aa7a06ca 100644
 --- a/packages/web/src/locales/fi.po
 +++ b/packages/web/src/locales/fi.po
-@@ -6579,3 +6579,19 @@ msgstr ""
+@@ -6579,3 +6579,23 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4165,11 +4173,15 @@ index 18e3b0e97..f6d938a12 100644
 +#: src/app/settings/player.tsx
 +msgid "Disk"
 +msgstr "Levy"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "Tämän laite tallensi tapahtuneesta. Raportin tallentaminen auttaa korjaamaan ongelman."
 diff --git a/packages/web/src/locales/fr.po b/packages/web/src/locales/fr.po
-index b7418631c..c16b49105 100644
+index b7418631c..0720733c0 100644
 --- a/packages/web/src/locales/fr.po
 +++ b/packages/web/src/locales/fr.po
-@@ -6750,3 +6750,155 @@ msgstr "Votre historique de visionnage et totaux."
+@@ -6750,3 +6750,159 @@ msgstr "Votre historique de visionnage et totaux."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4325,11 +4337,15 @@ index b7418631c..c16b49105 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "iPad app"
 +msgstr "App iPad"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "Voici ce que l'appareil a consigné à ce sujet. Enregistrer le rapport aide à corriger le problème."
 diff --git a/packages/web/src/locales/he.po b/packages/web/src/locales/he.po
-index 3efabbb62..d12171003 100644
+index 3efabbb62..d0bbb4e6a 100644
 --- a/packages/web/src/locales/he.po
 +++ b/packages/web/src/locales/he.po
-@@ -6579,3 +6579,19 @@ msgstr "היסטוריית הצפייה והסיכומים שלך."
+@@ -6579,3 +6579,23 @@ msgstr "היסטוריית הצפייה והסיכומים שלך."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "סרטון YouTube"
@@ -4349,11 +4365,15 @@ index 3efabbb62..d12171003 100644
 +#: src/app/settings/player.tsx
 +msgid "Disk"
 +msgstr "דיסק"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "זה מה שהמכשיר תיעד על הבעיה. שמירת הדוח תעזור לתקן אותה."
 diff --git a/packages/web/src/locales/id.po b/packages/web/src/locales/id.po
-index e18a1559f..22f9b8929 100644
+index e18a1559f..266af7a27 100644
 --- a/packages/web/src/locales/id.po
 +++ b/packages/web/src/locales/id.po
-@@ -6717,3 +6717,155 @@ msgstr "Riwayat tontonan dan total aktivitas menonton Anda."
+@@ -6717,3 +6717,159 @@ msgstr "Riwayat tontonan dan total aktivitas menonton Anda."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4509,11 +4529,15 @@ index e18a1559f..22f9b8929 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "iPad app"
 +msgstr "Aplikasi iPad"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "Inilah informasi yang dicatat perangkat tentang masalah tersebut. Menyimpan laporan membantu memperbaikinya."
 diff --git a/packages/web/src/locales/it.po b/packages/web/src/locales/it.po
-index 31f80b6a2..a3c4e65b5 100644
+index 31f80b6a2..c7746d076 100644
 --- a/packages/web/src/locales/it.po
 +++ b/packages/web/src/locales/it.po
-@@ -6600,3 +6600,155 @@ msgstr "Cronologia di visione e totali."
+@@ -6600,3 +6600,159 @@ msgstr "Cronologia di visione e totali."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video YouTube"
@@ -4669,11 +4693,15 @@ index 31f80b6a2..a3c4e65b5 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "iPad app"
 +msgstr "App iPad"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "Questo è quanto registrato dal dispositivo. Salvare il report aiuta a risolvere il problema."
 diff --git a/packages/web/src/locales/ms.po b/packages/web/src/locales/ms.po
-index 247ebdaaf..59d066b74 100644
+index 247ebdaaf..26edf8464 100644
 --- a/packages/web/src/locales/ms.po
 +++ b/packages/web/src/locales/ms.po
-@@ -6592,3 +6592,155 @@ msgstr "Sejarah tontonan dan jumlah anda."
+@@ -6592,3 +6592,159 @@ msgstr "Sejarah tontonan dan jumlah anda."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video YouTube"
@@ -4829,11 +4857,15 @@ index 247ebdaaf..59d066b74 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "iPad app"
 +msgstr "Aplikasi iPad"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "Ini adalah rekod peranti mengenainya. Menyimpan laporan membantu menyelesaikan masalah ini."
 diff --git a/packages/web/src/locales/nb.po b/packages/web/src/locales/nb.po
-index 0eb536d3b..6e49298c9 100644
+index 0eb536d3b..8b338ad7e 100644
 --- a/packages/web/src/locales/nb.po
 +++ b/packages/web/src/locales/nb.po
-@@ -6668,3 +6668,19 @@ msgstr "Seerhistorikken og totalene dine."
+@@ -6668,3 +6668,23 @@ msgstr "Seerhistorikken og totalene dine."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4853,11 +4885,15 @@ index 0eb536d3b..6e49298c9 100644
 +#: src/app/settings/player.tsx
 +msgid "Disk"
 +msgstr "Disk"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "Dette er det enheten registrerte om det. Å lagre rapporten hjelper med å få det fikset."
 diff --git a/packages/web/src/locales/nl.po b/packages/web/src/locales/nl.po
-index 0135564a9..a5b6c86d1 100644
+index 0135564a9..f7fe53ef8 100644
 --- a/packages/web/src/locales/nl.po
 +++ b/packages/web/src/locales/nl.po
-@@ -6587,3 +6587,19 @@ msgstr ""
+@@ -6587,3 +6587,23 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4877,11 +4913,15 @@ index 0135564a9..a5b6c86d1 100644
 +#: src/app/settings/player.tsx
 +msgid "Disk"
 +msgstr "Schijf"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "Dit heeft het apparaat erover vastgelegd. Het rapport opslaan helpt om het op te lossen."
 diff --git a/packages/web/src/locales/pl.po b/packages/web/src/locales/pl.po
-index c22342fac..540a47037 100644
+index c22342fac..6d7d1b232 100644
 --- a/packages/web/src/locales/pl.po
 +++ b/packages/web/src/locales/pl.po
-@@ -6594,3 +6594,155 @@ msgstr "Twoja historia oglądania i podsumowania."
+@@ -6594,3 +6594,159 @@ msgstr "Twoja historia oglądania i podsumowania."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Wideo z YouTube"
@@ -5037,11 +5077,15 @@ index c22342fac..540a47037 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "iPad app"
 +msgstr "Aplikacja iPad"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "Oto dane zarejestrowane przez urządzenie. Zapisanie raportu pomoże w naprawieniu błędu."
 diff --git a/packages/web/src/locales/pt-BR.po b/packages/web/src/locales/pt-BR.po
-index 05786a4cd..43dfa7c62 100644
+index 05786a4cd..54200765c 100644
 --- a/packages/web/src/locales/pt-BR.po
 +++ b/packages/web/src/locales/pt-BR.po
-@@ -6600,3 +6600,155 @@ msgstr "Seu histórico de exibição e totais."
+@@ -6600,3 +6600,159 @@ msgstr "Seu histórico de exibição e totais."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Vídeo do YouTube"
@@ -5197,11 +5241,15 @@ index 05786a4cd..43dfa7c62 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "iPad app"
 +msgstr "App iPad"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "Isto é o que o dispositivo registrou sobre o problema. Salvar o relatório ajuda na correção."
 diff --git a/packages/web/src/locales/pt.po b/packages/web/src/locales/pt.po
-index adf16bc3a..ba1db2a67 100644
+index adf16bc3a..623d7e1a7 100644
 --- a/packages/web/src/locales/pt.po
 +++ b/packages/web/src/locales/pt.po
-@@ -6597,3 +6597,155 @@ msgstr "O seu histórico e totais."
+@@ -6597,3 +6597,159 @@ msgstr "O seu histórico e totais."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Vídeo do YouTube"
@@ -5357,11 +5405,15 @@ index adf16bc3a..ba1db2a67 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "iPad app"
 +msgstr "App iPad"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "Isto é o que o dispositivo registou sobre o problema. Guardar o relatório ajuda a corrigi-lo."
 diff --git a/packages/web/src/locales/ro.po b/packages/web/src/locales/ro.po
-index 15ed8d11b..f20da6b10 100644
+index 15ed8d11b..950411d09 100644
 --- a/packages/web/src/locales/ro.po
 +++ b/packages/web/src/locales/ro.po
-@@ -6694,3 +6694,155 @@ msgstr "Istoricul tău de vizionare și totalurile."
+@@ -6694,3 +6694,159 @@ msgstr "Istoricul tău de vizionare și totalurile."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5517,11 +5569,15 @@ index 15ed8d11b..f20da6b10 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "iPad app"
 +msgstr "Aplicația iPad"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "Aceasta este ce a înregistrat dispozitivul. Salvarea raportului ajută la remedierea problemei."
 diff --git a/packages/web/src/locales/ru.po b/packages/web/src/locales/ru.po
-index b813ce6ff..8fa408914 100644
+index b813ce6ff..7967b39d6 100644
 --- a/packages/web/src/locales/ru.po
 +++ b/packages/web/src/locales/ru.po
-@@ -6585,3 +6585,19 @@ msgstr ""
+@@ -6585,3 +6585,23 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5541,11 +5597,15 @@ index b813ce6ff..8fa408914 100644
 +#: src/app/settings/player.tsx
 +msgid "Disk"
 +msgstr "Диск"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "Вот что устройство записало об этом. Сохранённый отчёт поможет исправить ошибку."
 diff --git a/packages/web/src/locales/sl.po b/packages/web/src/locales/sl.po
-index d24356fb2..349d6f7e5 100644
+index d24356fb2..36c962f63 100644
 --- a/packages/web/src/locales/sl.po
 +++ b/packages/web/src/locales/sl.po
-@@ -6578,3 +6578,19 @@ msgstr ""
+@@ -6578,3 +6578,23 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5565,11 +5625,15 @@ index d24356fb2..349d6f7e5 100644
 +#: src/app/settings/player.tsx
 +msgid "Disk"
 +msgstr "Disk"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "To je naprava zabeležila o tem. Shranjeno poročilo pomaga odpraviti težavo."
 diff --git a/packages/web/src/locales/sv.po b/packages/web/src/locales/sv.po
-index 4d8bc60a5..3025591de 100644
+index 4d8bc60a5..ececf7ae5 100644
 --- a/packages/web/src/locales/sv.po
 +++ b/packages/web/src/locales/sv.po
-@@ -6592,3 +6592,19 @@ msgstr "Din visningshistorik och statistik."
+@@ -6592,3 +6592,23 @@ msgstr "Din visningshistorik och statistik."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "YouTube-video"
@@ -5589,11 +5653,15 @@ index 4d8bc60a5..3025591de 100644
 +#: src/app/settings/player.tsx
 +msgid "Disk"
 +msgstr "Disk"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "Det här registrerade enheten om problemet. Om du sparar rapporten kan det hjälpa till att lösa det."
 diff --git a/packages/web/src/locales/tr.po b/packages/web/src/locales/tr.po
-index ad67b68a8..04f6f6265 100644
+index ad67b68a8..c3cd37d9d 100644
 --- a/packages/web/src/locales/tr.po
 +++ b/packages/web/src/locales/tr.po
-@@ -6746,3 +6746,155 @@ msgstr "İzleme geçmişin ve toplamların."
+@@ -6746,3 +6746,159 @@ msgstr "İzleme geçmişin ve toplamların."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5749,11 +5817,15 @@ index ad67b68a8..04f6f6265 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "iPad app"
 +msgstr "iPad uygulaması"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "Cihazın sorunla ilgili kaydettiği bilgiler. Raporu kaydetmek sorunun çözülmesine yardımcı olur."
 diff --git a/packages/web/src/locales/vi.po b/packages/web/src/locales/vi.po
-index 5f251ad5e..626777d95 100644
+index 5f251ad5e..e3c78ce7f 100644
 --- a/packages/web/src/locales/vi.po
 +++ b/packages/web/src/locales/vi.po
-@@ -6617,3 +6617,19 @@ msgstr ""
+@@ -6617,3 +6617,23 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5773,11 +5845,15 @@ index 5f251ad5e..626777d95 100644
 +#: src/app/settings/player.tsx
 +msgid "Disk"
 +msgstr "Ổ đĩa"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "Đây là những gì thiết bị ghi lại về sự cố. Lưu báo cáo giúp khắc phục sự cố."
 diff --git a/packages/web/src/locales/zh-Hans.po b/packages/web/src/locales/zh-Hans.po
-index cb3e6894f..630dce3ad 100644
+index cb3e6894f..cbdde5c87 100644
 --- a/packages/web/src/locales/zh-Hans.po
 +++ b/packages/web/src/locales/zh-Hans.po
-@@ -6755,3 +6755,155 @@ msgstr "你的观看历史和统计数据。"
+@@ -6755,3 +6755,159 @@ msgstr "你的观看历史和统计数据。"
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5933,6 +6009,10 @@ index cb3e6894f..630dce3ad 100644
 +#: src/lib/hosts/shell/ios.ts
 +msgid "iPad app"
 +msgstr "iPad 应用"
++
++#: src/components/shell/crash-report.tsx
++msgid "This is what the device recorded about it. Saving the report helps get it fixed."
++msgstr "这是设备记录的相关信息。保存报告有助于排查问题。"
 diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
 index 00fbc2e4f..405b20dc2 100644
 --- a/packages/web/src/styles.css

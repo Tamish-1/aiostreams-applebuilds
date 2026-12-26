@@ -771,10 +771,9 @@ with the app open does, as nothing tells the two apart.
 - **What it has**: the cause, the version, the Apple TV's model, and the last 80 lines of the app's and the renderer's logs.
   The app's own log is kept on disk for it (`RunLog`), with its memory each minute and as it climbs by 100 MB, whose last
   12 lines are listed apart, so a memory kill shows. Addresses are cut to their host and file name, and keys and tokens are taken out.
-- **Send report**, where the server takes reports, sends it to the user's own server, and never on to upstream's developer
-  (`patches/web/0173-tvos-reports-never-forwarded.patch`). **Save report** opens it on a phone, with a QR code as the log's.
-- It waits until someone is signed in (`patches/web/0199-tvos-crash-reports-wait-for-the-sign-in.patch`): before that, it
-  can't be sent, and closing it on the profile picker would lose it. The app menu's log keeps the last crash either way.
+- **Save report** opens it on a phone, with a QR code as the log's. There's no **Send report**, as upstream's apps have for
+  the user's server: its admins don't make this app (`patches/web/0173-tvos-crash-reports-are-saved-not-sent.patch`).
+  The app menu's log keeps the last crash too.
 
 ### Posing as the Android TV app
 
@@ -793,11 +792,9 @@ Back behaviour and the bundled-player path. It also means:
     video), the mpv.conf editor and its shader files, and **Picture-in-picture**, whose button the
     player always shows. The app's section in Settings, **Apple TV app**, has **Update notices**, as the iOS
     app's does, and **Report a problem**: Share shows the
-    app menu's full log as a QR code for a phone (`patches/web/0171-tvos-app-tab-opens-the-log.patch`),
-    and Send report, where the server takes reports, sends the same log. A report stays on the user's
-    server: the app has no "Also send to the developer" switch and never sends one on, as upstream's
-    developer doesn't make this app (`patches/web/0173-tvos-reports-never-forwarded.patch`). The iOS app
-    does the same (`web/ios-host.patch`).
+    app menu's full log as a QR code for a phone (`patches/web/0171-tvos-app-tab-opens-the-log.patch`).
+    Upstream's Send report, which sends it to the user's server, isn't there: the server's admins don't
+    make this app. The iOS app does the same (`web/ios-host.patch`).
   - **TV layout**: always on (`patches/web/0170-tvos-always-laid-out-for-a-tv.patch`).
   - **Match the video's frame rate**: tvOS's own Match Content decides.
   - **Tunneled playback**.

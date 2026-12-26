@@ -3,7 +3,7 @@ import Renderer
 import UIKit
 
 /**
- * The last run's crash, which the page offers to send at its next start (`crash-report`), as upstream's Apple app
+ * The last run's crash, which the page offers to save or copy at its next start (`crash-report`), as upstream's Apple app
  * and the other apps keep one: the renderer's own report of a fatal signal or panic, an exception or a Swift
  * trap, or the app ending while it was in front, as when the system ends it for its memory, which leaves no other trace.
  */

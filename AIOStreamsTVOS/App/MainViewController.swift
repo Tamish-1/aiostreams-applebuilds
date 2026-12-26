@@ -730,7 +730,7 @@ final class MainViewController: UIViewController, PressWatcher {
             sendToPage(["type": "mpv-config", "text": MPVConfig.text])
         case "diagnostics":
             // The app menu's whole report, addresses cut short as Open the log on a phone serves it,
-            // for Settings > Apple TV app > Send report (patches/web/0171).
+            // for a problem report the page makes itself. Settings has Share instead (`tvos-open-log`).
             let lines = [
                 reportHeader(), "", LogExport.redacted(appReport()), "",
                 "Web app: \(message.text("web") ?? "unknown")",
@@ -743,7 +743,7 @@ final class MainViewController: UIViewController, PressWatcher {
         case "licenses":
             sendToPage(AppAnswers.licenses)
         case "crash-report":
-            // The last run's crash, which the page offers to send.
+            // The last run's crash, which the page offers to save.
             sendToPage(Crashes.answer())
         case "crash-seen":
             if let at = message.number("at") { Crashes.seen(at: at) }
