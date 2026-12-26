@@ -350,7 +350,7 @@ final class RootViewController: UIViewController, @preconcurrency RendererViewLi
         case "haptics":
             if let on = JSON.flag(message["on"]) { Haptics.shared.enabled = on }
         case "update-notice":
-            // Settings > iOS app > Update notices, kept for the next launch, which offers a newer release.
+            // Settings > iPhone app > Update notices, kept for the next launch, which offers a newer release.
             if let on = JSON.flag(message["on"]) { UserDefaults.standard.set(on, forKey: "update.notice") }
         case "app-info":
             bridge.send([
@@ -400,7 +400,7 @@ final class RootViewController: UIViewController, @preconcurrency RendererViewLi
         case "diagnostics":
             bridge.send(["type": "diagnostics", "text": diagnostics(web: message["web"] as? String, server: message["server"] as? String)])
         case "share-diagnostics":
-            // Settings > iOS app > Report a problem > Share: the log and device details, to send wherever the person likes.
+            // Settings > iPhone app > Report a problem > Share: the log and device details, to send wherever the person likes.
             let share = UIActivityViewController(activityItems: [diagnostics(web: nil, server: nil)], applicationActivities: nil)
             share.popoverPresentationController?.sourceView = view
             share.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
@@ -538,7 +538,7 @@ final class RootViewController: UIViewController, @preconcurrency RendererViewLi
 
     /// A newer release, once for each version: where to get it, or later.
     private func offerUpdate() async {
-        // Not when turned off in Settings > iOS app > Update notices, read once the check is back, by when
+        // Not when turned off in Settings > iPhone app > Update notices, read once the check is back, by when
         // the page has told the app of a change.
         guard DemoMode.storageScript == nil, let version = await UpdateCheck.newer(),
               UserDefaults.standard.object(forKey: "update.notice") as? Bool ?? true,

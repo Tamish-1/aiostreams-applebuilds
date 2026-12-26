@@ -104,6 +104,28 @@ index aedfc02..32ac32a 100644
            <Button
              intent="gray-outline"
              className={button}
+diff --git a/packages/web/src/app/settings/page.tsx b/packages/web/src/app/settings/page.tsx
+index 574d11f..8b1c9cc 100644
+--- a/packages/web/src/app/settings/page.tsx
++++ b/packages/web/src/app/settings/page.tsx
+@@ -37,6 +37,7 @@ import { useDisclosure } from '@aiostreams/ui/hooks/disclosure';
+ import { useMediaQuery } from '@aiostreams/ui/hooks/media-query';
+ import { touchScreen, tvLayout } from '@/lib/device';
+ import { currentHost, type Host } from '@/lib/hosts';
++import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { pickOnFocus } from '@/lib/input';
+ import { openLink } from '@/lib/links';
+ import { navigate, to } from '@/lib/paths';
+@@ -221,7 +222,8 @@ function appSection(host: Host): Section[] {
+         id: 'app',
+         label: host.settings.label,
+         description: host.settings.description,
+-        icon: LuAppWindow,
++        // The Apple TV app's tab (AIOStreamsTVOS).
++        icon: appleTv() ? LuTv : LuAppWindow,
+         group: 'app',
+         holds,
+         Content: AppSettingsSection,
 diff --git a/packages/web/src/lib/hosts/shell/android.ts b/packages/web/src/lib/hosts/shell/android.ts
 index e8cf77b..c3167f8 100644
 --- a/packages/web/src/lib/hosts/shell/android.ts
@@ -128,7 +150,7 @@ index e8cf77b..c3167f8 100644
    get downloads() {
      return appBridge()?.tv ? undefined : androidDownloads;
 diff --git a/packages/web/src/lib/hosts/shell/tvos-text.ts b/packages/web/src/lib/hosts/shell/tvos-text.ts
-index 6e096ce..bceb962 100644
+index 2051c80..7cf0e7a 100644
 --- a/packages/web/src/lib/hosts/shell/tvos-text.ts
 +++ b/packages/web/src/lib/hosts/shell/tvos-text.ts
 @@ -9,8 +9,13 @@ import { i18n } from '@lingui/core';
@@ -139,7 +161,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "Share",
 +    "app.logHelp": "Shares the app's logs and device details, for a problem report.",
      "row.seeAll": "See all",
-     "about.tvosApp": "tvOS app",
+     "about.tvosApp": "Apple TV app",
 +    "about.updateNoticeLabel": "Update notices",
 +    "about.updateNoticeHelp": "Tells you when a newer version of the app is out, as it opens.",
      "credit.ffmpeg": "Reads every file and decodes what the Apple TV has no decoder for.",
@@ -153,7 +175,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "مشاركة",
 +    "app.logHelp": "يشارك سجلات التطبيق وتفاصيل الجهاز، لتقرير عن مشكلة.",
      "row.seeAll": "عرض الكل",
-     "about.tvosApp": "تطبيق tvOS",
+     "about.tvosApp": "تطبيق Apple TV",
 +    "about.updateNoticeLabel": "إشعارات التحديث",
 +    "about.updateNoticeHelp": "يخبرك عند صدور إصدار أحدث من التطبيق، عند فتحه.",
      "credit.ffmpeg": "يقرأ كل الملفات ويفك ترميز ما لا يملك Apple TV مفكّ ترميز له.",
@@ -167,7 +189,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "Comparteix",
 +    "app.logHelp": "Comparteix els registres de l'app i els detalls del dispositiu, per a un informe de problema.",
      "row.seeAll": "Mostra-ho tot",
-     "about.tvosApp": "Aplicació de tvOS",
+     "about.tvosApp": "Aplicació d'Apple TV",
 +    "about.updateNoticeLabel": "Avisos d'actualització",
 +    "about.updateNoticeHelp": "T'avisa quan surt una versió més nova de l'app, en obrir-la.",
      "credit.ffmpeg": "Llegeix tots els fitxers i descodifica allò que l'Apple TV no sap descodificar.",
@@ -181,7 +203,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "Teilen",
 +    "app.logHelp": "Teilt die Protokolle der App und Gerätedetails, für einen Problembericht.",
      "row.seeAll": "Alle anzeigen",
-     "about.tvosApp": "tvOS-App",
+     "about.tvosApp": "Apple-TV-App",
 +    "about.updateNoticeLabel": "Update-Hinweise",
 +    "about.updateNoticeHelp": "Zeigt beim Öffnen, wenn eine neuere Version der App erschienen ist.",
      "credit.ffmpeg": "Liest jede Datei und dekodiert, wofür der Apple TV keinen Decoder hat.",
@@ -195,7 +217,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "Κοινοποίηση",
 +    "app.logHelp": "Μοιράζεται τα αρχεία καταγραφής της εφαρμογής και τις λεπτομέρειες της συσκευής, για αναφορά προβλήματος.",
      "row.seeAll": "Προβολή όλων",
-     "about.tvosApp": "Εφαρμογή tvOS",
+     "about.tvosApp": "Εφαρμογή Apple TV",
 +    "about.updateNoticeLabel": "Ειδοποιήσεις ενημέρωσης",
 +    "about.updateNoticeHelp": "Σας ενημερώνει, όταν ανοίγει, ότι κυκλοφόρησε νεότερη έκδοση της εφαρμογής.",
      "credit.ffmpeg": "Διαβάζει κάθε αρχείο και αποκωδικοποιεί ό,τι δεν διαθέτει αποκωδικοποιητή το Apple TV.",
@@ -209,7 +231,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "Compartir",
 +    "app.logHelp": "Comparte los registros de la app y los datos del dispositivo, para un informe de problema.",
      "row.seeAll": "Ver todo",
-     "about.tvosApp": "App de tvOS",
+     "about.tvosApp": "App de Apple TV",
 +    "about.updateNoticeLabel": "Avisos de actualización",
 +    "about.updateNoticeHelp": "Te avisa al abrirla cuando hay una versión más reciente de la app.",
      "credit.ffmpeg": "Lee todos los archivos y decodifica lo que el Apple TV no sabe decodificar.",
@@ -223,7 +245,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "Jaa",
 +    "app.logHelp": "Jakaa sovelluksen lokit ja laitteen tiedot ongelmaraporttia varten.",
      "row.seeAll": "Näytä kaikki",
-     "about.tvosApp": "tvOS-sovellus",
+     "about.tvosApp": "Apple TV -sovellus",
 +    "about.updateNoticeLabel": "Päivitysilmoitukset",
 +    "about.updateNoticeHelp": "Kertoo avattaessa, kun sovelluksesta on julkaistu uudempi versio.",
      "credit.ffmpeg": "Lukee jokaisen tiedoston ja purkaa sen, mitä Apple TV ei itse osaa purkaa.",
@@ -237,7 +259,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "Partager",
 +    "app.logHelp": "Partage les journaux de l'app et les détails de l'appareil, pour signaler un problème.",
      "row.seeAll": "Tout voir",
-     "about.tvosApp": "App tvOS",
+     "about.tvosApp": "App Apple TV",
 +    "about.updateNoticeLabel": "Avis de mise à jour",
 +    "about.updateNoticeHelp": "Vous prévient à l'ouverture quand une version plus récente de l'app est disponible.",
      "credit.ffmpeg": "Lit chaque fichier et décode ce pour quoi l'Apple TV n'a pas de décodeur.",
@@ -251,7 +273,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "שיתוף",
 +    "app.logHelp": "משתף את יומני האפליקציה ופרטי המכשיר, לדיווח על בעיה.",
      "row.seeAll": "הצג הכול",
-     "about.tvosApp": "אפליקציית tvOS",
+     "about.tvosApp": "אפליקציית Apple TV",
 +    "about.updateNoticeLabel": "הודעות עדכון",
 +    "about.updateNoticeHelp": "מודיע לך בפתיחה כשיצאה גרסה חדשה יותר של האפליקציה.",
      "credit.ffmpeg": "קורא כל קובץ ומפענח את מה שאין ל־Apple TV מפענח עבורו.",
@@ -265,7 +287,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "Bagikan",
 +    "app.logHelp": "Membagikan log aplikasi dan detail perangkat, untuk laporan masalah.",
      "row.seeAll": "Lihat semua",
-     "about.tvosApp": "Aplikasi tvOS",
+     "about.tvosApp": "Aplikasi Apple TV",
 +    "about.updateNoticeLabel": "Pemberitahuan pembaruan",
 +    "about.updateNoticeHelp": "Memberi tahu saat dibuka jika versi aplikasi yang lebih baru sudah tersedia.",
      "credit.ffmpeg": "Membaca semua file dan mendekode format yang tidak punya dekoder di Apple TV.",
@@ -279,7 +301,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "Condividi",
 +    "app.logHelp": "Condivide i registri dell'app e i dettagli del dispositivo, per segnalare un problema.",
      "row.seeAll": "Mostra tutto",
-     "about.tvosApp": "App tvOS",
+     "about.tvosApp": "App Apple TV",
 +    "about.updateNoticeLabel": "Avvisi di aggiornamento",
 +    "about.updateNoticeHelp": "Ti avvisa all'apertura quando è disponibile una versione più recente dell'app.",
      "credit.ffmpeg": "Legge ogni file e decodifica ciò per cui l'Apple TV non ha un decoder.",
@@ -293,7 +315,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "Kongsi",
 +    "app.logHelp": "Berkongsi log aplikasi dan butiran peranti, untuk laporan masalah.",
      "row.seeAll": "Lihat semua",
-     "about.tvosApp": "Aplikasi tvOS",
+     "about.tvosApp": "Aplikasi Apple TV",
 +    "about.updateNoticeLabel": "Notis kemas kini",
 +    "about.updateNoticeHelp": "Memberitahu anda semasa dibuka apabila versi apl yang lebih baharu sudah keluar.",
      "credit.ffmpeg": "Membaca semua fail dan menyahkod format yang tiada penyahkod pada Apple TV.",
@@ -307,7 +329,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "Del",
 +    "app.logHelp": "Deler appens logger og enhetsdetaljer, for en problemrapport.",
      "row.seeAll": "Se alle",
-     "about.tvosApp": "tvOS-app",
+     "about.tvosApp": "Apple TV-app",
 +    "about.updateNoticeLabel": "Oppdateringsvarsler",
 +    "about.updateNoticeHelp": "Sier fra når appen åpnes hvis en nyere versjon er ute.",
      "credit.ffmpeg": "Leser hver fil og dekoder det Apple TV ikke har noen dekoder for.",
@@ -321,7 +343,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "Delen",
 +    "app.logHelp": "Deelt de logboeken van de app en apparaatgegevens, voor een probleemrapport.",
      "row.seeAll": "Alles bekijken",
-     "about.tvosApp": "tvOS-app",
+     "about.tvosApp": "Apple TV-app",
 +    "about.updateNoticeLabel": "Updatemeldingen",
 +    "about.updateNoticeHelp": "Laat bij het openen weten wanneer er een nieuwere versie van de app is.",
      "credit.ffmpeg": "Leest elk bestand en decodeert wat de Apple TV zelf niet kan decoderen.",
@@ -335,7 +357,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "Udostępnij",
 +    "app.logHelp": "Udostępnia dzienniki aplikacji i dane urządzenia do zgłoszenia problemu.",
      "row.seeAll": "Zobacz wszystko",
-     "about.tvosApp": "Aplikacja tvOS",
+     "about.tvosApp": "Aplikacja Apple TV",
 +    "about.updateNoticeLabel": "Powiadomienia o aktualizacji",
 +    "about.updateNoticeHelp": "Informuje przy otwarciu, gdy dostępna jest nowsza wersja aplikacji.",
      "credit.ffmpeg": "Odczytuje każdy plik i dekoduje to, do czego Apple TV nie ma dekodera.",
@@ -349,7 +371,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "Partilhar",
 +    "app.logHelp": "Partilha os registos da app e os detalhes do dispositivo, para um relatório de problema.",
      "row.seeAll": "Ver tudo",
-     "about.tvosApp": "App tvOS",
+     "about.tvosApp": "App Apple TV",
 +    "about.updateNoticeLabel": "Avisos de atualização",
 +    "about.updateNoticeHelp": "Avisa ao abrir quando há uma versão mais recente da app.",
      "credit.ffmpeg": "Lê todos os ficheiros e descodifica o que a Apple TV não consegue descodificar.",
@@ -363,7 +385,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "Compartilhar",
 +    "app.logHelp": "Compartilha os registros do app e os detalhes do dispositivo, para um relatório de problema.",
      "row.seeAll": "Ver tudo",
-     "about.tvosApp": "App tvOS",
+     "about.tvosApp": "App Apple TV",
 +    "about.updateNoticeLabel": "Avisos de atualização",
 +    "about.updateNoticeHelp": "Avisa ao abrir quando há uma versão mais recente do app.",
      "credit.ffmpeg": "Lê todos os arquivos e decodifica o que a Apple TV não tem decodificador para tratar.",
@@ -377,7 +399,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "Distribuie",
 +    "app.logHelp": "Partajează jurnalele aplicației și detaliile dispozitivului, pentru un raport de problemă.",
      "row.seeAll": "Vezi tot",
-     "about.tvosApp": "Aplicația tvOS",
+     "about.tvosApp": "Aplicația Apple TV",
 +    "about.updateNoticeLabel": "Notificări de actualizare",
 +    "about.updateNoticeHelp": "Te anunță la deschidere când a apărut o versiune mai nouă a aplicației.",
      "credit.ffmpeg": "Citește fiecare fișier și decodează ceea ce Apple TV nu are cu ce decoda.",
@@ -391,7 +413,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "Поделиться",
 +    "app.logHelp": "Отправляет журналы приложения и сведения об устройстве для отчёта о проблеме.",
      "row.seeAll": "Показать все",
-     "about.tvosApp": "Приложение tvOS",
+     "about.tvosApp": "Приложение Apple TV",
 +    "about.updateNoticeLabel": "Уведомления об обновлениях",
 +    "about.updateNoticeHelp": "При запуске сообщает, что вышла более новая версия приложения.",
      "credit.ffmpeg": "Читает любые файлы и декодирует то, для чего в Apple TV нет декодера.",
@@ -405,7 +427,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "Deli",
 +    "app.logHelp": "Deli dnevnike aplikacije in podrobnosti naprave za poročilo o težavi.",
      "row.seeAll": "Prikaži vse",
-     "about.tvosApp": "Aplikacija tvOS",
+     "about.tvosApp": "Aplikacija Apple TV",
 +    "about.updateNoticeLabel": "Obvestila o posodobitvah",
 +    "about.updateNoticeHelp": "Ob odprtju vas obvesti, ko je na voljo novejša različica aplikacije.",
      "credit.ffmpeg": "Prebere vsako datoteko in dekodira to, za kar Apple TV nima dekodirnika.",
@@ -419,7 +441,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "Dela",
 +    "app.logHelp": "Delar appens loggar och enhetsuppgifter, för en problemrapport.",
      "row.seeAll": "Visa alla",
-     "about.tvosApp": "tvOS-app",
+     "about.tvosApp": "Apple TV-app",
 +    "about.updateNoticeLabel": "Uppdateringsmeddelanden",
 +    "about.updateNoticeHelp": "Talar om när appen öppnas om en nyare version har kommit ut.",
      "credit.ffmpeg": "Läser alla filer och avkodar det som Apple TV saknar avkodare för.",
@@ -433,7 +455,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "Paylaş",
 +    "app.logHelp": "Bir sorun bildirimi için uygulamanın günlüklerini ve cihaz ayrıntılarını paylaşır.",
      "row.seeAll": "Tümünü gör",
-     "about.tvosApp": "tvOS uygulaması",
+     "about.tvosApp": "Apple TV uygulaması",
 +    "about.updateNoticeLabel": "Güncelleme bildirimleri",
 +    "about.updateNoticeHelp": "Açılırken uygulamanın daha yeni bir sürümü çıktığında size haber verir.",
      "credit.ffmpeg": "Tüm dosyaları okur ve Apple TV'nin çözücüsü olmayan biçimleri çözer.",
@@ -447,7 +469,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "Chia sẻ",
 +    "app.logHelp": "Chia sẻ nhật ký của ứng dụng và thông tin thiết bị, để báo cáo sự cố.",
      "row.seeAll": "Xem tất cả",
-     "about.tvosApp": "Ứng dụng tvOS",
+     "about.tvosApp": "Ứng dụng Apple TV",
 +    "about.updateNoticeLabel": "Thông báo cập nhật",
 +    "about.updateNoticeHelp": "Cho bạn biết khi mở ứng dụng nếu đã có phiên bản mới hơn.",
      "credit.ffmpeg": "Đọc mọi tệp và giải mã những định dạng mà Apple TV không có bộ giải mã.",
@@ -461,7 +483,7 @@ index 6e096ce..bceb962 100644
 +    "app.share": "分享",
 +    "app.logHelp": "分享应用的日志和设备信息，用于问题报告。",
      "row.seeAll": "查看全部",
-     "about.tvosApp": "tvOS 应用",
+     "about.tvosApp": "Apple TV 应用",
 +    "about.updateNoticeLabel": "更新提醒",
 +    "about.updateNoticeHelp": "打开应用时，如有更新的版本会告诉你。",
      "credit.ffmpeg": "读取所有文件，并解码 Apple TV 没有解码器的格式。",

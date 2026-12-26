@@ -791,7 +791,7 @@ Back behaviour and the bundled-player path. It also means:
   shows the player settings by. Those that do nothing here aren't declared, and don't show:
   - The Android app's updates (none here), **Play in the background** (leaving the app pauses the
     video), the mpv.conf editor and its shader files, and **Picture-in-picture**, whose button the
-    player always shows. The app's section in Settings, **tvOS app**, has **Update notices**, as the iOS
+    player always shows. The app's section in Settings, **Apple TV app**, has **Update notices**, as the iOS
     app's does, and **Report a problem**: Share shows the
     app menu's full log as a QR code for a phone (`patches/web/0171-tvos-app-tab-opens-the-log.patch`),
     and Send report, where the server takes reports, sends the same log. A report stays on the user's
@@ -820,7 +820,7 @@ Back behaviour and the bundled-player path. It also means:
 - Settings → Subtitles has no **Font file** row: tvOS has no files to pick a font from, and the app's
   player draws in its own fonts (`patches/web/0158-tvos-no-files-to-pick.patch`). A font
   file chosen on another device and synced as the font shows here as the default.
-- Settings → About names the app's version **tvOS app**, and its Credits list AetherEngine as the
+- Settings → About names the app's version **Apple TV app**, and its Credits list AetherEngine as the
   player, with FFmpeg, dav1d, libdovi, LibTrueHD, libzvbi, libass and VideoToolbox, rather than mpv
   (`patches/web/0007-tvos-says-it-is-the-apple-tv-app.patch`). Its **Source code** link opens this
   repository, `mickey2266/AIOStreamsTVOS`, rather than AIOStreams'

@@ -160,6 +160,7 @@ final class Bridge: NSObject {
             usenet: \(EngineHost.available ? "true" : "false"),
             // Search's microphone, where the system has a speech recogniser for the device's language.
             voice: \(VoiceSearch.available ? "true" : "false"),
+            pad: \(AppInfo.isPad ? "true" : "false"),
             hours24: \(Self.uses24HourClock ? "true" : "false"),
             device: \(literal(AppInfo.deviceName)),
             deviceId: \(literal(AppInfo.deviceId)),

@@ -149,6 +149,9 @@ enum AppInfo {
         }
     }
 
+    /// An iPad, which the page names the app by.
+    @MainActor static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
     @MainActor static var deviceName: String { UIDevice.current.name }
 
     /// Kept until the app is removed, so the server can tell this device's sessions apart.
