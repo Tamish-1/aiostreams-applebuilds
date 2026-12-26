@@ -9,8 +9,12 @@ import PackageDescription
  * A new pin also goes to the iOS packages (Packages/AetherEngineFeatures, Packages/AetherEngineHeights) and to
  * both apps' licence links, which name the commit (AppSupport.swift here, AIOStreams/Sources/Support.swift).
  *
- * The commit is the app's fork's `main` (mickey2266/AetherEngine, 89cda4a4): upstream's main (b6c9c1bb, unreleased)
- * merged into the fork's commits. Since the last pin, an MKV without Cues resumes and seeks by its clusters' timestamps
+ * The commit is the app's fork's `main` (mickey2266/AetherEngine, 96973c6d): upstream's release 7.87.0 merged into
+ * the fork's commits, which keep its 32 MB forward-seek read. Since the last pin, 7.86.0 and 7.87.0 add prewarming at
+ * a resume point, one Picture in Picture window across items, Dolby Vision on the software host, TrueHD on time after
+ * a seek, Atmos and DTS:X that stay with the picture after missing packets, CEA-708 captions and fewer requests for
+ * seeks in MKVs without Cues. Before it, the fork's `main` (89cda4a4) was upstream's main (b6c9c1bb, unreleased)
+ * merged into the fork's commits. In it, an MKV without Cues resumes and seeks by its clusters' timestamps
  * rather than reading the file up to the target (AE#1320), and Fill or a zoom keeps the line-art scaler on an upscaled
  * title. `LoadOptions.upscaleYieldsToAtmos`, off, is new and the app doesn't use it. Before it, the fork's `main`
  * (53112c2d) was upstream's main (d387daa7, unreleased) merged into the fork's commits. In it, a Dolby Vision title that plays on the software player, as one
@@ -105,7 +109,7 @@ let package = Package(
         .library(name: "AetherHost", targets: ["AetherHost"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/mickey2266/AetherEngine", revision: "89cda4a4600edb7651880106ff609b643931f63e",
+        .package(url: "https://github.com/mickey2266/AetherEngine", revision: "96973c6dae896c9c059090435dafa72f3fb0c0e5",
                  traits: ["TrueHDObjectAudio", "DTSXObjectAudio", "DolbyVisionFelCurves", "BitstreamMediaClock"]),
     ],
     targets: [
