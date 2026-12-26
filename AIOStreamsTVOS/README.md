@@ -393,10 +393,10 @@ What changed from the WebKit builds, on this branch:
   Up from the top entry, but not a held Up. The keyboard types into the field as it goes (`tvos-keyboard`).
   The keyboard's own presses come on to the app's screen as well, and OK on a key picked the first result: while
   anything is over the page, the page gets no presses (`MainViewController.isCovered`).
-- **Custom CSS off** (`App/Web/CustomCSS.swift`): the renderer shows one page a launch, so in place of the WebKit
-  app's Reload without custom CSS, the app menu has "Turn off custom CSS", from the next launch until it's turned
-  back on there. A launch that ends before its page has run 20 s turns it off for the next, which says so; leaving
-  the app in that time doesn't count.
+- **Reload without custom CSS** (`App/Web/CustomCSS.swift`): the app menu's, as the official app's: the page is stopped
+  and started again in the running app, at the web app's `?safe` address (`MainViewController.restartPage`), for this
+  visit; then it's "Reload with custom CSS". A launch that ends before its page has run 20 s with custom CSS turns it off
+  for the next ones, which the first says, until it's reloaded with; leaving the app in that time doesn't count.
 - **Font from a link** (Settings > Subtitles, `patches/web/0178-tvos-subtitle-font-from-a-link.patch`) stands in for the
   page's Font file, which needs a file picker tvOS doesn't have. The page downloads the link itself, as the renderer
   holds its requests to no CORS, where the WebKit app's scheme handler did: http or https, a `.ttf` or `.otf` by its
@@ -1017,8 +1017,9 @@ Earlier versions of the app kept a copy of their own. The first launch after one
 older renderer page held if a WebKit build wrote it, so you stay signed in, and then deletes it (`StorageHandover`).
 The app menu's report shows how many keys were handed over at this launch.
 
-**Reset the app's data** in the app menu clears the page's storage, and the renderer's copy with it. Close the
-app and open it again afterwards: the renderer shows one page a launch.
+**Reset the app's data** in the app menu stops the page, deletes its storage, the renderer's copy of it, the subtitle
+font and the Top Shelf's titles, empties the torrent and usenet engine's disk cache, and starts the page again, signed
+out. There's no need to close the app.
 
 ## External players
 

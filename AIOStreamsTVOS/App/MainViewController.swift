@@ -76,6 +76,8 @@ final class MainViewController: UIViewController, PressWatcher {
         SubtitleFontFile.shared.restore()
 
         startPlayer()
+        cssNoticeDue = CustomCSS.endedLastLaunch()
+        cssOff = CustomCSS.off
         startPage()
         // Once a launch: not as the app comes back from the background.
         UpdateCheck.newer(than: Identity.version) { [weak self] version in
@@ -105,14 +107,14 @@ final class MainViewController: UIViewController, PressWatcher {
         }
     }
 
-    /// The page, once a launch: the renderer shows one page for the life of its view.
+    /// The page, as the app launches and after each `stopPage`.
     private func startPage() {
         guard let page, !page.started else { return }
         connected = false
         linksReady = false
         status.isHidden = true
-        cssNoticeDue = CustomCSS.begin()
-        cssOff = CustomCSS.off
+        pageStarts += 1
+        if !cssOff { CustomCSS.starting() }
         page.start(startScript: RendererBridge.make(
             version: "\(Identity.version)-tvos",
             device: Identity.device,
@@ -124,10 +126,51 @@ final class MainViewController: UIViewController, PressWatcher {
         focusPage()
     }
 
-    /// This launch's page started with custom CSS off (CustomCSS).
+    /// Ends the page, with what it had the app doing: its video, the Search page's keys, a press held on it.
+    private func stopPage() {
+        guard let page, page.started else { return }
+        releasePagePresses()
+        input.interrupt()
+        input.forgetPresses()
+        repeatInFlight = false
+        closeSearchScreen()
+        // The hole in the page goes before the video, which can take a while to close.
+        stage.stopped()
+        stage.place(nil)
+        player?.close()
+        view.backgroundColor = .black
+        page.stop()
+        connected = false
+        linksReady = false
+        pageReady = false
+        // Stopped on purpose, so the app ending from here on isn't the theme's doing.
+        CustomCSS.settled()
+    }
+
+    /**
+     * Starts the page afresh in the running app, as the official app does. `between` runs with no page there, once
+     * what the last one saved as it stopped is written. The page itself has the engine close the last one's streams
+     * as it loads.
+     */
+    private func restartPage(customCSS: Bool, between: @escaping @MainActor () -> Void = {}) {
+        EngineLogBook.note("[renderer] restarting the page, custom CSS \(customCSS ? "on" : "off")")
+        stopPage()
+        cssOff = !customCSS
+        cssNoticeDue = false
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                between()
+                self?.startPage()
+            }
+        }
+    }
+
+    /// The page was started with custom CSS off (CustomCSS).
     private var cssOff = false
     /// It's off as the last launch ended while its page started: said once this one is up.
     private var cssNoticeDue = false
+    /// How many pages this launch has started, to tell one's wait to settle (CustomCSS) from the next one's.
+    private var pageStarts = 0
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
         if let searchScreen { return [searchKeysActive ? searchScreen.controller : searchHold] }
@@ -389,18 +432,17 @@ final class MainViewController: UIViewController, PressWatcher {
         let report = appReport()
         let held = AetherPlayer.heldSourceConnection
         let priming = AudioOutput.primerEnabled
-        let withoutCSS = CustomCSS.off
+        let withoutCSS = cssOff
         let menu = AppMenu(title: "AIOStreams", text: report, actions: [
             AppMenu.Action(title: "Open the log on a phone…", destructive: false) { [weak self] in
                 self?.shareLog(report)
             },
             AppMenu.Action(title: "Play a test video…", destructive: false) { [weak self] in self?.askTestVideo() },
-            // The page reads it as it starts, once a launch.
-            AppMenu.Action(title: withoutCSS ? "Turn custom CSS back on" : "Turn off custom CSS", destructive: false) {
+            // Without it for this visit; with it again, for the next launches too (CustomCSS).
+            AppMenu.Action(title: "Reload \(withoutCSS ? "with" : "without") custom CSS", destructive: false) {
                 [weak self] in
-                CustomCSS.off = !withoutCSS
-                self?.flashStatus("Custom CSS is \(withoutCSS ? "on" : "off") from the next launch. "
-                    + "Close the app and open it again.")
+                if withoutCSS { CustomCSS.off = false }
+                self?.restartPage(customCSS: withoutCSS)
             },
             AppMenu.Action(title: held ? "Use ranged source requests" : "Hold one source connection", destructive: false) {
                 [weak self] in
@@ -473,27 +515,24 @@ final class MainViewController: UIViewController, PressWatcher {
 
     /**
      * Signs out and forgets the servers and settings: the app's copy of the page's storage, the page's own
-     * storage, and what the torrent and usenet engine kept. The renderer shows one page a launch, so the
-     * page starts again empty at the next launch, which the notice asks for.
+     * storage and subtitle font, the Top Shelf's titles, and what the torrent and usenet engine kept. The page then
+     * starts again, empty.
      */
     private func confirmReset() {
         let confirm = UIAlertController(
             title: "Reset the app's data?",
-            message: "This signs you out and forgets your servers and settings on this Apple TV. "
-                + "Close the app and open it again afterwards.",
+            message: "This signs you out and forgets your servers and settings on this Apple TV.",
             preferredStyle: .alert
         )
         confirm.addAction(UIAlertAction(title: "Reset", style: .destructive) { [weak self] _ in
-            guard let self else { return }
-            StorageHandover.done()
             CustomCSS.off = false
-            // The page runs on until the app is closed, and nothing it still writes may be there at the next launch.
-            self.page?.evaluate(
-                "try{localStorage.clear();Storage.prototype.setItem=function(){}}catch(e){}"
-            )
-            EngineStreams.shared.reset()
-            self.flashStatus("The app's data is reset. Close the app and open it again.")
-            self.focusPage()
+            self?.restartPage(customCSS: true) {
+                StorageHandover.done()
+                RendererPage.clearSaved()
+                try? SubtitleFontFile.shared.keep(name: nil, base64: nil)
+                TopShelf.publish(["items": [Message]()])
+                EngineStreams.shared.reset()
+            }
         })
         confirm.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in
             self?.focusPage()
@@ -584,12 +623,15 @@ final class MainViewController: UIViewController, PressWatcher {
             if !pageReady {
                 pageReady = true
                 offerUpdate()
-                DispatchQueue.main.asyncAfter(deadline: .now() + CustomCSS.settles) { CustomCSS.settled() }
+                let start = pageStarts
+                DispatchQueue.main.asyncAfter(deadline: .now() + CustomCSS.settles) { [weak self] in
+                    if self?.pageStarts == start { CustomCSS.settled() }
+                }
             }
             if cssNoticeDue {
                 cssNoticeDue = false
                 flashStatus("The app closed last time as the page started, so custom CSS, if any, is off for now.\n"
-                    + "Turn it back on in the app menu (hold Play/Pause).", seconds: 10)
+                    + "Fix or clear it in Settings, then hold Play/Pause to reload with it.", seconds: 10)
             }
         case "tvos-repeated":
             repeatInFlight = false

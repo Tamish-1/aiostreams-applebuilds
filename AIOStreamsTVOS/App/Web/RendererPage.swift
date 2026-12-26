@@ -18,7 +18,8 @@ enum RendererLog {
  * its messages reach the app.
  *
  * The renderer runs no script the app hands it: the app's calls into the page (`window.__aioReceive(...)`
- * and the like) go as messages, which the bridge runs (`evaluate`). It shows the page once a launch.
+ * and the like) go as messages, which the bridge runs (`evaluate`). A page can be stopped and another started in
+ * its place, as the official app does (`stop`).
  */
 final class RendererPage: NSObject, RendererViewListener {
     let view = RendererView(frame: UIScreen.main.bounds)
@@ -88,6 +89,31 @@ final class RendererPage: NSObject, RendererViewListener {
         view.startFolder(root.path, address: address, port: RendererBridge.port, startScript: startScript)
     }
 
+    /// Ends the page, for another to start. The renderer saves the page's storage and waits for the page's thread; what
+    /// that sends the main thread, the app's copy of the storage among it, comes on its next turn, so the next page
+    /// and `clearSaved` wait for that.
+    @MainActor func stop() {
+        guard started else { return }
+        started = false
+        fastScroll = nil
+        view.stop()
+        // The renderer adds its views again with each start.
+        view.subviews.forEach { $0.removeFromSuperview() }
+    }
+
+    /// Deletes what the renderer keeps of the page, between a page's stop and the next one's start: its storage and
+    /// databases, the copy of the storage in the app's settings, and the pictures (the renderer's `apple/RendererView.m`).
+    static func clearSaved() {
+        for folder in ["page", "renderer"] {
+            let url = AppFolders.caches.appendingPathComponent(folder, isDirectory: true)
+            guard FileManager.default.fileExists(atPath: url.path) else { continue }
+            do { try FileManager.default.removeItem(at: url) } catch {
+                EngineLogBook.note("[renderer] couldn't delete the page's \(folder) folder: \(error.localizedDescription)")
+            }
+        }
+        UserDefaults.standard.removeObject(forKey: "renderer.storage")
+    }
+
     /// Runs `script` in the page, through the bridge.
     func evaluate(_ script: String) {
         guard started, let json = JSON.string(["__aioEval": script]) else { return }
@@ -112,17 +138,20 @@ final class RendererPage: NSObject, RendererViewListener {
     // MARK: RendererViewListener, on the main thread
 
     func rendererDidReceiveMessage(_ message: String) {
+        // A stopped page's last messages aren't the next one's.
+        guard started else { return }
         guard let parsed = try? JSONSerialization.jsonObject(with: Data(message.utf8)) as? Message else { return }
         counted[parsed["type"] as? String ?? "?", default: 0] += 1
         onMessage?(parsed)
     }
 
     func rendererDidOpenLink(_ link: String) {
-        guard let url = URL(string: link) else { return }
+        guard started, let url = URL(string: link) else { return }
         onOpenLink?(url)
     }
 
     func rendererDidFail(_ reason: String) {
+        guard started else { return }
         EngineLogBook.note("[renderer] can't show the page: \(reason)")
         onFailed?(reason)
     }

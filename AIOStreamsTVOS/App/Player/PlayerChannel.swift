@@ -44,6 +44,13 @@ final class PlayerChannel: PlayerListener {
     /// The page has loaded, or loaded again, with nothing of the last one's.
     func pageLoaded() { player.pageASS.setReady(false) }
 
+    /// The page is stopped, and can't close its video itself.
+    func close() {
+        resumeAsked = false
+        for type in ["player-stop", "player-warm", "now-playing"] { _ = handle(type, [:]) }
+        player.framed(false)
+    }
+
     /// A file is loaded, playing or paused.
     var playing: Bool { loaded }
 

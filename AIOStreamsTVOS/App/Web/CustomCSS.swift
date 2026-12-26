@@ -1,10 +1,10 @@
 import Foundation
 
 /**
- * Whether the page starts with custom CSS off: every theme, community CSS item and the server's CSS, by the web app's
- * own `?safe`. The renderer shows one page a launch and runs in the app's process, so this is kept for the next launch:
- * a theme that hides the page is turned off from the app menu, and one that ends the app as the page starts is turned
- * off by the launch after. It stays off until the app menu turns it back on, or the app's data is reset.
+ * Custom CSS off, by the web app's own `?safe`: every theme, community CSS item and the server's CSS. The app menu's
+ * Reload without custom CSS is for the visit alone, as in the official app (MainViewController). What's kept here is
+ * for a theme that ends the app as the page starts, as the renderer runs in the app's process: the launch after starts
+ * without it, and so do the next ones, until the app menu's Reload with custom CSS or a reset of the app's data.
  */
 enum CustomCSS {
     private static let offKey = "css.off", startingKey = "css.pageStarting"
@@ -16,17 +16,24 @@ enum CustomCSS {
         set { UserDefaults.standard.set(newValue, forKey: offKey) }
     }
 
-    /// Before the page starts. True when the last launch ended as its page started, with custom CSS on: it's off from now.
-    static func begin() -> Bool {
-        let ended = UserDefaults.standard.bool(forKey: startingKey) && !off
-        if ended { off = true }
+    /// Once a launch, before its first page. True when the last launch ended as a page started with custom CSS: it's
+    /// off from now.
+    static func endedLastLaunch() -> Bool {
+        guard UserDefaults.standard.bool(forKey: startingKey) else { return false }
+        settled()
+        guard !off else { return false }
+        off = true
+        return true
+    }
+
+    /// Before a page starts with custom CSS.
+    static func starting() {
         UserDefaults.standard.set(true, forKey: startingKey)
         // Written now, as a page that ends the app gives no later chance.
         UserDefaults.standard.synchronize()
-        return ended
     }
 
-    /// The page has started, or the user left the app first: this launch's end says nothing of the theme.
+    /// The page has started, was stopped, or the user left the app first: this launch's end says nothing of the theme.
     static func settled() {
         UserDefaults.standard.set(false, forKey: startingKey)
     }
