@@ -613,8 +613,9 @@ enum RendererBridge {
    *   scrolling with the page;
    * - 'sidebar' (toward it from the keys' first key, or from the results beside it): the keys fade, as it opens over them;
    * - 'tabs' (Up from the keys, or from the results beside the grid): the keys stay;
-   * - 'cover', a menu or dialog over the page: the keys, which tvOS draws over the whole page, fade if it lies where
-   *   they are, and stay if it's clear of them, as a result's menu mostly is (`coverKeys`).
+   * - 'cover', a menu or dialog over the page: the keys, which tvOS draws over the whole page, fade for any dialog,
+   *   and for a menu that lies where they are; they stay for one that's clear of them, as a result's mostly is
+   *   (`coverKeys`).
    * Up from the results' top row (linear) or toward the keys from their first column (grid), away from the sidebar, Down
    * from the tabs, or Back from the results or the sidebar gives it back to the keys, and the page goes to its top,
    * where they are. Away from a sidebar the results opened goes back to them instead.
@@ -660,24 +661,30 @@ enum RendererBridge {
     if (keysLayout !== 'grid') return r.top < keysBottom - scrolledBy();
     return keysSide === 'right' ? r.right > window.innerWidth - keysEdge : r.left < keysEdge;
   }
-  /** Whether any menu or dialog open lies over the keys: one can open from another, as a playlist's Delete does. */
+  var DIALOGS = '[role="dialog"], [role="alertdialog"]';
+  /** A dialog takes the whole page, wherever it lies; a menu only what it lies over. */
+  function hidesKeys(el) {
+    return el.matches(DIALOGS) || overKeys(el);
+  }
+  /** Whether any menu or dialog open has the keys fade: one can open from another, as a playlist's Delete does. */
   function keysCovered() {
     return Array.prototype.some.call(document.querySelectorAll(COVERS), function (el) {
       // A page's own lists aren't over it, nor are those of a page kept hidden behind.
-      return !el.closest('[data-page]') && el.getClientRects().length > 0 && overKeys(el);
+      return !el.closest('[data-page]') && el.getClientRects().length > 0 && hidesKeys(el);
     });
   }
   var coverSeen = null;
   /**
    * Looked at once it's placed and once it has opened out, for each menu, as one can open from another. As it takes
-   * focus it's still at the screen's corner, which would have the keys go and come back.
+   * focus it's still at the screen's corner, which would have the keys go and come back. A dialog has them go at once.
    */
   function coverKeys(el) {
     coverSeen = el;
-    if (pageFocus !== 'cover') setPageFocus('cover', false);
+    if (el.matches(DIALOGS)) setPageFocus('cover', true);
+    else if (pageFocus !== 'cover') setPageFocus('cover', false);
     [50, 300].forEach(function (wait) {
       setTimeout(function () {
-        if (searchScreen && pageFocus === 'cover' && coverSeen === el) setPageFocus('cover', overKeys(el) || keysCovered());
+        if (searchScreen && pageFocus === 'cover' && coverSeen === el) setPageFocus('cover', hidesKeys(el) || keysCovered());
       }, wait);
     });
   }

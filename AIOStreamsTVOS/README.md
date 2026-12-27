@@ -446,10 +446,10 @@ What changed from the WebKit builds, on this branch:
     into a scroll view, which the renderer's focus grid is, so on Search a plain view (`FocusHold`) has it instead.
   - **The top bar** scrolls off with the page, as on the web app's other pages. What fits on the first screen is reached
     without the page moving, so it stays level with the keyboard's field until then (`keepAtTop`).
-  - **Menus and dialogs:** tvOS draws its keyboard over the whole page, so the keys fade for one that lies where they
-    are, and stay for one that's clear of them, as a result's menu mostly is.
-    One that opens from another, as a playlist's Delete does from the Playlists panel, leaves them faded while either lies
-    over them.
+  - **Menus and dialogs:** tvOS draws its keyboard over the whole page, so the keys fade for any dialog, as Add to
+    playlist, wherever it lies, and for a menu that lies where they are. They stay for a menu that's clear of them, as a
+    result's mostly is. One that opens from another, as a playlist's Delete does from the Playlists panel, leaves them
+    faded while either has them so.
   - **Another Search page:** the Search tab, pressed on Search, opens a new one over it, and Back takes it off. The keys
     that are open go on in it (`moveKeys`).
   - **Another field's keyboard:** tvOS has one keyboard, so while a playlist's name is typed over Search the search's keys

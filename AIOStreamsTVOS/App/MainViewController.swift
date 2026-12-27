@@ -645,7 +645,7 @@ final class MainViewController: UIViewController, PressWatcher {
             NSLog("[search] remote: %@", message.text("owner") ?? "keys")
             // Who has the remote on the Search page: its results, its navigation, something over it, or the keys.
             switch message.text("owner") {
-            // "menu" is one clear of the keys, "cover" one that lies where they are.
+            // "menu" is one clear of the keys, "cover" a dialog, or a menu that lies where they are.
             case "results", "tabs", "menu": searchToPage(covered: false, up: searchUp(message))
             case "sidebar", "cover": searchToPage(covered: true, up: searchUp(message))
             default:
