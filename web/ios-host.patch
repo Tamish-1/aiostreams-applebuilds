@@ -1636,7 +1636,7 @@ index ff9c6fb18..5f17f39e6 100644
          p.kind = p.swipe ? 'levels' : 'none';
        } else {
 diff --git a/packages/web/src/features/player/live.tsx b/packages/web/src/features/player/live.tsx
-index 8cf7907fa..93168dd09 100644
+index 8cf7907fa..05bd65071 100644
 --- a/packages/web/src/features/player/live.tsx
 +++ b/packages/web/src/features/player/live.tsx
 @@ -19,6 +19,7 @@ import { party } from '@/lib/party/party';
@@ -1647,7 +1647,7 @@ index 8cf7907fa..93168dd09 100644
  import type { BaseItemDto } from '@/lib/jellyfin/types';
  import { ChannelList, useRowSchedules } from '@/features/live-tv/channel-list';
  
-@@ -128,29 +129,51 @@ export function useBehindLive(player: PlayerController) {
+@@ -128,29 +129,58 @@ export function useBehindLive(player: PlayerController) {
      if (reconnecting) join();
    }, [reconnecting, join]);
    const now = useNow(1000, pausedAt !== null);
@@ -1682,6 +1682,13 @@ index 8cf7907fa..93168dd09 100644
 +const WINDOW_BEHIND_MS = 15_000;
 +
 +/**
++ * Over the seek bar, whose own room for a finger reaches up across most of this row and took the
++ * presses meant for these, and with room around them that makes each 44 px tall (iOS app).
++ */
++const PRESSABLE =
++  "relative z-10 before:absolute before:-inset-x-2 before:-bottom-2 before:-top-4 before:content-['']";
++
++/**
 + * In place of the seek bar: the programme on now, and how far it has aired. A
 + * channel the player keeps a rewind window of shows a seek bar over that window
 + * in place of the programme's progress (`seekBar`).
@@ -1705,7 +1712,28 @@ index 8cf7907fa..93168dd09 100644
    const from = programme?.StartDate ? airTime(programme.StartDate) : null;
    const to = programme?.EndDate ? airTime(programme.EndDate) : null;
    return (
-@@ -203,14 +226,16 @@ export function LiveBar({
+@@ -166,7 +196,7 @@ export function LiveBar({
+           onClick={onGoLive}
+           className={cn(
+             'flex flex-none items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide',
+-            behind ? 'bg-white/20 hover:bg-white/30' : 'bg-red-600'
++            behind ? ['bg-white/20 hover:bg-white/30', PRESSABLE] : 'bg-red-600'
+           )}
+         >
+           <span
+@@ -191,7 +221,10 @@ export function LiveBar({
+           <button
+             type="button"
+             data-ui="live-from-start"
+-            className="flex-none rounded-md bg-white/20 px-2 py-0.5 text-xs font-semibold hover:bg-white/30"
++            className={cn(
++              'flex-none rounded-md bg-white/20 px-2 py-0.5 text-xs font-semibold hover:bg-white/30',
++              PRESSABLE
++            )}
+             onClick={() => channel.fromStart(programme!)}
+           >
+             <Trans>From the start</Trans>
+@@ -203,14 +236,16 @@ export function LiveBar({
            </span>
          )}
        </div>
