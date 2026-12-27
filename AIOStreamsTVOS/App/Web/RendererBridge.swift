@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /**
  * The bridge between the page in AIOStreams' renderer and the app: `window.aiostreamsApp`, protocol 2,
@@ -31,6 +32,7 @@ enum RendererBridge {
             .replacingOccurrences(of: "__VERSION__", with: literal(version))
             .replacingOccurrences(of: "__DEVICE__", with: literal(device))
             .replacingOccurrences(of: "__DEVICE_ID__", with: literal(deviceId))
+            .replacingOccurrences(of: "__SYSTEM_VERSION__", with: literal(UIDevice.current.systemVersion))
             .replacingOccurrences(of: "__HOURS24__", with: hours24 ? "true" : "false")
             .replacingOccurrences(of: "__SUBTITLE_FONT__", with: subtitleFont ? "true" : "false")
             .replacingOccurrences(of: "__HANDOVER_REPLACES__", with: handover?.replaces == true ? "true" : "false")
@@ -173,7 +175,10 @@ enum RendererBridge {
   window.aiostreamsApp = Object.freeze({
     protocol: 2,
     version: __VERSION__,
-    platform: 'android',
+    // The page's own Apple TV host (tvos.ts), as upstream's Apple TV app is, with this app's parts in
+    // patches/web/0200. `appleTv` below tells this app from upstream's.
+    platform: 'tvos',
+    systemVersion: __SYSTEM_VERSION__,
     tv: true,
     voice: false,
     gamepadButtons: true,
@@ -205,7 +210,7 @@ enum RendererBridge {
         'night-mode',
         'audio-delay',
         'dolby-digital',
-        'hdr-subtitle-brightness',
+        // The page's tvOS host adds hdr-subtitle-brightness itself.
       ],
     },
     torrents: true,
@@ -1397,7 +1402,7 @@ enum RendererBridge {
     (document.head || document.documentElement).appendChild(fonts);
   } catch (error) {}
 
-  // A hook for custom CSS written for this app alone, as the page poses as the Android TV app (`data-host`).
+  // A hook for custom CSS written for this app alone, beside the page's own `data-host`.
   try {
     document.documentElement.setAttribute('data-tvos', '');
   } catch (error) {}

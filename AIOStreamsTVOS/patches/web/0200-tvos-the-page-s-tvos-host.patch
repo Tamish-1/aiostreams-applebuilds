@@ -1,0 +1,243 @@
+diff --git a/packages/web/src/bridge/index.ts b/packages/web/src/bridge/index.ts
+index 923f84dfb..35e372867 100644
+--- a/packages/web/src/bridge/index.ts
++++ b/packages/web/src/bridge/index.ts
+@@ -36,9 +36,8 @@ export interface AppFacts {
+   /** The system's 12- or 24-hour clock, where the app can tell. */
+   hours24?: boolean;
+   /**
+-   * The Apple TV app (AIOStreamsTVOS), which says it is the Android app on a TV but plays with
+-   * AetherEngine. It declares its player's settings (`player`), and has no Android app section:
+-   * no updates of the Android app's kind (`androidHost.updates`).
++   * The Apple TV app (AIOStreamsTVOS) rather than upstream's: the page's tvOS host (`tvosHost`)
++   * with this app's own credits, catalog and community site version.
+    */
+   appleTv?: boolean;
+   /** Whether the Apple TV app still has the subtitle font it was given (AIOStreamsTVOS). */
+diff --git a/packages/web/src/lib/community/index.ts b/packages/web/src/lib/community/index.ts
+index 663d85682..cee0f005d 100644
+--- a/packages/web/src/lib/community/index.ts
++++ b/packages/web/src/lib/community/index.ts
+@@ -30,9 +30,9 @@ export interface CheckResult {
+ /** The app's own release in the apps; the server's in a browser. */
+ export function appTag(serverTag: string | null): string | null {
+   const app = currentHost().app;
+-  // The Apple TV app poses as the Android TV app, with a version of its own the site can't compare
+-  // with Android's: it sends the Android release its web code ships in, set at build time, where the
+-  // build has one (AIOStreamsTVOS).
++  // The Apple TV app has a version of its own the site can't compare with the official Apple apps':
++  // it sends the Apple release its web code ships in, set at build time, where the build has one
++  // (AIOStreamsTVOS).
+   const version = appleTv() && __APP_VERSION__ ? __APP_VERSION__ : app?.version;
+   return app && version ? `${app.release}-v${version}` : serverTag;
+ }
+diff --git a/packages/web/src/lib/hosts/shell/android.ts b/packages/web/src/lib/hosts/shell/android.ts
+index 803c9d167..914c7632f 100644
+--- a/packages/web/src/lib/hosts/shell/android.ts
++++ b/packages/web/src/lib/hosts/shell/android.ts
+@@ -1,9 +1,7 @@
+ import { t } from '@lingui/core/macro';
+ import { onSettingsChange, settings, type PlayerEngine } from '@/lib/settings';
+ import { appHost, appNowPlaying, appWatchNext } from './app-host';
+-import { appBridge, appRenderer, appleTv, ask } from './bridge';
+-import { restoreLinkedFont } from './tvos-font';
+-import { tvText } from './tvos-text';
++import { appBridge, appRenderer, ask } from './bridge';
+ import { shellCrashReports } from './reports';
+ import { shellDownloads } from './downloads';
+ import { leaveOnSecondBack } from './leave';
+@@ -15,7 +13,6 @@ import {
+   followPhoneApp,
+ } from './mobile';
+ import { shellStreams, ifEngine } from './streams';
+-import { withPageAss } from './page-ass';
+ import { appEngine, keepSubtitleFont, setEngine } from './player';
+ import { shellUpdates } from './updates';
+ import { resolveYouTube } from './youtube';
+@@ -41,7 +38,6 @@ export function setupAndroid(): () => void {
+     bridge?.send({ type: 'player-engine', name: engine });
+   };
+   sendEngine();
+-  if (appleTv()) void restoreLinkedFont();
+   const unsubscribeSettings = onSettingsChange(sendEngine);
+   // Android 14 on reports a remote's Back key as a swipe starting.
+   const unfollow = followPhoneApp(!bridge?.tv);
+@@ -94,8 +90,6 @@ export const removeMpvShader = (name: string) =>
+ export const saveMpvConfig = (text: string) =>
+   mpvConfig({ type: 'mpv-config-save', text });
+ 
+-const androidUpdates = shellUpdates(true);
+-
+ export const androidHost = appHost({
+   name: 'android-app',
+   get app() {
+@@ -104,18 +98,10 @@ export const androidHost = appHost({
+     return {
+       id: tv ? 'android-tv' : 'android',
+       get label() {
+-        // The Apple TV app's own name, in its own catalog (`tvText`, AIOStreamsTVOS).
+-        return appleTv() ? tvText('about.tvosApp') : t`Android app`;
++        return t`Android app`;
+       },
+-      // How the server lists sign-ins. The Apple TV app says it is the Android app on a TV (see
+-      // `AppFacts.appleTv`), but is named as itself.
+-      /* eslint-disable lingui/no-unlocalized-strings -- names the server lists devices by */
+-      clientName: appleTv()
+-        ? 'AIOStreams Apple TV'
+-        : tv
+-          ? 'AIOStreams Android TV'
+-          : 'AIOStreams Android',
+-      /* eslint-enable lingui/no-unlocalized-strings */
++      // eslint-disable-next-line lingui/no-unlocalized-strings -- how the server lists sign-ins
++      clientName: tv ? 'AIOStreams Android TV' : 'AIOStreams Android',
+       version: bridge?.version,
+       release: 'android',
+       system: 'android',
+@@ -128,16 +114,9 @@ export const androidHost = appHost({
+   get tv() {
+     return appBridge()?.tv === true;
+   },
+-  // tvOS has no files to pick from (AIOStreamsTVOS).
+-  get noFilePicker() {
+-    return appleTv();
+-  },
+   device: () => ({ id: appBridge()?.deviceId, name: appBridge()?.device }),
+-  player: withPageAss(appEngine),
+-  // The Apple TV app has no updates of the Android app's: no section for it (AIOStreamsTVOS).
+-  get updates() {
+-    return appleTv() ? undefined : androidUpdates;
+-  },
++  player: appEngine,
++  updates: shellUpdates(true),
+   crashReports: shellCrashReports,
+   nowPlaying: appNowPlaying,
+   returnLinks: true,
+@@ -148,18 +127,6 @@ export const androidHost = appHost({
+   get keyboardPans() {
+     return !appRenderer().active;
+   },
+-  // The Apple TV app's tab in Settings: its full log, as a QR code to open on a phone, as the app
+-  // menu's Open the log on a phone does (AIOStreamsTVOS).
+-  get settings() {
+-    return appleTv()
+-      ? {
+-          label: tvText('about.tvosApp'),
+-          description: tvText('app.description'),
+-          help: tvText('app.logHelp'),
+-          open: () => appBridge()?.send({ type: 'tvos-open-log' }),
+-        }
+-      : undefined;
+-  },
+   // A TV has little storage and is always online.
+   get downloads() {
+     return appBridge()?.tv ? undefined : androidDownloads;
+diff --git a/packages/web/src/lib/hosts/shell/index.ts b/packages/web/src/lib/hosts/shell/index.ts
+index 8ec8e3c3a..c8783e50a 100644
+--- a/packages/web/src/lib/hosts/shell/index.ts
++++ b/packages/web/src/lib/hosts/shell/index.ts
+@@ -13,7 +13,7 @@ import {
+ import { desktopHost, setupDesktop } from './desktop';
+ import { iosHost, setupIos } from './ios';
+ import { tizenAppHost, webosAppHost } from './tv';
+-import { tvosHost } from './tvos';
++import { setupTvos, tvosHost } from './tvos';
+ import { playerSettings } from './player';
+ import { engineSettings } from './streams';
+ import { onUpscalingChange } from '@/lib/playback/upscaling';
+@@ -60,7 +60,9 @@ export function ShellSetup() {
+           ? setupDesktop()
+           : host === iosHost
+             ? setupIos()
+-            : () => {};
++            : host === tvosHost
++              ? setupTvos()
++              : () => {};
+     shell.send({ type: 'player-sync' });
+     return () => {
+       unsubscribeSettings();
+diff --git a/packages/web/src/lib/hosts/shell/tvos.ts b/packages/web/src/lib/hosts/shell/tvos.ts
+index 4696f1bae..77a2cb9fa 100644
+--- a/packages/web/src/lib/hosts/shell/tvos.ts
++++ b/packages/web/src/lib/hosts/shell/tvos.ts
+@@ -1,12 +1,21 @@
+ import { t } from '@lingui/core/macro';
+-import { youTubeResolver } from '@/lib/hosts/youtube';
+ import { appHost, appNowPlaying, appWatchNext } from './app-host';
+-import { appBridge, appPlayer } from './bridge';
++import { appBridge, appPlayer, appleTv } from './bridge';
+ import { leaveOnSecondBack } from './leave';
+-import { appEngine } from './player';
++import { appSaveFile } from './mobile';
++import { appEngine, keepSubtitleFont } from './player';
++import { withPageAss } from './page-ass';
+ import { shellCrashReports } from './reports';
+ import { ifEngine, shellStreams } from './streams';
+-import { withFedSubtitles } from './fed-subtitles';
++import { restoreLinkedFont } from './tvos-font';
++import { tvText } from './tvos-text';
++import { resolveYouTube } from './youtube';
++
++/** The page's start in the Apple TV app (AIOStreamsTVOS): the subtitle font from a link comes back. */
++export function setupTvos(): () => void {
++  if (appleTv()) void restoreLinkedFont();
++  return () => {};
++}
+ 
+ export const tvosHost = appHost({
+   name: 'tvos',
+@@ -33,19 +42,36 @@ export const tvosHost = appHost({
+     version: appBridge()?.systemVersion ?? '',
+     model: appBridge()?.device ?? '',
+   }),
+-  player: withFedSubtitles(appEngine),
++  // The app's ASS lines, drawn by the renderer's libass in the page (AIOStreamsTVOS).
++  player: withPageAss(appEngine),
+   get playerOptions() {
+     return [...appPlayer().options, 'hdr-subtitle-brightness' as const];
+   },
+   get streams() {
+     return ifEngine(shellStreams);
+   },
+-  resolveYouTube: youTubeResolver((url, init) => fetch(url, init), {
+-    codecs: ['avc1', 'mp4a'],
+-  }),
++  // The app finds a trailer's stream itself, as the Android app does (AIOStreamsTVOS).
++  resolveYouTube,
+   crashReports: shellCrashReports,
+   nowPlaying: appNowPlaying,
+-  watchNext: appWatchNext({ imageWidth: 1096, hasRows: true }),
++  // Continue Watching and Next Up as the app's Top Shelf has always been sent them (AIOStreamsTVOS).
++  watchNext: appWatchNext({ imageWidth: 400, hasRows: false }),
++  // The page's subtitle font file, which the app registers for its player (AIOStreamsTVOS).
++  subtitleFont: keepSubtitleFont,
++  // The crash dialog's Save report, which the app opens on a phone (AIOStreamsTVOS).
++  saveFile: appSaveFile,
++  // The Apple TV app's tab in Settings: its full log, as a QR code to open on a phone, as the app
++  // menu's Open the log on a phone does (AIOStreamsTVOS).
++  get settings() {
++    return appleTv()
++      ? {
++          label: tvText('about.tvosApp'),
++          description: tvText('app.description'),
++          help: tvText('app.logHelp'),
++          open: () => appBridge()?.send({ type: 'tvos-open-log' }),
++        }
++      : undefined;
++  },
+   returnLinks: true,
+   back: leaveOnSecondBack,
+   exit: () => appBridge()?.send({ type: 'exit' }),
+diff --git a/packages/web/src/lib/playback/player-choice.ts b/packages/web/src/lib/playback/player-choice.ts
+index 785a7343e..b2c65554c 100644
+--- a/packages/web/src/lib/playback/player-choice.ts
++++ b/packages/web/src/lib/playback/player-choice.ts
+@@ -149,8 +149,7 @@ migrate();
+ const PLATFORMS: readonly string[] = ['ios', 'tvos', 'android', 'macos'];
+ 
+ function platform(): Platform | null {
+-  // The Apple TV app says it is the Android app on a TV, and offers the iOS players, VLC among them, which
+-  // tvOS has too (AIOStreamsTVOS).
++  // The Apple TV app offers the iOS players, VLC among them, which tvOS has too (AIOStreamsTVOS).
+   if (appleTv()) return 'ios';
+   const system = currentHost().app?.system;
+   if (system && PLATFORMS.includes(system)) return system as Platform;

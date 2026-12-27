@@ -60,17 +60,17 @@ for patch in "${patches[@]}"; do
   echo "Applied $(basename "$patch")"
 done
 
-# The Android app's release this web code ships in, from the commit's release manifest: the page poses
-# as the Android TV app, so the community site gets `android-v<that>` (patches/web/0007) rather than
-# this app's own version, which it can't compare with Android's. Empty where the manifest has none,
-# and the page then sends this app's version as before.
-android_version="$(node -e "try{const m=require(process.argv[1]);process.stdout.write(m['packages/android']||'')}catch{}" "$src/.release-please-manifest.json" 2>/dev/null || true)"
-echo "Web app's Android release: ${android_version:-unknown}"
+# The official Apple apps' release this web code ships in, from the commit's release manifest: the page
+# is the page's tvOS host, so the community site gets `apple-v<that>` (patches/web/0007) rather than
+# this app's own version, which it can't compare with the official apps'. Empty where the manifest has
+# none, and the page then sends this app's version as before.
+apple_version="$(node -e "try{const m=require(process.argv[1]);process.stdout.write(m['packages/apple']||'')}catch{}" "$src/.release-please-manifest.json" 2>/dev/null || true)"
+echo "Web app's Apple release: ${apple_version:-unknown}"
 
 (
   cd "$src"
   pnpm install --frozen-lockfile --filter '@aiostreams/web...'
-  APP_VERSION="$android_version" pnpm -F @aiostreams/web build:standalone
+  APP_VERSION="$apple_version" pnpm -F @aiostreams/web build:standalone
 )
 
 # Outside App/: macOS ignores case, so App/web would be App/Web, which holds Swift sources.

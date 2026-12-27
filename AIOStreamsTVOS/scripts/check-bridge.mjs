@@ -29,6 +29,7 @@ const script = template
   .replaceAll('__PORT__', '"aiostreamsRendererPort"')
   .replaceAll('__VERSION__', '"0"')
   .replaceAll('__DEVICE_ID__', '"device"')
+  .replaceAll('__SYSTEM_VERSION__', '"26.0"')
   .replaceAll('__DEVICE__', '"Apple TV"')
   .replaceAll('__HOURS24__', 'true')
   .replaceAll('__SUBTITLE_FONT__', 'true')

@@ -778,12 +778,15 @@ with the app open does, as nothing tells the two apart.
   the user's server: its admins don't make this app (`patches/web/0173-tvos-crash-reports-are-saved-not-sent.patch`).
   The app menu's log keeps the last crash too.
 
-### Posing as the Android TV app
+### The page's Apple TV host
 
-The web app picks its behaviour from the bridge's `platform`, and only knows `android`, `windows`,
-`macos` and `linux`. To leave the AIOStreams repo untouched, this app reports itself as the Android
-app on a TV (`platform: 'android'`, `tv: true`). That gets the TV layout, remote navigation, the
-Back behaviour and the bundled-player path. It also means:
+The web app picks its behaviour from the bridge's `platform`. This app says `tvos`, as upstream's own
+Apple TV app does, so the page uses its tvOS host (`tvos.ts`): the TV layout, remote navigation, the
+Back behaviour and AetherEngine's player settings. Until 2.0.0 it posed as the Android app on a TV
+(`platform: 'android'`), from before the page had a tvOS host. `patches/web/0200-tvos-the-page-s-tvos-host.patch`
+puts this app's own parts on the tvOS host and leaves the Android host as upstream has it: trailers that
+the app finds itself (`youtube-resolve`), the subtitle font, the crash dialog's Save, ASS lines the page
+draws (`withPageAss`), the Top Shelf's feed as it was, and the **Apple TV app** tab. It also means:
 
 - Jellyfin lists the device as **AIOStreams Apple TV** (`patches/web/0007-tvos-says-it-is-the-apple-tv-app.patch`),
   where the Android TV app is **AIOStreams Android TV**. It's the client name the server sees too
@@ -1095,7 +1098,7 @@ own, or it takes the engine's symbols.
 instead, and `AIOSTREAMS_REF=<branch, tag or commit>` picks what to fetch (by default the commit the patches are made against, `WEB_COMMIT` in the repository's `pins.env`, which the iPhone and iPad app shares). The script applies the patches in
 `patches/web/` for the build and takes them out again after it, so that repo is left as it was;
 `AIOSTREAMS_PATCHES=0` builds without them. They are described above: the TV's names,
-hidden settings, focus, scrolling and home rows (Posing as the Android TV app). A patch that no longer applies
+hidden settings, focus, scrolling and home rows (The page's Apple TV host). A patch that no longer applies
 to AIOStreams stops the build and is named, to be redone against the new code. The app menu shows the
 web app's commit and how many patches it was built with. Safari's Develop menu on a Mac can inspect
 the page.
