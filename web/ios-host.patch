@@ -38,10 +38,10 @@ index d50473a8d..9319a8791 100644
    const position = useLatest(() => player.playhead.positionMs);
    React.useEffect(
 diff --git a/packages/web/src/app/live-tv/_components/guide.tsx b/packages/web/src/app/live-tv/_components/guide.tsx
-index 013983b71..cae2bb52f 100644
+index 013983b71..8b9bc9bda 100644
 --- a/packages/web/src/app/live-tv/_components/guide.tsx
 +++ b/packages/web/src/app/live-tv/_components/guide.tsx
-@@ -6,15 +6,24 @@ import { useSession } from '@/lib/jellyfin/session';
+@@ -6,15 +6,29 @@ import { useSession } from '@/lib/jellyfin/session';
  import { posterUrl } from '@/lib/artwork/urls';
  import { airTime, clockTime } from '@/lib/format';
  import { move, runAction } from '@/lib/input';
@@ -54,7 +54,13 @@ index 013983b71..cae2bb52f 100644
 +} from '@/features/live-tv/live-tv';
  import type { BaseItemDto } from '@/lib/jellyfin/types';
  import { CachedImage } from '@/components/cached-image';
- import { OVERSCAN, useKeyFocus } from '@/features/live-tv/channel-list';
+-import { OVERSCAN, useKeyFocus } from '@/features/live-tv/channel-list';
++import {
++  OVERSCAN,
++  UNDER_BARS,
++  useKeyFocus,
++} from '@/features/live-tv/channel-list';
++import { useBarsFollow } from '@/components/shell/page-scroll';
 +import { useTouchPress, type PressPoint } from '@/hooks/use-touch-press';
  import { useOpenItemMenu } from '@/components/media/item-menu';
  
@@ -68,7 +74,7 @@ index 013983b71..cae2bb52f 100644
  const PX_PER_MINUTE = 5;
  const MINUTE = 60_000;
  const DAY = 24 * 60 * MINUTE;
-@@ -64,7 +73,9 @@ export function GuidePlaceholder({ className }: { className?: string }) {
+@@ -64,7 +78,9 @@ export function GuidePlaceholder({ className }: { className?: string }) {
            >
              <span className="w-8 flex-none" />
              <div className="h-10 w-16 flex-none rounded-md bg-white/5" />
@@ -79,7 +85,7 @@ index 013983b71..cae2bb52f 100644
            </div>
            {PLACEHOLDER_ROWS[i % PLACEHOLDER_ROWS.length].map((length, j) => (
              <div
-@@ -137,6 +148,8 @@ export function Guide({
+@@ -137,6 +153,8 @@ export function Guide({
    playingId,
    onFocus,
    onPlay,
@@ -88,7 +94,7 @@ index 013983b71..cae2bb52f 100644
    onRange,
    onLeaveUp,
    reminded,
-@@ -151,6 +164,10 @@ export function Guide({
+@@ -151,6 +169,10 @@ export function Guide({
    playingId?: string;
    onFocus(focus: GuideFocus): void;
    onPlay(channel: BaseItemDto, programme?: BaseItemDto): void;
@@ -99,7 +105,25 @@ index 013983b71..cae2bb52f 100644
    onRange(first: number, last: number): void;
    /** Up from the first row, which the page sends on to what is above. */
    onLeaveUp(): void;
-@@ -323,6 +340,36 @@ export function Guide({
+@@ -158,6 +180,8 @@ export function Guide({
+   className?: string;
+ }) {
+   const scroller = React.useRef<HTMLDivElement>(null);
++  const end = React.useRef<HTMLDivElement>(null);
++  useBarsFollow(scroller, COMPACT_GUIDE, total);
+   const [view, setView] = React.useState({
+     top: 0,
+     left: 0,
+@@ -238,7 +262,7 @@ export function Guide({
+     if (!el || !el.clientHeight) return;
+     const top = focus.row * ROW;
+     const margin = EDGE_ROWS * ROW;
+-    const visible = el.clientHeight - RULER;
++    const visible = el.clientHeight - RULER - (end.current?.offsetHeight ?? 0);
+     if (top - margin < el.scrollTop) el.scrollTop = Math.max(0, top - margin);
+     else if (top + ROW + margin > el.scrollTop + visible)
+       el.scrollTop = Math.ceil((top + ROW + margin - visible) / ROW) * ROW;
+@@ -323,6 +347,36 @@ export function Guide({
      );
    }
  
@@ -136,14 +160,16 @@ index 013983b71..cae2bb52f 100644
    const nowX = now >= dayStart && now < dayEnd ? xOf(now, dayStart) : null;
    return (
      <div
-@@ -337,9 +384,13 @@ export function Guide({
+@@ -337,9 +391,15 @@ export function Guide({
        aria-rowcount={total}
        // One surface with the sticky channels and times that hide what scrolls under them.
        className={cn(
 -        'over-art relative overflow-auto overscroll-contain rounded-xl bg-[--background] [scrollbar-width:thin]',
 +        'over-art relative select-none overflow-auto overscroll-contain rounded-xl bg-[--background] [scrollbar-width:thin]',
-+        // A phone held sideways scrolls the page once the guide is at its end, as the header is above it.
-+        COMPACT_GUIDE && '[@media(max-height:30rem)]:overscroll-y-auto',
++        // A phone's reaches the screen's bottom edge. Held sideways it scrolls the page once it's at its end, as
++        // the header is above it.
++        COMPACT_GUIDE &&
++          'rounded-b-none [@media(max-height:30rem)]:overscroll-y-auto',
          className
        )}
 +      // A long press opens the menu, not iOS's text selection and callout.
@@ -151,7 +177,7 @@ index 013983b71..cae2bb52f 100644
        onKeyDown={onKeyDown}
        onClick={(e) => {
          const at = pointed(e.target);
-@@ -349,12 +400,10 @@ export function Guide({
+@@ -349,17 +409,18 @@ export function Guide({
          onPlay(channel, programmeAt(schedules.get(channel.Id!), at.at));
        }}
        onContextMenu={(e) => {
@@ -167,7 +193,25 @@ index 013983b71..cae2bb52f 100644
      >
        <div
          className="relative"
-@@ -571,7 +620,12 @@ const GuideRow = React.memo(function GuideRow({
+-        // A row's room past the last, so the last rows can scroll to a whole row too.
+-        style={{ width, height: RULER + (total + 1) * ROW }}
++        // A row's room past the last, so the last rows can scroll to a whole row too; a phone has the bars'.
++        style={{
++          width,
++          height: RULER + (total + (COMPACT_GUIDE ? 0 : 1)) * ROW,
++        }}
+       >
+         <Ruler
+           dayStart={dayStart}
+@@ -382,6 +443,7 @@ export function Guide({
+           />
+         )}
+       </div>
++      {COMPACT_GUIDE && <div ref={end} className={UNDER_BARS} />}
+     </div>
+   );
+ }
+@@ -571,7 +633,12 @@ const GuideRow = React.memo(function GuideRow({
                  <span className="absolute end-1 top-1 size-2 rounded-full bg-brand-500" />
                )}
              </div>
@@ -182,7 +226,7 @@ index 013983b71..cae2bb52f 100644
              </span>
            </>
 diff --git a/packages/web/src/app/live-tv/page.tsx b/packages/web/src/app/live-tv/page.tsx
-index 7b0049d54..a38fb84c7 100644
+index 7b0049d54..cefa2d363 100644
 --- a/packages/web/src/app/live-tv/page.tsx
 +++ b/packages/web/src/app/live-tv/page.tsx
 @@ -36,6 +36,7 @@ import { lastVersions } from '@/lib/playback/sources';
@@ -216,20 +260,30 @@ index 7b0049d54..a38fb84c7 100644
  
  const WIDE = '(min-width: 1024px)';
  const OWN_GROUPS = new Set([FAVOURITES, RECENT, ALL]);
-@@ -77,6 +85,12 @@ const GUIDE_DAYS = 7;
+@@ -77,11 +85,22 @@ const GUIDE_DAYS = 7;
  /** Moving through the list waits this long before the details follow. */
  const DETAILS_DELAY_MS = 150;
  
 +/**
-+ * The guide's height on a phone: what the header and the bars leave, or the screen between the bars on a
-+ * phone held sideways, which has too little under the header.
++ * The guide or the channels on a phone: what the header leaves, on behind the bars at the bottom, which hide as
++ * it scrolls. A phone held sideways has too little under the header, so there it takes the screen.
 + */
-+const GUIDE_PHONE =
-+  'min-h-0 flex-1 [@media(max-height:30rem)]:flex-none [@media(max-height:30rem)]:h-[calc(100dvh-var(--nav-bar)-var(--mini-bar,0px)-var(--top-bar,0px)-1rem)]';
++const PHONE_LIST =
++  'min-h-0 flex-1 pb-0 [@media(max-height:30rem)]:flex-none [@media(max-height:30rem)]:h-[calc(100dvh-var(--top-bar,0px)-1rem)]';
  const PAGE = cn(
    'relative z-[1] flex flex-col gap-4 px-4 lg:ps-0 lg:pe-10',
    PAGE_TOP,
-@@ -132,6 +146,8 @@ export function LiveTvPage({
+   FIT_WINDOW
+ );
++/** Over the room pages keep for the bars at the bottom. Held sideways, the header scrolls away. */
++const PHONE_PAGE = cn(
++  PAGE,
++  'mb-[calc(0px-var(--nav-bar)-var(--mini-bar,0px))] h-[calc(100dvh-var(--top-bar,0px))] [@media(max-height:30rem)]:h-auto'
++);
+ 
+ const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0);
+ 
+@@ -132,6 +151,8 @@ export function LiveTvPage({
    const docked = !!playback?.mini;
    const playingId = docked ? playback.itemId : undefined;
    const wide = useMediaQuery(WIDE);
@@ -238,7 +292,7 @@ index 7b0049d54..a38fb84c7 100644
    const picker = useVersionPicker();
  
    // The grid wants a wide screen, and is a TV's only once measured on one.
-@@ -146,7 +162,7 @@ export function LiveTvPage({
+@@ -146,7 +167,7 @@ export function LiveTvPage({
      (view.data as { aiostreams?: { guide?: boolean } } | null | undefined)
        ?.aiostreams?.guide === true ||
      !!lineupStart.data?.pages[0]?.Items?.some((c) => c.CurrentProgram);
@@ -247,7 +301,7 @@ index 7b0049d54..a38fb84c7 100644
    const guideRange = useGuideRange().data;
    const reminders = useReminders();
    const reminded = React.useMemo(
-@@ -259,7 +275,32 @@ export function LiveTvPage({
+@@ -259,7 +280,32 @@ export function LiveTvPage({
        });
      else picker.play(channel);
    };
@@ -280,7 +334,7 @@ index 7b0049d54..a38fb84c7 100644
      if (docked && playingId === channel.Id) expandPlayback();
      else play(channel);
    };
-@@ -309,6 +350,8 @@ export function LiveTvPage({
+@@ -309,6 +355,8 @@ export function LiveTvPage({
      numbers.type(e.key);
    };
    const fromStart = (programme: BaseItemDto) => {
@@ -289,7 +343,7 @@ index 7b0049d54..a38fb84c7 100644
      if (canPreview())
        playDocked({ itemId: programme.Id!, sourceId: '', startMs: 0 });
      else picker.play(programme);
-@@ -321,8 +364,13 @@ export function LiveTvPage({
+@@ -321,8 +369,13 @@ export function LiveTvPage({
    };
    // One on now plays its channel, an earlier one from its start where the
    // channel keeps it, and a later one sets a reminder.
@@ -304,7 +358,7 @@ index 7b0049d54..a38fb84c7 100644
        watch(channel);
      else if (startOf(programme) > now) remind(programme);
      else if (caughtUp(programme)) fromStart(programme);
-@@ -384,7 +432,7 @@ export function LiveTvPage({
+@@ -384,7 +437,7 @@ export function LiveTvPage({
    // Another day opens at the same time of day.
    const nowOn = (offset: number) =>
      new Date(now).setDate(new Date(now).getDate() + offset);
@@ -313,7 +367,7 @@ index 7b0049d54..a38fb84c7 100644
      <PillTabs
        pick="press"
        name="live-view"
-@@ -394,7 +442,7 @@ export function LiveTvPage({
+@@ -394,7 +447,7 @@ export function LiveTvPage({
        ]}
        value={shownView}
        onChange={(next) => {
@@ -322,16 +376,12 @@ index 7b0049d54..a38fb84c7 100644
          if (playingRow >= 0) place(playingRow, nowOn(dayOffset));
          rememberView(next);
          navigate(to.live({ group: requested, view: next }), {
-@@ -455,24 +503,33 @@ export function LiveTvPage({
+@@ -455,24 +508,29 @@ export function LiveTvPage({
          ref={root}
          data-ui="live-tv"
          data-view="guide"
 -        className={PAGE}
-+        // A phone held sideways scrolls the header away and gives the guide the screen.
-+        className={cn(
-+          PAGE,
-+          COMPACT_GUIDE && '[@media(max-height:30rem)]:!h-auto'
-+        )}
++        className={COMPACT_GUIDE ? PHONE_PAGE : PAGE}
          onKeyDown={onDigit}
        >
          {numberShown}
@@ -360,7 +410,7 @@ index 7b0049d54..a38fb84c7 100644
                  onWatch={() => watch(shown)}
                  onFromStart={() => programme && fromStart(programme)}
                  reminded={reminders.has(programme?.Id)}
-@@ -488,11 +545,20 @@ export function LiveTvPage({
+@@ -488,11 +546,20 @@ export function LiveTvPage({
              className="h-full w-auto flex-none"
            />
          </div>
@@ -368,7 +418,7 @@ index 7b0049d54..a38fb84c7 100644
          {loading ? (
 -          <GuidePlaceholder className="min-h-0 flex-1" />
 +          <GuidePlaceholder
-+            className={COMPACT_GUIDE ? GUIDE_PHONE : 'min-h-0 flex-1'}
++            className={COMPACT_GUIDE ? PHONE_LIST : 'min-h-0 flex-1'}
 +          />
          ) : (
            empty || (
@@ -377,13 +427,13 @@ index 7b0049d54..a38fb84c7 100644
 +              data-nav-start
 +              className={cn(
 +                'flex min-h-0 flex-col pb-4',
-+                COMPACT_GUIDE ? GUIDE_PHONE : 'flex-1'
++                COMPACT_GUIDE ? PHONE_LIST : 'flex-1'
 +              )}
 +            >
                <Guide
                  className="min-h-0 flex-1"
                  channels={channels}
-@@ -501,9 +567,11 @@ export function LiveTvPage({
+@@ -501,9 +568,11 @@ export function LiveTvPage({
                  dayStart={dayStart}
                  now={now}
                  placed={focusFrom}
@@ -396,7 +446,13 @@ index 7b0049d54..a38fb84c7 100644
                  onRange={onRange}
                  onLeaveUp={leaveUp}
                  reminded={reminded}
-@@ -530,10 +598,12 @@ export function LiveTvPage({
+@@ -525,15 +594,18 @@ export function LiveTvPage({
+     empty || (
+       <ChannelList
+         className="min-h-0 flex-1"
++        underBars={COMPACT_GUIDE}
+         channels={channels}
+         total={Math.max(total, channels.length)}
          schedules={schedules}
          now={now}
          placed={focusFrom}
@@ -410,18 +466,31 @@ index 7b0049d54..a38fb84c7 100644
          onRange={onRange}
        />
      )
-@@ -549,9 +619,7 @@ export function LiveTvPage({
+@@ -544,15 +616,18 @@ export function LiveTvPage({
+       ref={root}
+       data-ui="live-tv"
+       data-view="list"
+-      className={PAGE}
++      className={COMPACT_GUIDE ? PHONE_PAGE : PAGE}
+       onKeyDown={onDigit}
      >
        {numberShown}
        {header}
 -      {!wide && docked && (
 -        <Preview playing onPress={expandPlayback} className="flex-none" />
 -      )}
+-      <div className="flex min-h-0 flex-1 gap-8">
 +      {!wide && docked && <PhoneNowPlaying />}
-       <div className="flex min-h-0 flex-1 gap-8">
++      <div
++        className={cn(
++          'flex gap-8',
++          COMPACT_GUIDE ? PHONE_LIST : 'min-h-0 flex-1'
++        )}
++      >
          <div
            data-nav-start
-@@ -581,7 +649,7 @@ export function LiveTvPage({
+           className="flex min-h-0 min-w-0 flex-1 flex-col lg:max-w-md xl:max-w-xl"
+@@ -581,7 +656,7 @@ export function LiveTvPage({
                  channel={shown}
                  programmes={shownProgrammes}
                  now={now}
@@ -430,7 +499,7 @@ index 7b0049d54..a38fb84c7 100644
                  onWatch={() => watch(shown)}
                />
              )}
-@@ -591,3 +659,25 @@ export function LiveTvPage({
+@@ -591,3 +666,25 @@ export function LiveTvPage({
      </div>
    );
  }
@@ -1114,6 +1183,83 @@ index 40f3e3632..36f1ba7ff 100644
            <Button
              intent="gray-outline"
              className="rounded-full"
+diff --git a/packages/web/src/components/shell/page-scroll.tsx b/packages/web/src/components/shell/page-scroll.tsx
+index 1fa84b308..34f261881 100644
+--- a/packages/web/src/components/shell/page-scroll.tsx
++++ b/packages/web/src/components/shell/page-scroll.tsx
+@@ -1,5 +1,6 @@
+ import React from 'react';
+ import { useElementScrollRestoration } from '@tanstack/react-router';
++import { usePageShown } from '@/lib/page-shown';
+ 
+ /** A new page's jump to its top, which isn't anyone scrolling. */
+ let newPageJump = false;
+@@ -22,6 +23,41 @@ export function PageScroll() {
+ /** Scroll needed before a change of direction counts, so a trackpad's settling doesn't flicker it. */
+ const SCROLL_TURN_PX = 4;
+ 
++/** The bars out of the way of scrolling, told of a box's scroll from `last` to `y` as of the page's. */
++const bars = new Set<(y: number, last: number) => void>();
++
++/**
++ * Has the bars follow a box that scrolls in a page's place, as they do the page (iOS app). They come back as
++ * the page is left or covered, or as `content` changes, since a box too short to scroll couldn't bring them.
++ */
++export function useBarsFollow(
++  box: React.RefObject<HTMLElement | null>,
++  on: boolean,
++  content?: unknown
++) {
++  const follows = usePageShown() && on;
++  React.useEffect(() => {
++    const el = box.current;
++    if (!follows || !el) return;
++    // Not past either end, where a bounce back would read as a turn.
++    const at = () =>
++      Math.max(0, Math.min(el.scrollTop, el.scrollHeight - el.clientHeight));
++    let last = at();
++    const onScroll = () => {
++      const y = at();
++      // Across alone, or too little to tell which way.
++      if (y === last || (y > 0 && Math.abs(y - last) < SCROLL_TURN_PX)) return;
++      for (const bar of bars) bar(y, last);
++      last = y;
++    };
++    el.addEventListener('scroll', onScroll, { passive: true });
++    return () => {
++      el.removeEventListener('scroll', onScroll);
++      for (const bar of bars) bar(0, 1);
++    };
++  }, [box, follows, content]);
++}
++
+ /** Out of the way while the page scrolls down past `bar`, and back as it scrolls up. */
+ export function useScrollAway(
+   bar: React.RefObject<HTMLElement | null>,
+@@ -32,6 +68,11 @@ export function useScrollAway(
+     setAway(false);
+     if (!on) return;
+     let last = window.scrollY;
++    const follow = (y: number, from: number) => {
++      if (y > (bar.current?.offsetHeight ?? 0)) setAway(y > from);
++      else if (y < from) setAway(false);
++    };
++    bars.add(follow);
+     const onScroll = () => {
+       const y = window.scrollY;
+       if (newPageJump) {
+@@ -53,7 +94,10 @@ export function useScrollAway(
+       last = y;
+     };
+     window.addEventListener('scroll', onScroll, { passive: true });
+-    return () => window.removeEventListener('scroll', onScroll);
++    return () => {
++      bars.delete(follow);
++      window.removeEventListener('scroll', onScroll);
++    };
+   }, [bar, on]);
+   const show = React.useCallback(() => setAway(false), []);
+   return [away, show];
 diff --git a/packages/web/src/components/shell/page-stack.tsx b/packages/web/src/components/shell/page-stack.tsx
 index 81195d7c0..77af02ac8 100644
 --- a/packages/web/src/components/shell/page-stack.tsx
@@ -1140,10 +1286,10 @@ index 81195d7c0..77af02ac8 100644
      <StackPage
        key={entry.id}
 diff --git a/packages/web/src/features/live-tv/channel-list.tsx b/packages/web/src/features/live-tv/channel-list.tsx
-index e200de1b8..3c4cbf1f9 100644
+index e200de1b8..e9864ead5 100644
 --- a/packages/web/src/features/live-tv/channel-list.tsx
 +++ b/packages/web/src/features/live-tv/channel-list.tsx
-@@ -6,10 +6,17 @@ import { useSession } from '@/lib/jellyfin/session';
+@@ -6,12 +6,22 @@ import { useSession } from '@/lib/jellyfin/session';
  import { posterUrl } from '@/lib/artwork/urls';
  import { airTime } from '@/lib/format';
  import { move, runAction } from '@/lib/input';
@@ -1159,10 +1305,15 @@ index e200de1b8..3c4cbf1f9 100644
  import { CachedImage } from '@/components/cached-image';
  import { useOpenItemMenu } from '@/components/media/item-menu';
 +import { useTouchPress, type PressPoint } from '@/hooks/use-touch-press';
++import { useBarsFollow } from '@/components/shell/page-scroll';
  
  export const ROW_HEIGHT = 76;
++/** Room past the last row of a phone's list, which runs on behind the bars at the bottom, to scroll it clear of them. */
++export const UNDER_BARS = 'h-[calc(var(--nav-bar)+var(--mini-bar,0px))]';
  /** Rows drawn past each edge, so a quick scroll shows no gap. */
-@@ -102,6 +109,8 @@ export function ChannelList({
+ export const OVERSCAN = 6;
+ /** Rows of programmes asked for together. */
+@@ -102,8 +112,11 @@ export function ChannelList({
    playingId,
    onActive,
    onPlay,
@@ -1170,8 +1321,11 @@ index e200de1b8..3c4cbf1f9 100644
 +  onFromStart,
    onRange,
    onLeaveUp = () => void move('up'),
++  underBars = false,
    className,
-@@ -115,6 +124,10 @@ export function ChannelList({
+ }: {
+   channels: BaseItemDto[];
+@@ -115,12 +128,20 @@ export function ChannelList({
    playingId?: string;
    onActive?(index: number): void;
    onPlay(channel: BaseItemDto): void;
@@ -1182,7 +1336,30 @@ index e200de1b8..3c4cbf1f9 100644
    onRange(first: number, last: number): void;
    /** Up from the first row, which goes to what is above where not given. */
    onLeaveUp?: () => void;
-@@ -238,6 +251,40 @@ export function ChannelList({
++  /** Runs on behind the bars at the bottom, which hide as it scrolls (iOS app). */
++  underBars?: boolean;
+   className?: string;
+ }) {
+   const scroller = React.useRef<HTMLDivElement>(null);
++  const end = React.useRef<HTMLDivElement>(null);
++  useBarsFollow(scroller, underBars, total);
+   const [view, setView] = React.useState({ top: 0, height: 0 });
+   const openMenu = useOpenItemMenu();
+   const [focus, setFocus] = useKeyFocus(placed, (next) => onActive?.(next.row));
+@@ -157,9 +178,10 @@ export function ChannelList({
+     if (!el || !el.clientHeight) return;
+     const top = active * ROW_HEIGHT;
+     const margin = EDGE_ROWS * ROW_HEIGHT;
++    const visible = el.clientHeight - (end.current?.offsetHeight ?? 0);
+     if (top - margin < el.scrollTop) el.scrollTop = Math.max(0, top - margin);
+-    else if (top + ROW_HEIGHT + margin > el.scrollTop + el.clientHeight)
+-      el.scrollTop = top + ROW_HEIGHT + margin - el.clientHeight;
++    else if (top + ROW_HEIGHT + margin > el.scrollTop + visible)
++      el.scrollTop = top + ROW_HEIGHT + margin - visible;
+   }, [active]);
+ 
+   const pageRows = Math.max(1, Math.floor(view.height / ROW_HEIGHT) - 1);
+@@ -238,6 +260,40 @@ export function ChannelList({
      );
    }
  
@@ -1223,12 +1400,14 @@ index e200de1b8..3c4cbf1f9 100644
    return (
      <div
        ref={scroller}
-@@ -250,9 +297,11 @@ export function ChannelList({
+@@ -250,9 +306,13 @@ export function ChannelList({
          channels[active] ? `channel-${channels[active].Id}` : undefined
        }
        className={cn(
 -        'relative overflow-y-auto overscroll-contain [scrollbar-width:thin]',
 +        'relative select-none overflow-y-auto overscroll-contain [scrollbar-width:thin]',
++        // Held sideways, the header is above it, and the page scrolls once it's at its end.
++        underBars && '[@media(max-height:30rem)]:overscroll-y-auto',
          className
        )}
 +      // A long press opens the menu, not iOS's text selection and callout.
@@ -1236,7 +1415,7 @@ index e200de1b8..3c4cbf1f9 100644
        onKeyDown={onKeyDown}
        onClick={(e) => {
          const index = rowAt(e.target);
-@@ -262,21 +311,10 @@ export function ChannelList({
+@@ -262,25 +322,15 @@ export function ChannelList({
          onPlay(channel);
        }}
        onContextMenu={(e) => {
@@ -1261,6 +1440,11 @@ index e200de1b8..3c4cbf1f9 100644
      >
        <div className="relative" style={{ height: total * ROW_HEIGHT }}>
          {rows}
+       </div>
++      {underBars && <div ref={end} className={UNDER_BARS} />}
+     </div>
+   );
+ }
 diff --git a/packages/web/src/features/live-tv/live-tv.ts b/packages/web/src/features/live-tv/live-tv.ts
 index d2c708fc6..aa635b0b9 100644
 --- a/packages/web/src/features/live-tv/live-tv.ts
