@@ -83,9 +83,10 @@ final class RemoteInput {
     /// pressing the clickpad down often shifts by, so a click waited another look or two, or until
     /// it was let go; still well short of `pressSlop`, past which a press is a swipe's.
     private static let stillSlop: CGFloat = 10
-    /// How many `pressSettle` looks a moving finger may take before its arrow counts: 0.48 s, as
-    /// with the 4 looks of 0.12 s before, so a slow swipe has as long as it had to show itself.
-    private static let maxSettleLooks = 12
+    /// How many `pressSettle` looks a moving finger may take before its arrow counts: 0.2 s (was 12
+    /// looks, 0.48 s, which a click under a restless thumb could wait). A finger that isn't at rest
+    /// goes over `stillSlop` a look, so a swipe is past `pressSlop` or `swipeIntent` by then.
+    private static let maxSettleLooks = 5
     /// Where the finger on the surface was last seen.
     private var touchAt: CGPoint = .zero
     /// Movement past which a finger on the surface is a swipe, well short of a step.

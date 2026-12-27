@@ -1236,6 +1236,10 @@ enum RendererBridge {
       swiping: function () {
         return swiping;
       },
+      /** Read by the page as it scrolls for an arrow (patches/web/0184): whether it's a held one's repeat. */
+      holding: function () {
+        return holding;
+      },
       /** Whether the player's picture-in-picture button shows. */
       pip: function (offered) {
         pipOffered = !!offered;

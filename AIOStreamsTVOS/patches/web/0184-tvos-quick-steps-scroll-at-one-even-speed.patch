@@ -1,8 +1,8 @@
 diff --git a/packages/web/src/lib/input/glide.ts b/packages/web/src/lib/input/glide.ts
-index 992d684..d3fef02 100644
+index 992d684..9832152 100644
 --- a/packages/web/src/lib/input/glide.ts
 +++ b/packages/web/src/lib/input/glide.ts
-@@ -29,20 +29,83 @@ let frame = 0;
+@@ -29,20 +29,90 @@ let frame = 0;
   */
  export const GLIDE_MS = 250;
  
@@ -15,13 +15,20 @@ index 992d684..d3fef02 100644
 + * One motion carries each scroller, picked up at the place and speed it has by every step
 + * (AIOStreamsTVOS). An Apple TV's remote sends a hold or a swipe as presses of their own, never as a
 + * held key's repeats, and with a jump eased to rest for each, a long grid's scroll surged and slowed
-+ * with every row. Steps that follow one another quickly now move it at one even speed, held until the
-+ * next is due, and it coasts to rest once none comes. A single press settles as a critically damped
-+ * spring does. The whole motion is worked out as a step comes and played as an animation, so a busy
++ * with every row. A held arrow's steps now move it at one even speed, held until the next is due, and
++ * it coasts to rest once none comes. Any other press, a click or a swipe's, settles as a critically
++ * damped spring does, on from the speed it finds: at a run's even speed, quick clicks along a row
++ * arrived up to 0.3 s later than each by itself. The whole motion is worked out as a step comes and played as an animation, so a busy
 + * page doesn't hold it up.
 + */
 +
-+/** Steps closer than this, one way, are a run. */
++/** Whether the app sends a held arrow's steps, which come as presses of their own. */
++const held = () =>
++  (
++    window as Window & { __aioTV?: { holding?: () => boolean } }
++  ).__aioTV?.holding?.() === true;
++
++/** A held arrow's steps closer than this, one way, are a run. */
 +const RUN_MS = 320;
 +/** Less than this apart, they are of one press. */
 +const SAME_PRESS_MS = 30;
@@ -92,7 +99,7 @@ index 992d684..d3fef02 100644
  let repeating = false;
  
  export function setRepeating(on: boolean): void {
-@@ -51,72 +114,82 @@ export function setRepeating(on: boolean): void {
+@@ -51,72 +121,82 @@ export function setRepeating(on: boolean): void {
  
  export const isRepeating = () => repeating;
  
@@ -160,7 +167,7 @@ index 992d684..d3fef02 100644
 +  const [was, speed] = now(on);
 +  const left = was + moved;
 +  let pace = 0;
-+  if (on && on.way === way && gap < RUN_MS && left * way > 0)
++  if (on && held() && on.way === way && gap < RUN_MS && left * way > 0)
 +    pace =
 +      gap < SAME_PRESS_MS
 +        ? on.pace
@@ -230,7 +237,7 @@ index 992d684..d3fef02 100644
  }
  
  function layerOf(box: Element): HTMLElement | null {
-@@ -201,16 +274,10 @@ function maxTop(box: Element): number {
+@@ -201,16 +281,10 @@ function maxTop(box: Element): number {
    );
  }
  

@@ -363,10 +363,11 @@ What changed from the WebKit builds, on this branch:
   scrolling. While the page has the remote, `AppWindow` keeps the arrows and swipes from tvOS and gives them to the
   page through the bridge (`arrow`). A held edge's repeats are presses of their own, as the page drops about half of
   those marked as repeats.
-- **Scrolling by held or quick steps** goes at one even speed (`patches/web/0184-tvos-quick-steps-scroll-at-one-even-speed.patch`):
+- **Scrolling by a held arrow** goes at one even speed (`patches/web/0184-tvos-quick-steps-scroll-at-one-even-speed.patch`):
   the focus grid sends every step as a press of its own, never as a held key's repeat, so the page eased each
-  row to rest and a long grid surged with every one. Steps under 320 ms apart now carry one motion on from its
-  place and speed, held until the next is due, then coast to rest. It's worked out per step and played by the
+  row to rest and a long grid surged with every one. A held arrow's steps now carry one motion on from its
+  place and speed, held until the next is due, then coast to rest. Clicks and swipes, however quick, each settle
+  by themselves from the place and speed they find (`__aioTV.holding`), as the even speed had them arrive late. It's worked out per step and played by the
   renderer, so it costs the page nothing per frame. Rows sideways take it too.
 - **Title art and the hero's art**, without the artwork background, lose the 2 px fade at their bottom: the
   renderer's gradient mask left the 3 rows above it unshaded, a bright line along the art's bottom. The fade
