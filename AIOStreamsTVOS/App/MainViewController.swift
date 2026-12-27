@@ -1217,6 +1217,8 @@ final class MainViewController: UIViewController, PressWatcher {
         window.rootViewController = holder
         window.isHidden = false
         searchCover = window
+        // The page's artwork background would change around the still, not under it: a band of the old one stayed.
+        callTV("keysStill(true)")
         // Whatever comes of the keys.
         uncoverKeys(after: 2)
     }
@@ -1227,7 +1229,11 @@ final class MainViewController: UIViewController, PressWatcher {
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self, weak window] in
             guard let self, let window, self.searchCover === window else { return }
             self.searchCover = nil
-            UIView.animate(withDuration: 0.15, animations: { window.alpha = 0 }, completion: { _ in window.isHidden = true })
+            UIView.animate(withDuration: 0.15, animations: { window.alpha = 0 }, completion: { [weak self] _ in
+                window.isHidden = true
+                guard let self, self.searchCover == nil else { return }
+                self.callTV("keysStill(false)")
+            })
         }
     }
 

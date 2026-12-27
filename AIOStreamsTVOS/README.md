@@ -432,6 +432,8 @@ What changed from the WebKit builds, on this branch:
   - **Back from a title**, the keys fade in once the result has the remote (`veilKeys`): tvOS gives it to them first as it
     draws them, at the screen's top, which showed as a flash. tvOS draws a frame as it shows its keyboard, whole
     whatever is set on its views, so a still of the page lies over them for that long, in a window above (`coverKeys`).
+    The artwork background waits until the still is gone (`keysStill`, `patches/web/0186`): changing under it, it left a
+    band of the last title's across the page.
     Back to a lower row, they go up with the page only once tvOS has let go of them: moved as focus left them, tvOS
     moved them up as well, by their own height (178 pt in the simulator's log), and over the page's top they then lay on
     the top bar until they had focus again.

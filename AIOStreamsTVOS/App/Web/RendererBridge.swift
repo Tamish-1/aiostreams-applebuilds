@@ -1292,6 +1292,13 @@ enum RendererBridge {
         pageFocus = 'keys';
         searchKeys(null);
       },
+      /**
+       * A still of the page lies over where the keys come (`coverKeys` in the app), or went: the artwork background
+       * waits for it (`patches/web/0186`), as the still keeps the old one.
+       */
+      keysStill: function (over) {
+        window.dispatchEvent(new CustomEvent('tvos-still', { detail: !!over }));
+      },
       /** The keys' Search key, where tvOS gives one: the page searches for what's typed, as Enter in its field. */
       submitSearch: function () {
         var el = searchScreen && searchScreen.isConnected ? searchScreen : findSearchField();

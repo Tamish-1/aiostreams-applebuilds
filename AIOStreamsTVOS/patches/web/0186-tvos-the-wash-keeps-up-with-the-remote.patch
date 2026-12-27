@@ -1,8 +1,8 @@
 diff --git a/packages/web/src/components/media/item-menu.tsx b/packages/web/src/components/media/item-menu.tsx
-index ad917be..f160780 100644
+index 167424a..d9b14bd 100644
 --- a/packages/web/src/components/media/item-menu.tsx
 +++ b/packages/web/src/components/media/item-menu.tsx
-@@ -227,6 +227,8 @@ export function ItemMenu({
+@@ -217,6 +217,8 @@ export function ItemMenu({
    const art = useArtTarget(target.item);
    const open = React.useContext(OpenMenu);
    const watched = {
@@ -67,7 +67,7 @@ index 7beb8a8..b2de934 100644
    return (
      <div
 diff --git a/packages/web/src/lib/artwork/background.ts b/packages/web/src/lib/artwork/background.ts
-index 5264cb6..ffd404b 100644
+index 5264cb6..17d249a 100644
 --- a/packages/web/src/lib/artwork/background.ts
 +++ b/packages/web/src/lib/artwork/background.ts
 @@ -3,6 +3,7 @@ import { themeVariables } from '@aiostreams/ui/utils/palette';
@@ -130,7 +130,7 @@ index 5264cb6..ffd404b 100644
    const made = await washArtwork(src);
    if (made === undefined) return washHere(src).catch(() => null);
    return (
-@@ -123,7 +152,13 @@ const shown: Shown[] = [];
+@@ -123,10 +152,35 @@ const shown: Shown[] = [];
  let selectedSrc: string | undefined;
  let restTimer: ReturnType<typeof setTimeout> | undefined;
  let restingOn: string | undefined;
@@ -145,7 +145,29 @@ index 5264cb6..ffd404b 100644
  /** Held while something plays, so the wash takes nothing from it. */
  let paused = false;
  let making: string | undefined;
-@@ -198,14 +233,23 @@ let cut: string | undefined;
++/**
++ * The app has a still of part of the page over it, as the Search page's keys are drawn again on the way back
++ * from a title. A wash changing meanwhile left a band of the last one there, so it waits (AIOStreamsTVOS).
++ */
++let stillOver = false;
++/** The app takes its still off sooner than this, whatever happens. */
++const STILL_MS = 2500;
++if (appleTv()) {
++  let timer: ReturnType<typeof setTimeout> | undefined;
++  window.addEventListener('tvos-still', (e) => {
++    clearTimeout(timer);
++    stillOver = !!(e as CustomEvent<boolean>).detail;
++    if (!stillOver) return apply();
++    timer = setTimeout(() => {
++      stillOver = false;
++      apply();
++    }, STILL_MS);
++  });
++}
+ 
+ let frame: WashFrame | null = null;
+ /** False on a page the user keeps it from. */
+@@ -198,14 +252,24 @@ let cut: string | undefined;
  /** A dialog's title over the card rested on, over the page's own. */
  const wanted = () => held ?? newest(true) ?? selectedSrc ?? newest(false);
  
@@ -160,17 +182,19 @@ index 5264cb6..ffd404b 100644
  function apply() {
    const src = wanted();
    // A page without art keeps the last.
-   if (paused || !src || src === frame?.src || src === making) return;
+-  if (paused || !src || src === frame?.src || src === making) return;
++  if (paused || stillOver || !src || src === frame?.src || src === making)
++    return;
 +  if (leftBehind(src)) return;
    making = src;
    void frameOf(src).then((next) => {
      if (making === src) making = undefined;
 -    if (!next || paused || wanted() !== src) {
-+    if (!next || paused || wanted() !== src || leftBehind(src)) {
++    if (!next || paused || stillOver || wanted() !== src || leftBehind(src)) {
        if (next) retire(next);
        if (next && wanted() !== src) apply();
        return;
-@@ -217,6 +261,7 @@ function apply() {
+@@ -217,6 +281,7 @@ function apply() {
      // The layers draw it as they hear of it, so the last can go.
      for (const listener of listeners) listener();
      if (was) retire(was);
@@ -178,7 +202,7 @@ index 5264cb6..ffd404b 100644
    });
  }
  
-@@ -295,33 +340,95 @@ export function useArtBackground(
+@@ -295,33 +360,95 @@ export function useArtBackground(
    }, [src, over]);
  }
  
