@@ -924,7 +924,8 @@ Back behaviour and the bundled-player path. It also means:
   Continue watching, Next up and Upcoming
   (`patches/web/0116-tvos-home-rows-show-ten-and-see-all.patch`).
 - Back from a page a link opened, such as a row's See all, goes to the page it was opened from, with
-  its scroll and focus as they were, from anywhere on it. On a page opened from the navigation, Back
+  its scroll and focus as they were. Scrolled down a page with an entry in the navigation, such as
+  Discover, it goes to the page's header first. On a page opened from the navigation, Back
   goes to the page's header first, where it has one, and then into the navigation, as upstream has it
   (`patches/web/0117-tvos-back-from-a-page-a-link-opened-skips-the-navigation.patch`).
 - On such a page, which has no entry of its own in the sidebar, moving into the sidebar lands on the
