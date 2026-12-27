@@ -331,7 +331,7 @@ What changed from the WebKit builds, on this branch:
 - **Gone with WebKit:** `AIOWebView`, `BridgeScript`, the art the app drew beneath the page (backdrop, wash,
   theme background, trailer shades), the app's artwork cache and picture fitting, its remote and keyboard
   screens, and the 41 web patches that only worked around WebKit's memory limit or tuned that art. The page
-  draws all its own art. See `patches/web` for the 52 that remain.
+  draws all its own art. See `patches/web` for the 56 that remain.
 - **Kept, in the renderer's bridge:** the update notice setting, the player's picture-in-picture button, the
   `player-load` framing and `hello`.
 - **Back after going with those patches** (`patches/web/0187-tvos-small-things-the-webkit-patches-also-did.patch`):
@@ -928,6 +928,10 @@ Back behaviour and the bundled-player path. It also means:
   Discover, it goes to the page's header first. On a page opened from the navigation, Back
   goes to the page's header first, where it has one, and then into the navigation, as upstream has it
   (`patches/web/0117-tvos-back-from-a-page-a-link-opened-skips-the-navigation.patch`).
+- A grid of cards that changed while focus was elsewhere, as after picking another catalog, genre,
+  filter or sort, is entered at its first card: Discover, Favourites, Search, people and collections.
+  Once focus has been in it, a move there goes as upstream has it, and so does one from another grid
+  (`patches/web/0199-tvos-a-changed-grid-is-entered-at-its-first-item.patch`).
 - On such a page, which has no entry of its own in the sidebar, moving into the sidebar lands on the
   entry for the page the link was in, as Home for a Home row's See all, through any further links
   from there. It used to land on the entry nearest where focus was, or the first one from a row's

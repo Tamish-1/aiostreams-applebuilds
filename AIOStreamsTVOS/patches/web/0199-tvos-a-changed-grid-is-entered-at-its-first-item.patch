@@ -1,0 +1,114 @@
+diff --git a/packages/web/src/components/media/card-grid.tsx b/packages/web/src/components/media/card-grid.tsx
+index 505cd66..701d99d 100644
+--- a/packages/web/src/components/media/card-grid.tsx
++++ b/packages/web/src/components/media/card-grid.tsx
+@@ -2,6 +2,7 @@ import React from 'react';
+ import { cn } from '@aiostreams/ui/core/styling';
+ import { settings, useSetting, type PosterSize } from '@/lib/settings';
+ import { ScrollRoot } from '@/hooks/use-in-view';
++import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { useMarkOutOfView } from '@/hooks/use-mark-out-of-view';
+ import type { RowShape } from './media-row/slide';
+ 
+@@ -23,6 +24,31 @@ const GRID_COLUMNS: Record<PosterSize, { poster: string; wide: string }> = {
+   },
+ };
+ 
++/**
++ * Marks a grid whose cards changed while focus was elsewhere, as another catalog or filter picked
++ * above it, until focus is in it: Down enters it at its first card (AIOStreamsTVOS). More of the
++ * same list, as its next page, is no change. Set on the element, so no card is drawn again for it.
++ */
++function useFresh(
++  grid: React.RefObject<HTMLDivElement | null>,
++  children: React.ReactNode
++) {
++  const shown = React.useRef<unknown[]>([]);
++  React.useEffect(() => {
++    if (!appleTv()) return;
++    const keys = React.Children.toArray(children).map((child) =>
++      React.isValidElement(child) ? child.key : child
++    );
++    const before = shown.current;
++    shown.current = keys;
++    const both = Math.min(before.length, keys.length);
++    if (both && before.slice(0, both).every((key, i) => key === keys[i]))
++      return;
++    if (!grid.current?.contains(document.activeElement))
++      grid.current?.setAttribute('data-nav-fresh', '');
++  }, [grid, children]);
++}
++
+ export function CardGrid({
+   shape = 'poster',
+   children,
+@@ -40,6 +66,7 @@ export function CardGrid({
+     // eslint-disable-next-line lingui/no-unlocalized-strings -- a root margin
+     '50% 0px'
+   );
++  useFresh(grid, children);
+   return (
+     <div
+       ref={grid}
+@@ -48,6 +75,7 @@ export function CardGrid({
+       data-size={size}
+       data-nav-group
+       data-nav-wrap
++      onFocus={(e) => e.currentTarget.removeAttribute('data-nav-fresh')}
+       className={cn(
+         'grid gap-4',
+         shape === 'wide' ? GRID_COLUMNS[size].wide : GRID_COLUMNS[size].poster
+diff --git a/packages/web/src/lib/input/focus.ts b/packages/web/src/lib/input/focus.ts
+index 28e856e..04292bf 100644
+--- a/packages/web/src/lib/input/focus.ts
++++ b/packages/web/src/lib/input/focus.ts
+@@ -635,6 +635,9 @@ function waitsFor(
+ 
+ const ENTERED = '[data-nav-enter]';
+ 
++/** A card grid whose cards changed since focus was last in it (AIOStreamsTVOS). */
++const FRESH = '[data-nav-fresh]';
++
+ /**
+  * Focus coming into a box from outside lands on what its `data-nav-enter`
+  * selector names, or its first focusable without one, the outermost box first.
+@@ -642,7 +645,11 @@ const ENTERED = '[data-nav-enter]';
+  * `data-nav-group` is entered where focus last was there, else at the start of
+  * the row it lands in.
+  */
+-function entry(to: HTMLElement, from: HTMLElement): HTMLElement {
++function entry(
++  to: HTMLElement,
++  from: HTMLElement,
++  dir?: Direction
++): HTMLElement {
+   let box: HTMLElement | null = null;
+   for (
+     let up = to.closest<HTMLElement>(ENTERED);
+@@ -654,6 +661,9 @@ function entry(to: HTMLElement, from: HTMLElement): HTMLElement {
+   if (named) return named;
+   const group = to.closest(GROUP);
+   if (!group || group.contains(from)) return to;
++  // A grid of other cards than before, from the pills above it but not from a grid beside it.
++  if (group.matches(FRESH) && dir !== 'up' && !from.closest('[data-nav-wrap]'))
++    return firstIn(group) ?? to;
+   // Home's rows on a TV are entered where focus lies across the way from them, from a row, the
+   // hero or the pills alike, not at the row's start or where it last was (AIOStreamsTVOS).
+   if (
+@@ -1069,6 +1079,7 @@ export function move(dir: Direction): boolean {
+     lastMove?.to === from &&
+     lastMove.dir === OPPOSITE[dir] &&
+     root.contains(lastMove.from) &&
++    !lastMove.from.closest(FRESH) &&
+     !skippedDown(lastMove.from, from, dir)
+       ? lastMove.from
+       : null;
+@@ -1137,7 +1148,7 @@ export function move(dir: Direction): boolean {
+     moveTo(start, dir);
+     return true;
+   }
+-  moveTo(near === back ? near : entry(near, from), dir);
++  moveTo(near === back ? near : entry(near, from, dir), dir);
+   return true;
+ }
+ 
