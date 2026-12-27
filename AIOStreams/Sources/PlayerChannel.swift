@@ -301,6 +301,9 @@ final class PlayerChannel {
         self.overlay = overlay
         self.thumbnails = thumbnails
         self.send = send
+        // The video is in a bare AVPlayerLayer, with no AVKit view to turn the sound on: the engine does, just before it
+        // plays and as an interruption ends, in order with what it let go of as the last video stopped (AE#1110).
+        engine.nativeAudioSessionActivationEnabled = true
         nowPlaying = NowPlaying(engine: engine)
         nowPlaying.onKey = { [weak self] key in self?.send(["type": "media-key", "key": key]) }
         nowPlaying.reading = { [weak self] in self?.nowPlayingReading ?? .init() }
