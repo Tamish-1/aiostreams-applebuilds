@@ -87,6 +87,15 @@ final class RemoteInput {
     /// looks, 0.48 s, which a click under a restless thumb could wait). A finger that isn't at rest
     /// goes over `stillSlop` a look, so a swipe is past `pressSlop` or `swipeIntent` by then.
     private static let maxSettleLooks = 5
+    /*
+     * The arrow a swipe brings with it from an edge begins as the finger comes down, while a thumb that
+     * clicks has mostly lain on the clickpad a while. So an arrow under a finger that has kept still for
+     * `restTime` is a click, and counts at once rather than after `pressSettle`.
+     */
+    private static let restTime: TimeInterval = 0.1
+    /// Where the finger has kept still, within `stillSlop`, and since when.
+    private var restAt: CGPoint = .zero
+    private var restSince: TimeInterval = 0
     /// Where the finger on the surface was last seen.
     private var touchAt: CGPoint = .zero
     /// Movement past which a finger on the surface is a swipe, well short of a step.
@@ -194,10 +203,11 @@ final class RemoteInput {
                 }
                 // A dropped press whose end never came mustn't swallow this one's.
                 dropped.remove(press.type)
-                if arrow {
+                if arrow, !fingerRests {
                     holdPending(press.type, key)
                     return
                 }
+                if arrow { clearPending() }
                 keyDown(key, false, false)
                 if key != "Enter" { startRepeating(key) }
             } else {
@@ -214,6 +224,11 @@ final class RemoteInput {
                 keyUp(key)
             }
         }
+    }
+
+    /// The finger was on the clickpad, at rest, before now.
+    private var fingerRests: Bool {
+        touchDown && ProcessInfo.processInfo.systemUptime - restSince >= Self.restTime
     }
 
     /// A swipe is under way, or one just ended.
@@ -343,9 +358,15 @@ final class RemoteInput {
                 anchored = true
                 swipeAnchor = at
                 lastAt = at
+                // It was still until now, only not where tvOS had it.
+                restAt = at
                 // An arrow pressed as the touch came down was measured from tvOS's down point.
                 if let held = pending, let downAt, held.from == downAt { pending = (held.type, held.key, at) }
                 return
+            }
+            if max(abs(at.x - restAt.x), abs(at.y - restAt.y)) > Self.stillSlop {
+                restAt = at
+                restSince = ProcessInfo.processInfo.systemUptime
             }
             let dx = at.x - swipeAnchor.x
             let dy = at.y - swipeAnchor.y
@@ -402,6 +423,8 @@ final class RemoteInput {
         lastAt = at
         swipeTouch = id
         swipeAnchor = at
+        restAt = at
+        restSince = ProcessInfo.processInfo.systemUptime
         resetSteps()
         touchDown = true
         touchSwiping = false
