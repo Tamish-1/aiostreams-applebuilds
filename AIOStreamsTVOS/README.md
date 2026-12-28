@@ -572,6 +572,10 @@ the trailer player the app picks a track by the page's subtitle mode, again once
 its tracks; a trailer playing by itself shows none, with AVPlayer's own pick by the system's caption
 settings turned off too. Matroska, WebM and the like stay on the engine.
 
+A YouTube trailer plays its **original audio**, in a box and on the whole screen: its playlist can list dubs
+first and marks no default, so the app picks the track in the language YouTube gives as the original, else one
+named as the original (`AetherPlayer.pickTrailerAudio`). The Trailer log says which it picked.
+
 The app menu (hold Play/Pause) and the diagnostics have a **Trailer log**, for a trailer that doesn't
 start by itself. Its lines come from three places:
 

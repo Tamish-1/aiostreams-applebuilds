@@ -2044,6 +2044,62 @@ final class AetherPlayer {
         }
     }
 
+    /// The item `pickTrailerAudio` last picked for, and that pick.
+    private weak var trailerAudioItem: AVPlayerItem?
+    private var trailerAudioPick: Task<Void, Never>?
+
+    /**
+     * A YouTube trailer plays its original audio. Its playlist can list dubs first and marks no default, and on this
+     * route the engine takes no audio choice (`preferredAudioLanguages`, `selectAudioTrack`): AVPlayer went by the
+     * system's language on the whole screen, and in a box, where `silenceAVPlayerCaptions` turns its choosing off for
+     * sound too, took the first, a dub. Picked as the item comes, before it plays, by the language YouTube gave with
+     * the address, else by a name saying it's the original.
+     */
+    private func pickTrailerAudio() {
+        guard let item = engine.currentAVPlayerItem, item !== trailerAudioItem else { return }
+        trailerAudioItem = item
+        trailerAudioPick?.cancel()
+        guard let url = (item.asset as? AVURLAsset)?.url, LoadRequest.isTrailerHost(url) else { return }
+        let language = YouTube.originalLanguage(of: url)
+        trailerAudioPick = Task { @MainActor in
+            var group = try? await item.asset.loadMediaSelectionGroup(for: .audible)
+            if group?.options.isEmpty ?? true {
+                // Some systems list none until the item is ready (AE#154).
+                for await status in item.publisher(for: \.status).values where status != .unknown { break }
+                guard !Task.isCancelled else { return }
+                group = try? await item.asset.loadMediaSelectionGroup(for: .audible)
+            }
+            guard !Task.isCancelled, let group, group.options.count > 1 else { return }
+            var original = language.flatMap { Self.audio(in: group, language: $0) }
+            if original == nil { original = await Self.audioNamedOriginal(in: group) }
+            guard !Task.isCancelled else { return }
+            if let original { item.select(original, in: group) }
+            let listed = group.options.map { $0.extendedLanguageTag ?? "no language" }.joined(separator: ",")
+            EngineLogBook.note("[trailer] player: original audio \(language ?? "not given"), tracks [\(listed)], "
+                + "picked \(original.map { $0.extendedLanguageTag ?? $0.displayName } ?? "none")")
+        }
+    }
+
+    /// The option in exactly this language (`en-US`), else in another region's.
+    private static func audio(in group: AVMediaSelectionGroup, language: String) -> AVMediaSelectionOption? {
+        func base(_ tag: String) -> String { String(tag.prefix { $0 != "-" }) }
+        let wanted = language.lowercased()
+        let tagged = group.options.map { (option: $0, tag: $0.extendedLanguageTag?.lowercased() ?? "") }
+        return (tagged.first { $0.tag == wanted } ?? tagged.first { base($0.tag) == base(wanted) })?.option
+    }
+
+    /// The option whose name in the playlist, or as the system shows it, says it's the original.
+    private static func audioNamedOriginal(in group: AVMediaSelectionGroup) async -> AVMediaSelectionOption? {
+        for option in group.options {
+            var names = [option.displayName]
+            for entry in option.commonMetadata {
+                if let name = try? await entry.load(.stringValue) { names.append(name) }
+            }
+            if names.contains(where: { $0.localizedCaseInsensitiveContains("original") }) { return option }
+        }
+        return nil
+    }
+
     /// AVPlayer stops choosing captions by the system's settings, and shows none.
     private func silenceAVPlayerCaptions() {
         guard let player = engine.currentAVPlayer else { return }
@@ -2180,7 +2236,12 @@ final class AetherPlayer {
             .sink { [weak self] status in self?.refusedStatus = status }
             .store(in: &watching)
         Publishers.CombineLatest(engine.$currentAVPlayerItem, engine.$videoRoute)
-            .sink { [weak self] _, _ in DispatchQueue.main.async { self?.attachCaptions() } }
+            .sink { [weak self] _, _ in
+                DispatchQueue.main.async {
+                    self?.attachCaptions()
+                    self?.pickTrailerAudio()
+                }
+            }
             .store(in: &watching)
         engine.clock.$sourceTime
             .sink { [weak self] seconds in self?.setOverlayTime(seconds) }
