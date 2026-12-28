@@ -159,6 +159,8 @@ final class Thumbnails {
             let seconds = Double(ask.ms) / 1000
             let began = CACurrentMediaTime()
             var picture: CGImage?
+            // The extractor stood back for playback rather than failing.
+            var yielded = false
             // The picture is kept and sent under this: the ask's own second, or for an archive's minute, the minute's.
             var keep = ask.ms
             if let extractor {
@@ -168,7 +170,11 @@ final class Thumbnails {
                     picture = await engine.scrubThumbnail(atSeconds: seconds, maxWidth: Self.width)
                 }
                 if picture == nil {
-                    picture = await extractor.thumbnail(at: seconds, maxWidth: Self.width)
+                    switch await extractor.thumbnailOutcome(at: seconds, maxWidth: Self.width) {
+                    case .image(let made): picture = made
+                    case .yielded: yielded = true
+                    case .unavailable: break
+                    }
                 }
             } else if let archive {
                 // What the player holds since the last seek: the picture at the second, with no connection.
@@ -230,7 +236,7 @@ final class Thumbnails {
                 // longer showed none until the page had been through them all, some 2 minutes.
                 if keep != ask.showing { self.answer(keep) }
             } else {
-                self.missed(ask)
+                self.missed(ask, yielded: yielded)
             }
             self.pump()
         }
@@ -241,9 +247,11 @@ final class Thumbnails {
      * (after it starts, and after each seek, until the buffer has held for 3 s), and an open can
      * fail on the network. Answered `src: null`, the page took the file to have none and asked for
      * nothing more until the setting was turned off and on. So the newest ask is tried again, and
-     * the page is told there are none only once the file has given nothing for a while.
+     * the page is told there are none only once the file has given nothing for a while. A try the
+     * extractor stood back from (`yielded`) says nothing of the file, so it counts for neither the
+     * position nor the file: a slow start could turn a whole video's pictures off.
      */
-    private func missed(_ ask: (ms: Int64, showing: Int64?)) {
+    private func missed(_ ask: (ms: Int64, showing: Int64?), yielded: Bool) {
         // A live channel has none outside what it keeps now; that isn't the channel having none.
         if engine.isLive { return }
         // A catch-up is the same, but one retry lets its one-minute read reach a position just ahead of the
@@ -266,6 +274,7 @@ final class Thumbnails {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: item)
             return
         }
+        if yielded { return tryAgain(ask) }
         let now = CACurrentMediaTime()
         if firstMiss == nil { firstMiss = now }
         let count = (tries[ask.ms] ?? 0) + 1
@@ -283,7 +292,11 @@ final class Thumbnails {
             EngineLogBook.note("[thumbnails] none at \(ask.ms / 1000) s after \(count) tries")
             return
         }
-        // Only the newest ask is tried again; a newer one already waiting goes first.
+        tryAgain(ask)
+    }
+
+    /// Only the newest ask is tried again; a newer one already waiting goes first.
+    private func tryAgain(_ ask: (ms: Int64, showing: Int64?)) {
         guard wanted == nil else { return }
         retry?.cancel()
         let item = DispatchWorkItem { [weak self] in
