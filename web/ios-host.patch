@@ -3230,7 +3230,7 @@ index 38978a4d6..57b1ead56 100644
          const taker = (lines: Span[]) => take(sync, text, lines);
          taker(history.lines);
 diff --git a/packages/web/src/lib/playback/thumbnails.ts b/packages/web/src/lib/playback/thumbnails.ts
-index 938b52a84..99b842567 100644
+index 938b52a84..471e06d04 100644
 --- a/packages/web/src/lib/playback/thumbnails.ts
 +++ b/packages/web/src/lib/playback/thumbnails.ts
 @@ -1,6 +1,23 @@
@@ -3257,7 +3257,30 @@ index 938b52a84..99b842567 100644
  /** The seek bar's picture: the newest answer to the positions it asks for, cleared when it stops asking. */
  export interface ThumbnailFeed {
    /** Asks for the keyframe at or before `ms`, or with null, for none. */
-@@ -101,7 +118,7 @@ export function thumbnailFeed(
+@@ -21,6 +38,13 @@ export interface ThumbnailFeed {
+ const ASK_MS = 80;
+ /** How long a row waits on a picture before moving on without it. */
+ const ROW_WAIT_MS = 5000;
++/**
++ * Kept pictures given up on are asked for again once the others are in, this long after and this many
++ * times: one can take longer than `ROW_WAIT_MS` while the video buffers, and its chapter stayed without
++ * for as long as the list was open (iOS app, as AIOStreamsTVOS).
++ */
++const KEPT_AGAIN_MS = 3000;
++const KEPT_ROUNDS = 8;
+ /** Pictures a row keeps for positions it no longer shows, for going back. */
+ const ROW_KEPT = 16;
+ /** How long an ask may still be answered, after the app drops it for a newer one. */
+@@ -64,6 +88,8 @@ export function thumbnailFeed(
+   let kept = new Map<number, Thumbnail>();
+   const keptDone = new Set<number>();
+   const keptSkipped = new Set<number>();
++  let keptRounds = 0;
++  let againTimer: ReturnType<typeof setTimeout> | undefined;
+   const addresses: BlobAddress[] = [];
+   let asking: { ms: number; kept: boolean } | null = null;
+   let askTimer: ReturnType<typeof setTimeout> | undefined;
+@@ -101,7 +127,7 @@ export function thumbnailFeed(
      try {
        const res = await fetch(thumbnail.src);
        if (!res.ok) throw new Error(String(res.status));
@@ -3266,6 +3289,39 @@ index 938b52a84..99b842567 100644
        if (stopped) return address.revoke();
        addresses.push(address);
        kept = new Map(kept).set(ms, { ...thumbnail, src: address.src });
+@@ -132,7 +158,15 @@ export function thumbnailFeed(
+     const toKeep = keptWanted.find(
+       (p) => !keptDone.has(p) && !keptSkipped.has(p)
+     );
+-    if (toKeep !== undefined) ask(toKeep, true);
++    if (toKeep !== undefined) return ask(toKeep, true);
++    if (againTimer || keptRounds >= KEPT_ROUNDS) return;
++    if (!keptWanted.some((p) => keptSkipped.has(p) && !keptDone.has(p))) return;
++    againTimer = setTimeout(() => {
++      againTimer = undefined;
++      keptRounds++;
++      keptSkipped.clear();
++      askNext();
++    }, KEPT_AGAIN_MS);
+   };
+ 
+   const requests = open((thumbnail) => {
+@@ -202,6 +236,7 @@ export function thumbnailFeed(
+     keep(positions, focusMs = 0) {
+       keptWanted = nearestFirst(positions, focusMs);
+       keptSkipped.clear();
++      keptRounds = 0;
+       askNext();
+     },
+     kept: () => (none ? null : kept),
+@@ -216,6 +251,7 @@ export function thumbnailFeed(
+     stop() {
+       stopped = true;
+       clearTimeout(timer);
++      clearTimeout(againTimer);
+       drop();
+       requests.stop();
+       for (const address of addresses) address.revoke();
 diff --git a/packages/web/src/lib/playback/upscaling.ts b/packages/web/src/lib/playback/upscaling.ts
 index 8ae6a20c0..4d39259e9 100644
 --- a/packages/web/src/lib/playback/upscaling.ts
