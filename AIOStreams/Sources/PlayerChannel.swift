@@ -141,8 +141,12 @@ final class PlayerChannel {
         self.overlay.setCues(cues)
     }
     private var thumbnailBusy = false
-    /// The newest picture asked for and not made yet, by the second, and the one showing then.
-    private var wantedThumbnail: (url: String, second: Int, showingMs: Double?, at: CFTimeInterval)?
+    /// A picture asked for, by the second, the one showing then, when it was asked, and the tries that gave none.
+    private typealias ThumbnailAsk = (url: String, second: Int, showingMs: Double?, at: CFTimeInterval, tries: Int)
+    /// The newest one not made yet.
+    private var wantedThumbnail: ThumbnailAsk?
+    /// Tries the newest again (`retryThumbnail`).
+    private var thumbnailRetry: DispatchWorkItem?
     /// The second last asked for, answered or not.
     private var newestThumbnail: Int?
     /// Closes the pictures' own reader once none is asked for (`keepFramesOpen`).
@@ -2091,6 +2095,7 @@ final class PlayerChannel {
         framesAllowed = false
         framesIdle?.cancel()
         framesIdle = nil
+        thumbnailRetry?.cancel()
         if let old { Task { await old.shutdown() } }
     }
 
@@ -2302,13 +2307,15 @@ final class PlayerChannel {
         // By the second, so the scrub row's neighbours and repeats come from what was made before.
         let second = Int(max(positionMs, 0) / 1000), showing = JSON.number(message["showingMs"])
         newestThumbnail = second
+        // Asked for again within the second, it'd be made and sent twice.
+        thumbnailRetry?.cancel()
         keepFramesOpen()
         if let made = thumbnails.get("\(second)") {
             wantedThumbnail = nil
             if showing != Double(second) * 1000 { sendThumbnail(url, second, made) }
             return
         }
-        wantedThumbnail = (url, second, showing, CACurrentMediaTime())
+        wantedThumbnail = (url, second, showing, CACurrentMediaTime(), 0)
         pumpThumbnails()
     }
 
@@ -2348,6 +2355,8 @@ final class PlayerChannel {
             // the address now playing starts isn't in what it holds: no picture, rather than its start's.
             let seconds = Double(wanted.second) - self.archiveOffset
             var image: CGImage?
+            // The reader stood back for playback rather than failing.
+            var yielded = false
             if self.engine.isLive {
                 // From the channel's rewind window, on the software player too.
                 image = await self.engine.liveScrubThumbnail(atSessionSeconds: Double(wanted.second), maxWidth: 320)
@@ -2357,7 +2366,11 @@ final class PlayerChannel {
             // Not held yet: from the source itself, over a reader of its own.
             if image == nil, current == self.generation, self.framesAllowed {
                 if self.frames == nil { self.frames = self.engine.makeFrameExtractor() }
-                image = await self.frames?.thumbnail(at: max(seconds, 0), maxWidth: 320)
+                switch await self.frames?.thumbnailOutcome(at: max(seconds, 0), maxWidth: 320) {
+                case .image(let made): image = made
+                case .yielded: yielded = true
+                case .unavailable, nil: break
+                }
             }
             // Off the main thread, where each held up the finger's scrub.
             var jpeg: Data?
@@ -2380,9 +2393,33 @@ final class PlayerChannel {
                 if sends, wanted.showingMs != Double(wanted.second) * 1000 {
                     self.sendThumbnail(wanted.url, wanted.second, jpeg)
                 }
+            } else if current == self.generation {
+                self.retryThumbnail(wanted, yielded: yielded)
             }
             self.pumpThumbnails()
         }
+    }
+
+    /**
+     * No picture, which is mostly for now: the reader stands back while playback is short of data, and an open can
+     * fail on the network. The newest is tried again a second later, up to 5 times, as on the Apple TV; standing back
+     * doesn't count, and goes on until the reader closes unasked (`keepFramesOpen`). Where only what the player holds
+     * gives any, once, as its buffer may be about to reach the place. Not live, which has none outside what it keeps.
+     */
+    private func retryThumbnail(_ ask: ThumbnailAsk, yielded: Bool) {
+        var ask = ask
+        if !yielded { ask.tries += 1 }
+        guard wantedThumbnail == nil, !engine.isLive, ask.tries < (framesAllowed ? 5 : 2) else { return }
+        thumbnailRetry?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.wantedThumbnail == nil, self.frames != nil || !self.framesAllowed else { return }
+                self.wantedThumbnail = ask
+                self.pumpThumbnails()
+            }
+        }
+        thumbnailRetry = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: item)
     }
 
     /// What plays, or with nothing playing, the last video as it stopped.

@@ -113,6 +113,8 @@ final class Thumbnails {
         var ms = Int64(max(0, positionMs) / 1000) * 1000
         if let archive { ms = min(ms, Int64(archive.minutes * 60 - 1) * 1000) }
         newest = ms
+        // Asked for again within the second, it'd be made and sent twice.
+        retry?.cancel()
         let showing = showingMs.map { Int64($0.rounded()) }
         if ThumbnailStore.has(path(ms)) {
             wanted = nil
