@@ -112,23 +112,29 @@ enum AppLog {
     }
 }
 
-/// A newer release of the app, from the GitHub releases its IPAs are published to; sideloaded
-/// copies don't update themselves, so the app says when there's one.
+/// A newer release of the app, from the sideloading source the release build keeps, as the Apple TV app reads its own;
+/// sideloaded copies don't update themselves, so the app says when there's one. The build lists a version there once its
+/// IPA is attached, where GitHub's latest release is there from the moment it's published, a whole build earlier.
 enum UpdateCheck {
     static let page = URL(string: "https://github.com/wizaarddlabs/aiostreams-applebuilds/releases/latest")!
-    private static let api = URL(string: "https://api.github.com/repos/wizaarddlabs/aiostreams-applebuilds/releases/latest")!
+    private static let source = URL(string: "https://raw.githubusercontent.com/wizaarddlabs/aiostreams-applebuilds/altstore/altstore.json")!
 
-    /// The latest release's version, where it's newer than this copy.
+    /// The newest version listed, where it's newer than this copy.
     static func newer() async -> String? {
-        var request = URLRequest(url: api)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.timeoutInterval = 15
-        guard let (data, _) = try? await URLSession.shared.data(for: request),
-              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let tag = json["tag_name"] as? String else { return nil }
-        let latest = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+        let request = URLRequest(url: source, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200, let latest = latest(in: data) else { return nil }
         let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
         return latest.compare(current, options: .numeric) == .orderedDescending ? latest : nil
+    }
+
+    /// The highest version the source lists, but for one that isn't all numbers, a beta say.
+    static func latest(in source: Data) -> String? {
+        let json = (try? JSONSerialization.jsonObject(with: source)) as? [String: Any]
+        let versions = (json?["apps"] as? [[String: Any]])?.first?["versions"] as? [[String: Any]] ?? []
+        return versions.compactMap { $0["version"] as? String }
+            .filter { $0.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { Int($0) != nil } }
+            .max { $0.compare($1, options: .numeric) == .orderedAscending }
     }
 }
 
