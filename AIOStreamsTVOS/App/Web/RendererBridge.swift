@@ -194,6 +194,8 @@ enum RendererBridge {
         'audio',
         'chapters',
         'stats',
+        // The page writes the statistics out from the app's numbers (`player-stats`).
+        'sendsStats',
         'headers',
         'upscaling',
         'anyFormat',

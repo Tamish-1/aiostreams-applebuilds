@@ -156,10 +156,10 @@ index 8ec8e3c3a..c8783e50a 100644
      return () => {
        unsubscribeSettings();
 diff --git a/packages/web/src/lib/hosts/shell/tvos.ts b/packages/web/src/lib/hosts/shell/tvos.ts
-index 4696f1bae..77a2cb9fa 100644
+index 4696f1bae..2c6062e52 100644
 --- a/packages/web/src/lib/hosts/shell/tvos.ts
 +++ b/packages/web/src/lib/hosts/shell/tvos.ts
-@@ -1,12 +1,21 @@
+@@ -1,12 +1,25 @@
  import { t } from '@lingui/core/macro';
 -import { youTubeResolver } from '@/lib/hosts/youtube';
  import { appHost, appNowPlaying, appWatchNext } from './app-host';
@@ -167,7 +167,7 @@ index 4696f1bae..77a2cb9fa 100644
 +import { appBridge, appPlayer, appleTv } from './bridge';
  import { leaveOnSecondBack } from './leave';
 -import { appEngine } from './player';
-+import { appSaveFile } from './mobile';
++import { appSaveFile, followPhoneApp } from './mobile';
 +import { appEngine, keepSubtitleFont } from './player';
 +import { withPageAss } from './page-ass';
  import { shellCrashReports } from './reports';
@@ -177,15 +177,19 @@ index 4696f1bae..77a2cb9fa 100644
 +import { tvText } from './tvos-text';
 +import { resolveYouTube } from './youtube';
 +
-+/** The page's start in the Apple TV app (AIOStreamsTVOS): the subtitle font from a link comes back. */
++/**
++ * The page's start in the Apple TV app (AIOStreamsTVOS): the subtitle font from a link comes back, and the
++ * app's Back is taken. It sends Menu as a message (`back`), where upstream's app sends a key.
++ */
 +export function setupTvos(): () => void {
-+  if (appleTv()) void restoreLinkedFont();
-+  return () => {};
++  if (!appleTv()) return () => {};
++  void restoreLinkedFont();
++  return followPhoneApp(false);
 +}
  
  export const tvosHost = appHost({
    name: 'tvos',
-@@ -33,19 +42,36 @@ export const tvosHost = appHost({
+@@ -33,19 +46,36 @@ export const tvosHost = appHost({
      version: appBridge()?.systemVersion ?? '',
      model: appBridge()?.device ?? '',
    }),
