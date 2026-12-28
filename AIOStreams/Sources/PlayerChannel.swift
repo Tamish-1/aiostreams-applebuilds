@@ -145,6 +145,12 @@ final class PlayerChannel {
     private typealias ThumbnailAsk = (url: String, second: Int, showingMs: Double?, at: CFTimeInterval, tries: Int)
     /// The newest one not made yet.
     private var wantedThumbnail: ThumbnailAsk?
+    /// Whether this video has given a picture yet, the tries that gave none before it did and when the first was, and
+    /// if it was found to have none (`retryThumbnail`).
+    private var madeThumbnail = false
+    private var thumbnailMisses = 0
+    private var firstThumbnailMiss: CFTimeInterval?
+    private var hasNoThumbnails = false
     /// Tries the newest again (`retryThumbnail`).
     private var thumbnailRetry: DispatchWorkItem?
     /// The second last asked for, answered or not.
@@ -1823,6 +1829,10 @@ final class PlayerChannel {
             thumbnails.clear()
             wantedThumbnail = nil
             newestThumbnail = nil
+            madeThumbnail = false
+            thumbnailMisses = 0
+            firstThumbnailMiss = nil
+            hasNoThumbnails = false
         }
         clearLiveRange()
         readBegan = ProcessInfo.processInfo.systemUptime
@@ -2315,6 +2325,8 @@ final class PlayerChannel {
             if showing != Double(second) * 1000 { sendThumbnail(url, second, made) }
             return
         }
+        // The page then asks for no more, and lists the chapters without.
+        if hasNoThumbnails { return send(["type": "player-thumbnail", "url": url, "src": NSNull()]) }
         wantedThumbnail = (url, second, showing, CACurrentMediaTime(), 0)
         pumpThumbnails()
     }
@@ -2382,6 +2394,7 @@ final class PlayerChannel {
             self.thumbnailBusy = false
             if current == self.generation, let jpeg {
                 self.thumbnails.put("\(wanted.second)", jpeg)
+                self.madeThumbnail = true
                 // Sent though a newer ask went past it, as on the Apple TV: the page asks for the next chapter's after
                 // 5 s and still takes this one, else slow pictures all wait until it has been through the list. Not
                 // past 14 s: the page forgets an ask after 15 and would give this to another chapter. Asked for
@@ -2405,10 +2418,26 @@ final class PlayerChannel {
      * fail on the network. The newest is tried again a second later, up to 5 times, as on the Apple TV; standing back
      * doesn't count, and goes on until the reader closes unasked (`keepFramesOpen`). Where only what the player holds
      * gives any, once, as its buffer may be about to reach the place. Not live, which has none outside what it keeps.
+     *
+     * A video that has given none in 10 tries over 30 s has none, and the page is told so, as on the Apple TV: a
+     * server that refuses a second connection isn't asked on and on.
      */
     private func retryThumbnail(_ ask: ThumbnailAsk, yielded: Bool) {
         var ask = ask
-        if !yielded { ask.tries += 1 }
+        if !yielded {
+            ask.tries += 1
+            if framesAllowed, !madeThumbnail {
+                let now = CACurrentMediaTime(), first = firstThumbnailMiss ?? now
+                firstThumbnailMiss = first
+                thumbnailMisses += 1
+                if thumbnailMisses >= 10, now - first >= 30 {
+                    AppLog.info("thumbnails", "the file gave none")
+                    hasNoThumbnails = true
+                    wantedThumbnail = nil
+                    return send(["type": "player-thumbnail", "url": ask.url, "src": NSNull()])
+                }
+            }
+        }
         guard wantedThumbnail == nil, !engine.isLive, ask.tries < (framesAllowed ? 5 : 2) else { return }
         thumbnailRetry?.cancel()
         let item = DispatchWorkItem { [weak self] in

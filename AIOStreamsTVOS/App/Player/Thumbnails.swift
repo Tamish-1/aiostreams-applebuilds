@@ -65,8 +65,10 @@ final class Thumbnails {
     private var failed: [Int64: CFTimeInterval] = [:]
     /// Tries that gave no picture, by position.
     private var tries: [Int64: Int] = [:]
-    /// Whether this file has given a picture yet, when it first gave none, and if it was found to have none.
+    /// Whether this file has given a picture yet, the tries that gave none before it did and when the first was, and
+    /// if it was found to have none.
     private var madeOne = false
+    private var misses = 0
     private var firstMiss: CFTimeInterval?
     private var hasNone = false
     private var retry: DispatchWorkItem?
@@ -148,6 +150,7 @@ final class Thumbnails {
         failed = [:]
         tries = [:]
         madeOne = false
+        misses = 0
         firstMiss = nil
         hasNone = false
     }
@@ -291,17 +294,18 @@ final class Thumbnails {
         if yielded { return tryAgain(ask) }
         let now = CACurrentMediaTime()
         if firstMiss == nil { firstMiss = now }
+        misses += 1
         let count = (tries[ask.ms] ?? 0) + 1
         tries[ask.ms] = count
         NSLog("[thumbnails] none at %lld ms (try %d)", ask.ms, count)
-        if !madeOne, count >= Self.triesBeforeNone, now - (firstMiss ?? now) >= Self.secondsBeforeNone {
+        if !madeOne, misses >= Self.missesBeforeNone, now - (firstMiss ?? now) >= Self.secondsBeforeNone {
             NSLog("[thumbnails] the file gave none for %.0f s; telling the page it has none", now - (firstMiss ?? now))
             EngineLogBook.note("[thumbnails] the file gave none")
             hasNone = true
             wanted = nil
             return answer(nil)
         }
-        if count >= Self.triesPerPosition, madeOne {
+        if count >= Self.triesPerPosition {
             failed[ask.ms] = now
             EngineLogBook.note("[thumbnails] none at \(ask.ms / 1000) s after \(count) tries")
             return
@@ -367,7 +371,7 @@ final class Thumbnails {
     nonisolated private static let quality = 0.75
     /// A position given no picture is tried again this long after.
     private static let retrySeconds: TimeInterval = 1
-    /// Once the file has given a picture, a position is given up after this many tries.
+    /// A position is given up after this many tries.
     private static let triesPerPosition = 5
     /// And tried again when asked for this long after: the tries can all fall while playback is short of data.
     private static let failedFor: TimeInterval = 8
@@ -376,10 +380,11 @@ final class Thumbnails {
     private static let answerable: TimeInterval = 14
     /// A picture that took longer is noted in the log: the page has asked for the next by then (`ROW_WAIT_MS`).
     private static let slow: TimeInterval = 5
-    /// Until it has, the page is told the file has none after this many tries at one position,
-    /// this long after the first gave none: longer than the extractor yields after a seek.
-    private static let triesBeforeNone = 8
-    private static let secondsBeforeNone: TimeInterval = 10
+    /// Until the file has given a picture, the page is told it has none after this many tries, wherever they were,
+    /// this long after the first: a server that refuses a second connection isn't asked on and on, and a short
+    /// break in the network doesn't turn a video's pictures off.
+    private static let missesBeforeNone = 10
+    private static let secondsBeforeNone: TimeInterval = 30
 
     nonisolated private static func jpeg(_ image: CGImage) -> Data? {
         let out = NSMutableData()
