@@ -58,6 +58,8 @@ final class Thumbnails {
     private typealias Ask = (ms: Int64, showing: Int64?, at: CFTimeInterval)
     /// The newest ask not yet answered.
     private var wanted: Ask?
+    /// The position last asked for, answered or not.
+    private var newest: Int64?
     private var working = false
     /// Positions that gave no picture after every try, and when: not tried again for `failedFor`.
     private var failed: [Int64: CFTimeInterval] = [:]
@@ -110,6 +112,7 @@ final class Thumbnails {
         // can be had, that is the answer (`pump`).
         var ms = Int64(max(0, positionMs) / 1000) * 1000
         if let archive { ms = min(ms, Int64(archive.minutes * 60 - 1) * 1000) }
+        newest = ms
         let showing = showingMs.map { Int64($0.rounded()) }
         if ThumbnailStore.has(path(ms)) {
             wanted = nil
@@ -139,6 +142,7 @@ final class Thumbnails {
         buffered = false
         url = nil
         wanted = nil
+        newest = nil
         failed = [:]
         tries = [:]
         madeOne = false
@@ -239,8 +243,10 @@ final class Thumbnails {
                 // `answerable`, when the page would give it to another chapter; it's kept for the next ask.
                 // Asked for again while it was made, this answers both: a second answer would go astray too.
                 if self.wanted?.ms == ask.ms { self.wanted = nil }
-                let inTime = self.wanted == nil || CACurrentMediaTime() - ask.at < Self.answerable
-                if inTime, keep != ask.showing { self.answer(keep) }
+                // The seek bar's (`showing`) goes only while it's the newest: over a kept one sent since, it'd stay.
+                let sends = self.newest == ask.ms
+                    || ask.showing == nil && CACurrentMediaTime() - ask.at < Self.answerable
+                if sends, keep != ask.showing { self.answer(keep) }
             } else {
                 self.missed(ask, yielded: yielded)
             }

@@ -143,6 +143,8 @@ final class PlayerChannel {
     private var thumbnailBusy = false
     /// The newest picture asked for and not made yet, by the second, and the one showing then.
     private var wantedThumbnail: (url: String, second: Int, showingMs: Double?, at: CFTimeInterval)?
+    /// The second last asked for, answered or not.
+    private var newestThumbnail: Int?
     /// Closes the pictures' own reader once none is asked for (`keepFramesOpen`).
     private var framesIdle: DispatchWorkItem?
 
@@ -1816,6 +1818,7 @@ final class PlayerChannel {
         if !reopen {
             thumbnails.clear()
             wantedThumbnail = nil
+            newestThumbnail = nil
         }
         clearLiveRange()
         readBegan = ProcessInfo.processInfo.systemUptime
@@ -2298,6 +2301,7 @@ final class PlayerChannel {
         }
         // By the second, so the scrub row's neighbours and repeats come from what was made before.
         let second = Int(max(positionMs, 0) / 1000), showing = JSON.number(message["showingMs"])
+        newestThumbnail = second
         keepFramesOpen()
         if let made = thumbnails.get("\(second)") {
             wantedThumbnail = nil
@@ -2370,8 +2374,10 @@ final class PlayerChannel {
                 // past 14 s: the page forgets an ask after 15 and would give this to another chapter. Asked for
                 // again while it was made, this answers both, as a second answer would go astray too.
                 if self.wantedThumbnail?.second == wanted.second { self.wantedThumbnail = nil }
-                let inTime = self.wantedThumbnail == nil || CACurrentMediaTime() - wanted.at < 14
-                if inTime, wanted.showingMs != Double(wanted.second) * 1000 {
+                // The seek bar's (`showingMs`) goes only while it's the newest: over a kept one sent since, it'd stay.
+                let sends = self.newestThumbnail == wanted.second
+                    || wanted.showingMs == nil && CACurrentMediaTime() - wanted.at < 14
+                if sends, wanted.showingMs != Double(wanted.second) * 1000 {
                     self.sendThumbnail(wanted.url, wanted.second, jpeg)
                 }
             }
