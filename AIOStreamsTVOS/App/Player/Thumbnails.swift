@@ -7,7 +7,7 @@ import QuartzCore
 /**
  * Seek-bar thumbnails, answering the page's `player-thumbnail` asks as
  * AIOStreams' desktop and Android apps do: a keyframe's picture for the
- * position, the newest ask wins, the picture in `showingMs` isn't sent again,
+ * position, the newest ask is made next, the picture in `showingMs` isn't sent again,
  * and each picture is a JPEG sent to the page as a `data:` address, as the renderer serves nothing
  * under the page's own address but the web build.
  *
@@ -225,8 +225,10 @@ final class Thumbnails {
                         if !ThumbnailStore.has(self.path(minute)) { ThumbnailStore.keep(self.path(minute), jpeg) }
                     }
                 }
-                // A newer ask went past this one; it's kept for when the row comes back to it.
-                if self.wanted == nil, keep != ask.showing { self.answer(keep) }
+                // Sent though a newer ask went past it, as upstream's Apple app does: the page asks for the next
+                // chapter's after `ROW_WAIT_MS` and still takes this one. Held back, a file whose pictures each took
+                // longer showed none until the page had been through them all, some 2 minutes.
+                if keep != ask.showing { self.answer(keep) }
             } else {
                 self.missed(ask)
             }
@@ -340,7 +342,7 @@ final class Thumbnails {
     private static let triesPerPosition = 5
     /// And tried again when asked for this long after: the tries can all fall while playback is short of data.
     private static let failedFor: TimeInterval = 8
-    /// A picture that took longer is noted in the log: the page has moved on from it by then (`ROW_WAIT_MS`).
+    /// A picture that took longer is noted in the log: the page has asked for the next by then (`ROW_WAIT_MS`).
     private static let slow: TimeInterval = 5
     /// Until it has, the page is told the file has none after this many tries at one position,
     /// this long after the first gave none: longer than the extractor yields after a seek.

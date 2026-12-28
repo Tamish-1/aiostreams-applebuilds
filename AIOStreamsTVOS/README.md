@@ -595,8 +595,8 @@ Addresses in these lines keep only their host, and keys and tokens (Jellyfin's `
 
 Seeking shows a picture of the keyframe at or before the position, over the seek bar and in the
 remote's scrub row, as in AIOStreams' desktop and Android apps. The app answers the page's
-`player-thumbnail` asks the way those apps do: the newest ask wins, the picture on screen isn't
-sent again, and each picture is a 384-pixel-wide JPEG sent to the page as a `data:` address (the
+`player-thumbnail` asks the way those apps do: the newest ask is made next, one it went past is still sent once
+made, the picture on screen isn't sent again, and each picture is a 384-pixel-wide JPEG sent to the page as a `data:` address (the
 newest 256 are kept).
 
 AetherEngine's `FrameExtractor` makes them (`App/Player/Thumbnails.swift`): a decoder of its own on

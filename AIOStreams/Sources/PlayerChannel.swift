@@ -2365,8 +2365,9 @@ final class PlayerChannel {
             self.thumbnailBusy = false
             if current == self.generation, let jpeg {
                 self.thumbnails.put("\(wanted.second)", jpeg)
-                // One a newer ask went past is kept for when the row comes back to it.
-                if self.wantedThumbnail == nil, wanted.showingMs != Double(wanted.second) * 1000 {
+                // Sent though a newer ask went past it, as on the Apple TV: the page asks for the next chapter's after
+                // 5 s and still takes this one, else slow pictures all wait until it has been through the list.
+                if wanted.showingMs != Double(wanted.second) * 1000 {
                     self.sendThumbnail(wanted.url, wanted.second, jpeg)
                 }
             }
