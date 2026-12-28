@@ -67,7 +67,7 @@ enum YouTube {
     }()
 
     /// Into the app's log, for its problem report: on the Apple TV its trailer log, as these lookups are for trailers.
-    private static func note(_ line: String) {
+    static func note(_ line: String) {
         #if os(tvOS)
         EngineLogBook.note("[youtube] \(line)")
         #else
@@ -123,6 +123,12 @@ enum YouTube {
                 done(found)
             }
         }
+    }
+
+    /// The address is a YouTube stream's: they all come from googlevideo.com.
+    static func serves(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased() else { return false }
+        return host == "googlevideo.com" || host.hasSuffix(".googlevideo.com")
     }
 
     /// The original audio's language by stream address (`Stream.originalLanguage`), for the player.

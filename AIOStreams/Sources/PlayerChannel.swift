@@ -130,6 +130,8 @@ final class PlayerChannel {
     private var loadedTitle: String?
     /// The last video's report as it stopped, ended or failed, until the app quits.
     private var lastVideo: [String]?
+    /// A YouTube trailer's original audio, picked as its item comes.
+    private let trailerAudio = TrailerAudio()
     /// AVPlayer's own subtitle lines, read for the overlay.
     private lazy var captions = NativeCaptions { [weak self] cues in
         // Not over an added subtitle's, which the engine lists: AVPlayer has no lines of its own then. Nor once
@@ -477,7 +479,11 @@ final class PlayerChannel {
         // Only there: elsewhere AVPlayer's rendering is what Picture in Picture shows.
         Publishers.CombineLatest(engine.$currentAVPlayerItem, engine.$videoRoute)
             .receive(on: RunLoop.main)
-            .sink { [weak self] _, _ in self?.attachCaptions() }
+            .sink { [weak self] _, _ in
+                guard let self else { return }
+                self.attachCaptions()
+                self.trailerAudio.follow(self.engine.currentAVPlayerItem, address: self.lastLoad?["url"] as? String)
+            }
             .store(in: &bag)
         // A reopened load's picks reach the page once they're put back (`restorePicks`).
         engine.$activeAudioTrackIndex.removeDuplicates()
@@ -1603,8 +1609,7 @@ final class PlayerChannel {
     /// opens. One in Matroska, WebM or the like stays on the engine.
     private static func playsOnAVPlayer(_ url: URL) -> Bool {
         guard url.scheme?.lowercased().hasPrefix("http") == true else { return false }
-        let host = url.host?.lowercased() ?? ""
-        return host == "googlevideo.com" || host.hasSuffix(".googlevideo.com")
+        return YouTube.serves(url)
             || ["m3u8", "m3u", "mp4", "m4v", "mov"].contains(url.pathExtension.lowercased())
     }
 

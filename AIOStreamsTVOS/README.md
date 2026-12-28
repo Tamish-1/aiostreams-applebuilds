@@ -574,7 +574,7 @@ settings turned off too. Matroska, WebM and the like stay on the engine.
 
 A YouTube trailer plays its **original audio**, in a box and on the whole screen: its playlist can list dubs
 first and marks no default, so the app picks the track in the language YouTube gives as the original, else one
-named as the original, else that language in another region (`AetherPlayer.pickTrailerAudio`). The Trailer log says which it picked.
+named as the original, else that language in another region (`TrailerAudio.swift` in `Shared`). The Trailer log says which it picked.
 
 The app menu (hold Play/Pause) and the diagnostics have a **Trailer log**, for a trailer that doesn't
 start by itself. Its lines come from three places:

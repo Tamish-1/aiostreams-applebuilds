@@ -73,6 +73,8 @@ final class AetherPlayer {
     private var lastBuffered: [ClosedRange<Double>] = []
     /// The source refused the credentials mid-video (401, 403), as the engine said.
     private var refusedStatus: Int?
+    /// A YouTube trailer's original audio, picked as its item comes.
+    private let trailerAudio = TrailerAudio()
     /// AVPlayer's own subtitle lines, read for the overlay (`attachCaptions`).
     private lazy var captions = NativeCaptions { [weak self] cues in
         // Not over an added subtitle's, which the engine lists: AVPlayer has no lines of its own then. Nor once
@@ -2044,69 +2046,6 @@ final class AetherPlayer {
         }
     }
 
-    /// The item `pickTrailerAudio` last picked for, and that pick.
-    private weak var trailerAudioItem: AVPlayerItem?
-    private var trailerAudioPick: Task<Void, Never>?
-
-    /**
-     * A YouTube trailer plays its original audio. Its playlist can list dubs first and marks no default, and on this
-     * route the engine takes no audio choice (`preferredAudioLanguages`, `selectAudioTrack`): AVPlayer went by the
-     * system's language on the whole screen, and in a box, where `silenceAVPlayerCaptions` turns its choosing off for
-     * sound too, took the first, a dub. Picked as the item comes, before it plays, by the language YouTube gave with
-     * the address, else by a name saying it's the original, else by that language in another region.
-     */
-    private func pickTrailerAudio() {
-        let item = engine.currentAVPlayerItem
-        guard item == nil || item !== trailerAudioItem else { return }
-        trailerAudioItem = item
-        trailerAudioPick?.cancel()
-        trailerAudioPick = nil
-        // By the page's address: the engine can open an address of its own in its place (`RemoteHLSStandIn`).
-        guard let item, let url = current.flatMap({ URL(string: $0.url) }), LoadRequest.isTrailerHost(url) else { return }
-        let language = YouTube.originalLanguage(of: url)
-        trailerAudioPick = Task { @MainActor in
-            var group = try? await item.asset.loadMediaSelectionGroup(for: .audible)
-            if group?.options.isEmpty ?? true {
-                // Some systems list none until the item is ready (AE#154).
-                for await status in item.publisher(for: \.status).values where status != .unknown { break }
-                guard !Task.isCancelled else { return }
-                group = try? await item.asset.loadMediaSelectionGroup(for: .audible)
-            }
-            guard !Task.isCancelled, let group, group.options.count > 1 else { return }
-            var original = language.flatMap { Self.audio(in: group, language: $0) }
-            if original == nil { original = await Self.audioNamedOriginal(in: group) }
-            if original == nil { original = language.flatMap { Self.audio(in: group, language: $0, anyRegion: true) } }
-            guard !Task.isCancelled else { return }
-            if let original { item.select(original, in: group) }
-            let listed = group.options.map { $0.extendedLanguageTag ?? "no language" }.joined(separator: ",")
-            EngineLogBook.note("[trailer] player: original audio \(language ?? "not given"), tracks [\(listed)], "
-                + "picked \(original.map { $0.extendedLanguageTag ?? $0.displayName } ?? "none")")
-        }
-    }
-
-    /// The option in this language (`en-US`), or in any region's. YouTube's old codes (`iw`) count as today's (`he`).
-    private static func audio(in group: AVMediaSelectionGroup, language: String,
-                              anyRegion: Bool = false) -> AVMediaSelectionOption? {
-        func compared(_ tag: String) -> String {
-            let tag = Locale.canonicalLanguageIdentifier(from: tag).lowercased()
-            return anyRegion ? String(tag.prefix { $0 != "-" && $0 != "_" }) : tag
-        }
-        let wanted = compared(language)
-        return group.options.first { $0.extendedLanguageTag.map(compared) == wanted }
-    }
-
-    /// The option whose name in the playlist, or as the system shows it, says it's the original.
-    private static func audioNamedOriginal(in group: AVMediaSelectionGroup) async -> AVMediaSelectionOption? {
-        for option in group.options {
-            var names = [option.displayName]
-            for entry in option.commonMetadata {
-                if let name = try? await entry.load(.stringValue) { names.append(name) }
-            }
-            if names.contains(where: { $0.localizedCaseInsensitiveContains("original") }) { return option }
-        }
-        return nil
-    }
-
     /// AVPlayer stops choosing captions by the system's settings, and shows none.
     private func silenceAVPlayerCaptions() {
         guard let player = engine.currentAVPlayer else { return }
@@ -2245,8 +2184,9 @@ final class AetherPlayer {
         Publishers.CombineLatest(engine.$currentAVPlayerItem, engine.$videoRoute)
             .sink { [weak self] _, _ in
                 DispatchQueue.main.async {
-                    self?.attachCaptions()
-                    self?.pickTrailerAudio()
+                    guard let self else { return }
+                    self.attachCaptions()
+                    self.trailerAudio.follow(self.engine.currentAVPlayerItem, address: self.current?.url)
                 }
             }
             .store(in: &watching)

@@ -59,10 +59,7 @@ struct LoadRequest {
     /// googlevideo.com.
     var isTrailer: Bool { pageTrailer || (URL(string: url).map(Self.isTrailerHost) ?? false) }
 
-    static func isTrailerHost(_ url: URL) -> Bool {
-        guard let host = url.host?.lowercased() else { return false }
-        return host == "googlevideo.com" || host.hasSuffix(".googlevideo.com")
-    }
+    static func isTrailerHost(_ url: URL) -> Bool { YouTube.serves(url) }
 
     /**
      * A trailer AVPlayer plays as it is (`AetherPlayer.options`): YouTube's HLS, or an address naming HLS
