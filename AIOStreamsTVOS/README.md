@@ -693,7 +693,8 @@ with `stream-open`, which the engine answers with a loopback address for the pla
 
 With the app in the top row of the home screen, the Top Shelf shows **Continue Watching** and
 **Next Up** from your Jellyfin server, by default. The page already builds this list for Android TV's Watch Next
-row (the home page's resume points and next episodes, 10 at most) and sends it as a `watch-next`
+row (the home page's resume points and next episodes, 10 at most there and all of them here, which is
+up to 24 of each) and sends it as a `watch-next`
 message whenever it changes, and an empty one on sign-out. The app saves it in an App Group
 container it shares with its Top Shelf extension (`TopShelf/`), and tells tvOS to ask the extension
 again.
