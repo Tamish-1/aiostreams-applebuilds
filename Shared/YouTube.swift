@@ -116,9 +116,9 @@ enum YouTube {
             let found = stream
             await MainActor.run {
                 if let found, let url = URL(string: found.url), let language = found.originalLanguage {
-                    // The links expire after some hours, and the page asks again after one.
-                    if originals.count >= 200 { originals.removeAll() }
-                    originals[url] = language
+                    // The links expire after some six hours, and the page asks again after one.
+                    originals = originals.filter { $0.value.found.timeIntervalSinceNow > -6 * 3600 }
+                    originals[url] = (language, Date())
                 }
                 done(found)
             }
@@ -126,9 +126,9 @@ enum YouTube {
     }
 
     /// The original audio's language by stream address (`Stream.originalLanguage`), for the player.
-    @MainActor private static var originals: [URL: String] = [:]
+    @MainActor private static var originals: [URL: (language: String, found: Date)] = [:]
 
-    @MainActor static func originalLanguage(of url: URL) -> String? { originals[url] }
+    @MainActor static func originalLanguage(of url: URL) -> String? { originals[url]?.language }
 
     /// The whole lookup, every client's asks, under the page's 20 s.
     private static let budget: TimeInterval = 18
