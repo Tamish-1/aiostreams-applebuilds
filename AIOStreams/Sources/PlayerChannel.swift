@@ -142,7 +142,7 @@ final class PlayerChannel {
     }
     private var thumbnailBusy = false
     /// The newest picture asked for and not made yet, by the second, and the one showing then.
-    private var wantedThumbnail: (url: String, second: Int, showingMs: Double?)?
+    private var wantedThumbnail: (url: String, second: Int, showingMs: Double?, at: CFTimeInterval)?
     /// Closes the pictures' own reader once none is asked for (`keepFramesOpen`).
     private var framesIdle: DispatchWorkItem?
 
@@ -2304,7 +2304,7 @@ final class PlayerChannel {
             if showing != Double(second) * 1000 { sendThumbnail(url, second, made) }
             return
         }
-        wantedThumbnail = (url, second, showing)
+        wantedThumbnail = (url, second, showing, CACurrentMediaTime())
         pumpThumbnails()
     }
 
@@ -2366,8 +2366,12 @@ final class PlayerChannel {
             if current == self.generation, let jpeg {
                 self.thumbnails.put("\(wanted.second)", jpeg)
                 // Sent though a newer ask went past it, as on the Apple TV: the page asks for the next chapter's after
-                // 5 s and still takes this one, else slow pictures all wait until it has been through the list.
-                if wanted.showingMs != Double(wanted.second) * 1000 {
+                // 5 s and still takes this one, else slow pictures all wait until it has been through the list. Not
+                // past 14 s: the page forgets an ask after 15 and would give this to another chapter. Asked for
+                // again while it was made, this answers both, as a second answer would go astray too.
+                if self.wantedThumbnail?.second == wanted.second { self.wantedThumbnail = nil }
+                let inTime = self.wantedThumbnail == nil || CACurrentMediaTime() - wanted.at < 14
+                if inTime, wanted.showingMs != Double(wanted.second) * 1000 {
                     self.sendThumbnail(wanted.url, wanted.second, jpeg)
                 }
             }

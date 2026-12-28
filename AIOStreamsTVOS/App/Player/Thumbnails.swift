@@ -54,8 +54,10 @@ final class Thumbnails {
      * buffered since the last seek, and from earlier asks kept. Nothing opens it a second time.
      */
     private var buffered = false
-    /// The newest ask not yet answered, in rounded milliseconds, and the picture showing then.
-    private var wanted: (ms: Int64, showing: Int64?)?
+    /// A position asked for, in rounded milliseconds, the picture showing then, and when it was asked.
+    private typealias Ask = (ms: Int64, showing: Int64?, at: CFTimeInterval)
+    /// The newest ask not yet answered.
+    private var wanted: Ask?
     private var working = false
     /// Positions that gave no picture after every try, and when: not tried again for `failedFor`.
     private var failed: [Int64: CFTimeInterval] = [:]
@@ -121,7 +123,7 @@ final class Thumbnails {
             failed[ms] = nil
             tries[ms] = nil
         }
-        wanted = (ms, showing)
+        wanted = (ms, showing, CACurrentMediaTime())
         pump()
     }
 
@@ -233,8 +235,12 @@ final class Thumbnails {
                 }
                 // Sent though a newer ask went past it, as upstream's Apple app does: the page asks for the next
                 // chapter's after `ROW_WAIT_MS` and still takes this one. Held back, a file whose pictures each took
-                // longer showed none until the page had been through them all, some 2 minutes.
-                if keep != ask.showing { self.answer(keep) }
+                // longer showed none until the page had been through them all, some 2 minutes. Not past
+                // `answerable`, when the page would give it to another chapter; it's kept for the next ask.
+                // Asked for again while it was made, this answers both: a second answer would go astray too.
+                if self.wanted?.ms == ask.ms { self.wanted = nil }
+                let inTime = self.wanted == nil || CACurrentMediaTime() - ask.at < Self.answerable
+                if inTime, keep != ask.showing { self.answer(keep) }
             } else {
                 self.missed(ask, yielded: yielded)
             }
@@ -251,7 +257,7 @@ final class Thumbnails {
      * extractor stood back from (`yielded`) says nothing of the file, so it counts for neither the
      * position nor the file: a slow start could turn a whole video's pictures off.
      */
-    private func missed(_ ask: (ms: Int64, showing: Int64?), yielded: Bool) {
+    private func missed(_ ask: Ask, yielded: Bool) {
         // A live channel has none outside what it keeps now; that isn't the channel having none.
         if engine.isLive { return }
         // A catch-up is the same, but one retry lets its one-minute read reach a position just ahead of the
@@ -296,7 +302,7 @@ final class Thumbnails {
     }
 
     /// Only the newest ask is tried again; a newer one already waiting goes first.
-    private func tryAgain(_ ask: (ms: Int64, showing: Int64?)) {
+    private func tryAgain(_ ask: Ask) {
         guard wanted == nil else { return }
         retry?.cancel()
         let item = DispatchWorkItem { [weak self] in
@@ -335,7 +341,9 @@ final class Thumbnails {
         idle?.cancel()
         let item = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, !self.working, let extractor = self.extractor else { return }
+                guard let self, let extractor = self.extractor else { return }
+                // One still being made: asked again later.
+                if self.working { return self.stayOpen() }
                 self.extractor = nil
                 Task { await extractor.shutdown() }
                 // The next ask opens it again (`want`), for the same file: its pictures are kept.
@@ -355,6 +363,9 @@ final class Thumbnails {
     private static let triesPerPosition = 5
     /// And tried again when asked for this long after: the tries can all fall while playback is short of data.
     private static let failedFor: TimeInterval = 8
+    /// A picture a newer ask went past is sent until this long after its own: the page forgets an ask after 15 s
+    /// (`ANSWERABLE_MS`), and takes an answer to it for another's.
+    private static let answerable: TimeInterval = 14
     /// A picture that took longer is noted in the log: the page has asked for the next by then (`ROW_WAIT_MS`).
     private static let slow: TimeInterval = 5
     /// Until it has, the page is told the file has none after this many tries at one position,
