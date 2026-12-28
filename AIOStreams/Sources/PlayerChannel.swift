@@ -2369,6 +2369,7 @@ final class PlayerChannel {
             var image: CGImage?
             // The reader stood back for playback rather than failing.
             var yielded = false
+            let began = CACurrentMediaTime()
             if self.engine.isLive {
                 // From the channel's rewind window, on the software player too.
                 image = await self.engine.liveScrubThumbnail(atSessionSeconds: Double(wanted.second), maxWidth: 320)
@@ -2407,7 +2408,7 @@ final class PlayerChannel {
                     self.sendThumbnail(wanted.url, wanted.second, jpeg)
                 }
             } else if current == self.generation {
-                self.retryThumbnail(wanted, yielded: yielded)
+                self.retryThumbnail(wanted, yielded: yielded, timedOut: CACurrentMediaTime() - began >= 5)
             }
             self.pumpThumbnails()
         }
@@ -2420,13 +2421,14 @@ final class PlayerChannel {
      * gives any, once, as its buffer may be about to reach the place. Not live, which has none outside what it keeps.
      *
      * A video that has given none in 10 tries over 30 s has none, and the page is told so, as on the Apple TV: a
-     * server that refuses a second connection isn't asked on and on.
+     * server that refuses a second connection isn't asked on and on. One that ran out of time (the engine stops a
+     * picture's reading after 8 s) doesn't count: it says the link is busy, as a remux filling its buffer keeps it.
      */
-    private func retryThumbnail(_ ask: ThumbnailAsk, yielded: Bool) {
+    private func retryThumbnail(_ ask: ThumbnailAsk, yielded: Bool, timedOut: Bool) {
         var ask = ask
         if !yielded {
             ask.tries += 1
-            if framesAllowed, !madeThumbnail {
+            if framesAllowed, !madeThumbnail, !timedOut {
                 let now = CACurrentMediaTime(), first = firstThumbnailMiss ?? now
                 firstThumbnailMiss = first
                 thumbnailMisses += 1

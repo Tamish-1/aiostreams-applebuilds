@@ -253,7 +253,7 @@ final class Thumbnails {
                     || ask.showing == nil && CACurrentMediaTime() - ask.at < Self.answerable
                 if sends, keep != ask.showing { self.answer(keep) }
             } else {
-                self.missed(ask, yielded: yielded)
+                self.missed(ask, yielded: yielded, timedOut: took >= Self.slow)
             }
             self.pump()
         }
@@ -268,7 +268,7 @@ final class Thumbnails {
      * extractor stood back from (`yielded`) says nothing of the file, so it counts for neither the
      * position nor the file: a slow start could turn a whole video's pictures off.
      */
-    private func missed(_ ask: Ask, yielded: Bool) {
+    private func missed(_ ask: Ask, yielded: Bool, timedOut: Bool) {
         // A live channel has none outside what it keeps now; that isn't the channel having none.
         if engine.isLive { return }
         // A catch-up is the same, but one retry lets its one-minute read reach a position just ahead of the
@@ -293,8 +293,12 @@ final class Thumbnails {
         }
         if yielded { return tryAgain(ask) }
         let now = CACurrentMediaTime()
-        if firstMiss == nil { firstMiss = now }
-        misses += 1
+        // One that ran out of time (the engine stops a picture's reading after 8 s) says the link is busy, not that
+        // the file has none: a remux's 10 minutes ahead fill it for the first minutes.
+        if !timedOut {
+            if firstMiss == nil { firstMiss = now }
+            misses += 1
+        }
         let count = (tries[ask.ms] ?? 0) + 1
         tries[ask.ms] = count
         NSLog("[thumbnails] none at %lld ms (try %d)", ask.ms, count)
