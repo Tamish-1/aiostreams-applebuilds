@@ -472,6 +472,12 @@ What changed from the WebKit builds, on this branch:
     that are open go on in it (`moveKeys`).
   - **Another field's keyboard:** tvOS has one keyboard, so while a playlist's name is typed over Search the search's keys
     leave it alone (`stepAside`), and they're built again after, as tvOS doesn't draw them again itself.
+  - **Themes:** with the keys on screen, the page is one column under or beside them, spaced as without a theme, whatever
+    columns a theme gives it: those go by the page's own field, which the keys stand for. Posters a theme sized by a
+    column of its own stay at the page's largest. What a theme pins, floats or shifts there
+    goes back to its place in that column, as it could lie on the keys. Under a theme the keys keep clear of what its top
+    bar draws past its box; with the bar moved to a side they go beside it, or to the screen's top with it at the bottom
+    (`barPlace`), and the remote's way there and back follows. `html[data-tvos-keys]` is `linear` or `grid` while the keys show, for a theme to go by.
   - **The field's hint** ("Hold to dictate") shows while the field is empty and makes way for what's typed (`fitField`).
   - **Focus the page moves itself:** it puts focus on its tab, or on a first result, each time what's typed goes into
     its address. While the keys have the remote the bridge undoes that.
