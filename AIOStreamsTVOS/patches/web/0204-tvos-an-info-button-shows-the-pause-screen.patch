@@ -1,0 +1,313 @@
+diff --git a/packages/web/src/features/player/controls.tsx b/packages/web/src/features/player/controls.tsx
+index 28ced31..b376927 100644
+--- a/packages/web/src/features/player/controls.tsx
++++ b/packages/web/src/features/player/controls.tsx
+@@ -61,7 +61,7 @@ import {
+ } from './hooks';
+ import { usePlayerKeys } from './keys';
+ import { ScreenLock } from './lock';
+-import { PauseScreen } from './pause-screen';
++import { InfoCloser, PauseScreen } from './pause-screen';
+ import { TitleLogo } from './title-logo';
+ import { fitLabel, OptionButtons, type Quality } from './options';
+ import type { PlayingRelease } from '@/lib/subtitles/tracks';
+@@ -166,6 +166,8 @@ export function PlayerControls({
+   const [chapters, setChapters] = React.useState(false);
+   const [listing, setListing] = React.useState(false);
+   const [channels, setChannels] = React.useState(false);
++  // The pause screen's details over what plays, from the info button or the title (AIOStreamsTVOS).
++  const [info, setInfo] = React.useState(false);
+   const channel = useLiveChannel(item, live);
+   const behind = useBehindLive(player);
+   const [scrub] = React.useState(() =>
+@@ -204,7 +206,7 @@ export function PlayerControls({
+     const pauseScreen = pauseScreenFits && idle;
+     const visible =
+       !!player.external ||
+-      (ready && !locked && (busy || (shownNow && !pauseScreen)));
++      (ready && !locked && !info && (busy || (shownNow && !pauseScreen)));
+     return { visible, pauseScreen };
+   };
+   // The video appears without the controls, unless it opens paused.
+@@ -233,6 +235,8 @@ export function PlayerControls({
+     };
+     requestAnimationFrame(() => look(0));
+   }, [latest]);
++  // The info stays through a pause, as the pause screen says the same.
++  const infoShown = useLatest(info);
+   const wasPaused = React.useRef<boolean | null>(null);
+   React.useEffect(() => {
+     if (!ready) return;
+@@ -242,7 +246,7 @@ export function PlayerControls({
+       // On a TV the controls come up with the pause, with Play highlighted, and give way to the
+       // pause screen once it has waited its few seconds, rather than leaving the video bare until
+       // then (AIOStreamsTVOS).
+-      if (tv) {
++      if (tv && !infoShown.current) {
+         wake();
+         focusPlay();
+       } else rest.stir();
+@@ -250,6 +254,23 @@ export function PlayerControls({
+     wasPaused.current = state.paused;
+   }, [ready, state.paused, soon, rest, wake, tv, focusPlay]);
+ 
++  const showsInfo = !player.external && steps !== 'trailer';
++  const openInfo = () => {
++    setInfo(true);
++    hide();
++  };
++  const closeInfo = () => {
++    setInfo(false);
++    // The pause screen would say the same in its place, as if nothing had closed.
++    if (state.paused) wake();
++  };
++  // The controls a key brings up, or a scrub or a list opened, take the info's place (AIOStreamsTVOS).
++  React.useEffect(() => {
++    if (!info) return;
++    if (busy) setInfo(false);
++    return rest.shown.subscribe(() => rest.shown.get() && setInfo(false));
++  }, [info, busy, rest]);
++
+   const [flash, showFlash] = useToggleFlash();
+   const [seekFlash, showSeekFlash] = useSeekFlash();
+   const [notice, showNotice] = useNotice();
+@@ -551,7 +572,8 @@ export function PlayerControls({
+       bottomBar={bottomBar}
+       player={player}
+       item={item}
+-      heldAt={live ? behind.heldAt : undefined}
++      pictureAt={live ? behind.shownAt : undefined}
++      info={info}
+       airing={channel?.programme}
+       paused={state.paused}
+       waiting={state.waiting && !state.error}
+@@ -570,8 +592,17 @@ export function PlayerControls({
+         </ControlButton>
+         <div
+           data-ui="player-title"
+-          className="min-w-0 text-[length:var(--title)]"
++          className="relative min-w-0 text-[length:var(--title)]"
+         >
++          {!tv && showsInfo && (
++            <button
++              type="button"
++              data-ui="player-about"
++              aria-label={t`Details`}
++              className="absolute -inset-2"
++              onClick={openInfo}
++            />
++          )}
+           <TitleLogo item={item} />
+           {subtitle && (
+             <p
+@@ -807,6 +838,7 @@ export function PlayerControls({
+           <OptionButtons
+             player={player}
+             onMenu={onMenu}
++            onInfo={tv && showsInfo ? openInfo : undefined}
+             onVersions={onVersions}
+             onEpisodes={listsEpisodes ? () => setEpisodes(true) : undefined}
+             onChapters={listsChapters ? () => setChapters(true) : undefined}
+@@ -870,6 +902,8 @@ export function PlayerControls({
+         />
+       )}
+ 
++      {info && <InfoCloser onClose={closeInfo} />}
++
+       {locked && (
+         <ScreenLock
+           onUnlock={() => {
+@@ -892,7 +926,8 @@ function ControlsLayer({
+   bottomBar,
+   player,
+   item,
+-  heldAt,
++  pictureAt,
++  info,
+   airing,
+   paused,
+   waiting,
+@@ -910,9 +945,10 @@ function ControlsLayer({
+   bottomBar: React.RefObject<HTMLDivElement | null>;
+   player: PlayerController;
+   item: BaseItemDto;
+-  /** A channel's: when the picture a pause holds was live, and what's on now (AIOStreamsTVOS). */
+-  heldAt?: number;
++  /** A channel's: when the picture shown was live, and what's on now (AIOStreamsTVOS). */
++  pictureAt?: number;
+   airing?: BaseItemDto;
++  info: boolean;
+   paused: boolean;
+   waiting: boolean;
+   onPointerType(type: string): void;
+@@ -928,6 +964,9 @@ function ControlsLayer({
+   useFocusInside(root, visible, rest.wake);
+   useWindowLeave(rest.leave);
+   useLiftSubtitles(player, bottomBar, visible);
++  // Kept once opened, so it fades away as it closes.
++  const [infoOpened, setInfoOpened] = React.useState(false);
++  if (info && !infoOpened) setInfoOpened(true);
+   // A touch on hidden controls leaves them hidden, focus included.
+   const quietTouch = React.useRef(false);
+   return (
+@@ -959,12 +998,12 @@ function ControlsLayer({
+         }}
+       >
+         {under}
+-        {paused && (
++        {(paused || infoOpened) && (
+           <PauseScreen
+             item={item}
+-            heldAt={heldAt}
++            pictureAt={pictureAt}
+             airing={airing}
+-            shown={pauseScreen}
++            shown={pauseScreen || info}
+           />
+         )}
+         {children}
+diff --git a/packages/web/src/features/player/live.tsx b/packages/web/src/features/player/live.tsx
+index e80e0f6..d676704 100644
+--- a/packages/web/src/features/player/live.tsx
++++ b/packages/web/src/features/player/live.tsx
+@@ -107,7 +107,7 @@ export function useLiveChannel(
+ const HALF_HOUR_MS = 30 * 60_000;
+ 
+ /**
+- * The programme a paused channel was showing at `at`, which the guide from now on may no longer
++ * The programme a channel was showing at `at`, which the guide from now on may no longer
+  * hold (AIOStreamsTVOS).
+  */
+ export function useProgrammeAt(
+@@ -164,7 +164,7 @@ export function useBehindLive(player: PlayerController) {
+     join();
+     player.goLive?.();
+   };
+-  // When the picture a pause holds was live (AIOStreamsTVOS). Taken as the pause starts, as the window's end may not be
++  // When the picture shown was live (AIOStreamsTVOS). A pause's is taken as it starts, as the window's end may not be
+   // told while it lasts; a seek inside the window moves it.
+   const windowed = !!range;
+   const base = React.useMemo(
+@@ -172,13 +172,19 @@ export function useBehindLive(player: PlayerController) {
+     // eslint-disable-next-line react-hooks/exhaustive-deps -- as the pause starts
+     [paused, windowed]
+   );
+-  const heldAt = paused ? base + (windowed ? atSecond * 1000 : 0) : undefined;
++  const heldAt = (behindMs: number) =>
++    paused ? base + (windowed ? atSecond * 1000 : 0) : Date.now() - behindMs;
+   if (range) {
+     const ms = Math.max(0, range.endMs - atSecond * 1000);
+-    return { behindMs: ms, behind: ms >= WINDOW_BEHIND_MS, goLive, heldAt };
++    return {
++      behindMs: ms,
++      behind: ms >= WINDOW_BEHIND_MS,
++      goLive,
++      shownAt: heldAt(ms),
++    };
+   }
+   const ms = behindMs + (pausedAt === null ? 0 : Math.max(0, now - pausedAt));
+-  return { behindMs: ms, behind: ms >= 1000, goLive, heldAt };
++  return { behindMs: ms, behind: ms >= 1000, goLive, shownAt: heldAt(ms) };
+ }
+ 
+ /**
+diff --git a/packages/web/src/features/player/options.tsx b/packages/web/src/features/player/options.tsx
+index d21c4b1..4974b3f 100644
+--- a/packages/web/src/features/player/options.tsx
++++ b/packages/web/src/features/player/options.tsx
+@@ -15,6 +15,7 @@ import {
+   LuFilePlus,
+   LuGalleryVerticalEnd,
+   LuGauge,
++  LuInfo,
+   LuLayers,
+   LuListOrdered,
+   LuListVideo,
+@@ -669,6 +670,7 @@ export interface Quality {
+ export function OptionButtons({
+   player,
+   onMenu,
++  onInfo,
+   onVersions,
+   onEpisodes,
+   onChapters,
+@@ -685,6 +687,8 @@ export function OptionButtons({
+   player: PlayerController;
+   onMenu(open: boolean): void;
+   onParty?: () => void;
++  /** Shows what's playing, as the pause screen does (AIOStreamsTVOS). */
++  onInfo?: () => void;
+   onVersions?: () => void;
+   onEpisodes?: () => void;
+   onChapters?: () => void;
+@@ -729,6 +733,11 @@ export function OptionButtons({
+   }, [anyOpen, reportMenu]);
+   return (
+     <div className="ms-auto flex items-center sm:gap-1">
++      {onInfo && (
++        <ControlButton name="info" label={t`Details`} onClick={onInfo}>
++          <LuInfo />
++        </ControlButton>
++      )}
+       {onPlaylist && (
+         <ControlButton name="playlist" label={t`Playlist`} onClick={onPlaylist}>
+           <LuListVideo />
+diff --git a/packages/web/src/features/player/pause-screen.tsx b/packages/web/src/features/player/pause-screen.tsx
+index 12bb6a5..57dd912 100644
+--- a/packages/web/src/features/player/pause-screen.tsx
++++ b/packages/web/src/features/player/pause-screen.tsx
+@@ -4,6 +4,7 @@ import { cn } from '@aiostreams/ui/core/styling';
+ import { useSession } from '@/lib/jellyfin/session';
+ import { logoUrl } from '@/lib/artwork/urls';
+ import { airTime, dayLabel, itemTitle } from '@/lib/format';
++import { useAction } from '@/lib/input';
+ import { CachedImage } from '@/components/cached-image';
+ import type { BaseItemDto } from '@/lib/jellyfin/types';
+ import { useProgrammeAt } from './live';
+@@ -31,22 +32,22 @@ function airLine(p: BaseItemDto): string {
+     .join(' · ');
+ }
+ 
+-/** What's playing, over the dimmed picture while it stays paused. */
++/** What's playing, over the dimmed picture while it stays paused, or as it plays from the info button (AIOStreamsTVOS). */
+ export function PauseScreen({
+   item: playing,
+-  heldAt,
++  pictureAt,
+   airing,
+   shown,
+ }: {
+   item: BaseItemDto;
+-  /** A channel's: when the paused picture was live, and what's on now (AIOStreamsTVOS). */
+-  heldAt?: number;
++  /** A channel's: when the picture shown was live, and what's on now (AIOStreamsTVOS). */
++  pictureAt?: number;
+   airing?: BaseItemDto;
+   shown: boolean;
+ }) {
+   const { client } = useSession();
+   // A channel's programme rather than the channel, whose name goes above it (AIOStreamsTVOS).
+-  const item = useProgrammeAt(playing, heldAt, airing) ?? playing;
++  const item = useProgrammeAt(playing, pictureAt, airing) ?? playing;
+   const programme = item.Type === 'Program';
+   const channel = programme
+     ? (item.ChannelName ?? (item !== playing ? playing.Name : null))
+@@ -130,3 +131,18 @@ export function PauseScreen({
+     </div>
+   );
+ }
++
++/** Over everything while the info shows: Back or a tap closes it (AIOStreamsTVOS). */
++export function InfoCloser({ onClose }: { onClose(): void }) {
++  useAction('back', onClose);
++  return (
++    <div
++      data-ui="player-info-closer"
++      className="absolute inset-0"
++      // Kept from the controls, which come up with a pointer that moves.
++      onPointerMove={(e) => e.stopPropagation()}
++      onPointerDown={(e) => e.stopPropagation()}
++      onClick={onClose}
++    />
++  );
++}

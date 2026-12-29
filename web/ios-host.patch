@@ -1622,7 +1622,7 @@ index d2c708fc6..aa635b0b9 100644
  export function useGuideRange() {
    const { client } = useSession();
 diff --git a/packages/web/src/features/player/controls.tsx b/packages/web/src/features/player/controls.tsx
-index 3c56c974a..c445b0d32 100644
+index 3c56c974a..2d204fa2b 100644
 --- a/packages/web/src/features/player/controls.tsx
 +++ b/packages/web/src/features/player/controls.tsx
 @@ -17,8 +17,9 @@ import {
@@ -1636,10 +1636,12 @@ index 3c56c974a..c445b0d32 100644
  import type { PlayerController } from '@/lib/playback/controller';
  import { settings, useSetting } from '@/lib/settings';
  import { delayNotice, syncNotice } from '@/lib/subtitles/delay';
-@@ -59,6 +60,7 @@ import {
+@@ -58,7 +59,8 @@ import {
+ } from './hooks';
  import { usePlayerKeys } from './keys';
  import { ScreenLock } from './lock';
- import { PauseScreen } from './pause-screen';
+-import { PauseScreen } from './pause-screen';
++import { InfoCloser, PauseScreen } from './pause-screen';
 +import { TitleLogo } from './title-logo';
  import { fitLabel, OptionButtons, type Quality } from './options';
  import type { PlayingRelease } from '@/lib/subtitles/tracks';
@@ -1652,7 +1654,49 @@ index 3c56c974a..c445b0d32 100644
  
  /** Presses closer than this are a held key's repeats. */
  const HELD_GAP_MS = 250;
-@@ -240,8 +243,11 @@ export function PlayerControls({
+@@ -159,6 +162,8 @@ export function PlayerControls({
+   const [chapters, setChapters] = React.useState(false);
+   const [listing, setListing] = React.useState(false);
+   const [channels, setChannels] = React.useState(false);
++  // The pause screen's details over what plays, from the info button or the title (iOS app).
++  const [info, setInfo] = React.useState(false);
+   const channel = useLiveChannel(item, live);
+   const behind = useBehindLive(player);
+   const [scrub] = React.useState(() =>
+@@ -197,7 +202,7 @@ export function PlayerControls({
+     const pauseScreen = pauseScreenFits && idle;
+     const visible =
+       !!player.external ||
+-      (ready && !locked && (busy || (shownNow && !pauseScreen)));
++      (ready && !locked && !info && (busy || (shownNow && !pauseScreen)));
+     return { visible, pauseScreen };
+   };
+   // The video appears without the controls, unless it opens paused.
+@@ -216,6 +221,23 @@ export function PlayerControls({
+     wasPaused.current = state.paused;
+   }, [ready, state.paused, soon, rest]);
+ 
++  const showsInfo = !player.external && steps !== 'trailer';
++  const openInfo = () => {
++    setInfo(true);
++    hide();
++  };
++  const closeInfo = () => {
++    setInfo(false);
++    // The pause screen would say the same in its place, as if nothing had closed.
++    if (state.paused) wake();
++  };
++  // The controls a key brings up, or a scrub or a list opened, take the info's place (iOS app).
++  React.useEffect(() => {
++    if (!info) return;
++    if (busy) setInfo(false);
++    return rest.shown.subscribe(() => rest.shown.get() && setInfo(false));
++  }, [info, busy, rest]);
++
+   const [flash, showFlash] = useToggleFlash();
+   const [seekFlash, showSeekFlash] = useSeekFlash();
+   const [notice, showNotice] = useNotice();
+@@ -240,8 +262,11 @@ export function PlayerControls({
      return () => stops.forEach((stop) => stop());
    }, [scrub, seekingTo, shownAt]);
    const [seekPicture, setSeekPicture] = React.useState(true);
@@ -1665,7 +1709,7 @@ index 3c56c974a..c445b0d32 100644
      setSeekPicture(picture);
      burstSeek(deltaMs);
      showSeekFlash(deltaMs);
-@@ -251,6 +257,7 @@ export function PlayerControls({
+@@ -251,6 +276,7 @@ export function PlayerControls({
    const held = React.useRef({ at: 0, repeats: 0 });
    const skippedFrom = React.useRef(0);
    const remoteStep = (deltaMs: number, repeat: boolean) => {
@@ -1673,7 +1717,7 @@ index 3c56c974a..c445b0d32 100644
      const { state, playhead, thumbnails, togglePlay } = latest.current;
      const now = performance.now();
      const h = held.current;
-@@ -271,12 +278,13 @@ export function PlayerControls({
+@@ -271,12 +297,13 @@ export function PlayerControls({
        last?.fromMs ??
        (state.paused ? playhead.positionMs : skippedFrom.current);
      const to = Math.max(
@@ -1689,7 +1733,7 @@ index 3c56c974a..c445b0d32 100644
        resume: last ? last.resume : !state.paused,
      });
      return true;
-@@ -423,7 +431,7 @@ export function PlayerControls({
+@@ -423,7 +450,7 @@ export function PlayerControls({
      // A remote's arrows skip with the controls hidden, and the seek bar's with them up.
      back: !touch &&
        !tv &&
@@ -1698,7 +1742,7 @@ index 3c56c974a..c445b0d32 100644
          name: 'back',
          label: plural(stepSeconds, {
            one: 'Back # second',
-@@ -434,7 +442,7 @@ export function PlayerControls({
+@@ -434,7 +461,7 @@ export function PlayerControls({
        },
      forward: !touch &&
        !tv &&
@@ -1707,27 +1751,40 @@ index 3c56c974a..c445b0d32 100644
          name: 'forward',
          label: plural(stepSeconds, {
            one: 'Forward # second',
-@@ -512,6 +520,8 @@ export function PlayerControls({
+@@ -512,6 +539,9 @@ export function PlayerControls({
        bottomBar={bottomBar}
        player={player}
        item={item}
-+      heldAt={live ? behind.heldAt : undefined}
++      pictureAt={live ? behind.shownAt : undefined}
++      info={info}
 +      airing={channel?.programme}
        paused={state.paused}
        waiting={state.waiting && !state.error}
        onPointerType={(type) => setTouch(!tv && type === 'touch')}
-@@ -531,9 +541,7 @@ export function PlayerControls({
+@@ -529,11 +559,18 @@ export function PlayerControls({
+         </ControlButton>
+         <div
            data-ui="player-title"
-           className="min-w-0 text-[length:var(--title)]"
+-          className="min-w-0 text-[length:var(--title)]"
++          className="relative min-w-0 text-[length:var(--title)]"
          >
 -          <p data-name="name" className="truncate font-semibold">
 -            {itemTitle(item)}
 -          </p>
++          {!tv && showsInfo && (
++            <button
++              type="button"
++              data-ui="player-about"
++              aria-label={t`Details`}
++              className="absolute -inset-2"
++              onClick={openInfo}
++            />
++          )}
 +          <TitleLogo item={item} />
            {subtitle && (
              <p
                data-name="detail"
-@@ -683,14 +691,40 @@ export function PlayerControls({
+@@ -683,14 +720,40 @@ export function PlayerControls({
              feed={strip}
              at={shownAt}
              stepMs={seekStep * 1000}
@@ -1769,36 +1826,65 @@ index 3c56c974a..c445b0d32 100644
            />
          ) : (
            <>
-@@ -827,6 +861,8 @@ function ControlsLayer({
+@@ -742,6 +805,7 @@ export function PlayerControls({
+           <OptionButtons
+             player={player}
+             onMenu={onMenu}
++            onInfo={tv && showsInfo ? openInfo : undefined}
+             onVersions={onVersions}
+             onEpisodes={listsEpisodes ? () => setEpisodes(true) : undefined}
+             onChapters={listsChapters ? () => setChapters(true) : undefined}
+@@ -805,6 +869,8 @@ export function PlayerControls({
+         />
+       )}
+ 
++      {info && <InfoCloser onClose={closeInfo} />}
++
+       {locked && (
+         <ScreenLock
+           onUnlock={() => {
+@@ -827,6 +893,9 @@ function ControlsLayer({
    bottomBar,
    player,
    item,
-+  heldAt,
++  pictureAt,
++  info,
 +  airing,
    paused,
    waiting,
    onPointerType,
-@@ -843,6 +879,9 @@ function ControlsLayer({
+@@ -843,6 +912,10 @@ function ControlsLayer({
    bottomBar: React.RefObject<HTMLDivElement | null>;
    player: PlayerController;
    item: BaseItemDto;
-+  /** A channel's: when the picture a pause holds was live, and what's on now (iOS app). */
-+  heldAt?: number;
++  /** A channel's: when the picture shown was live, and what's on now (iOS app). */
++  pictureAt?: number;
 +  airing?: BaseItemDto;
++  info: boolean;
    paused: boolean;
    waiting: boolean;
    onPointerType(type: string): void;
-@@ -889,7 +928,14 @@ function ControlsLayer({
+@@ -858,6 +931,9 @@ function ControlsLayer({
+   useFocusInside(root, visible, rest.wake);
+   useWindowLeave(rest.leave);
+   useLiftSubtitles(player, bottomBar, visible);
++  // Kept once opened, so it fades away as it closes.
++  const [infoOpened, setInfoOpened] = React.useState(false);
++  if (info && !infoOpened) setInfoOpened(true);
+   // A touch on hidden controls leaves them hidden, focus included.
+   const quietTouch = React.useRef(false);
+   return (
+@@ -889,7 +965,14 @@ function ControlsLayer({
          }}
        >
          {under}
 -        {paused && <PauseScreen item={item} shown={pauseScreen} />}
-+        {paused && (
++        {(paused || infoOpened) && (
 +          <PauseScreen
 +            item={item}
-+            heldAt={heldAt}
++            pictureAt={pictureAt}
 +            airing={airing}
-+            shown={pauseScreen}
++            shown={pauseScreen || info}
 +          />
 +        )}
          {children}
@@ -1857,7 +1943,7 @@ index ff9c6fb18..5f17f39e6 100644
          p.kind = p.swipe ? 'levels' : 'none';
        } else {
 diff --git a/packages/web/src/features/player/live.tsx b/packages/web/src/features/player/live.tsx
-index 8cf7907fa..08cc8e250 100644
+index 8cf7907fa..604d47195 100644
 --- a/packages/web/src/features/player/live.tsx
 +++ b/packages/web/src/features/player/live.tsx
 @@ -19,6 +19,7 @@ import { party } from '@/lib/party/party';
@@ -1875,7 +1961,7 @@ index 8cf7907fa..08cc8e250 100644
 +const HALF_HOUR_MS = 30 * 60_000;
 +
 +/**
-+ * The programme a paused channel was showing at `at`, which the guide from now on may no longer
++ * The programme a channel was showing at `at`, which the guide from now on may no longer
 + * hold (iOS app).
 + */
 +export function useProgrammeAt(
@@ -1899,7 +1985,7 @@ index 8cf7907fa..08cc8e250 100644
  /** How far a pause left a live source behind its edge, by the clock. */
  export function useBehindLive(player: PlayerController) {
    const { paused, reconnecting } = player.state;
-@@ -128,29 +153,67 @@ export function useBehindLive(player: PlayerController) {
+@@ -128,29 +153,73 @@ export function useBehindLive(player: PlayerController) {
      if (reconnecting) join();
    }, [reconnecting, join]);
    const now = useNow(1000, pausedAt !== null);
@@ -1918,7 +2004,7 @@ index 8cf7907fa..08cc8e250 100644
 -    behindMs: behindMs + (pausedAt === null ? 0 : Math.max(0, now - pausedAt)),
 -    goLive,
 -  };
-+  // When the picture a pause holds was live (iOS app). Taken as the pause starts, as the window's end may not be
++  // When the picture shown was live (iOS app). A pause's is taken as it starts, as the window's end may not be
 +  // told while it lasts; a seek inside the window moves it.
 +  const windowed = !!range;
 +  const base = React.useMemo(
@@ -1926,13 +2012,19 @@ index 8cf7907fa..08cc8e250 100644
 +    // eslint-disable-next-line react-hooks/exhaustive-deps -- as the pause starts
 +    [paused, windowed]
 +  );
-+  const heldAt = paused ? base + (windowed ? atSecond * 1000 : 0) : undefined;
++  const heldAt = (behindMs: number) =>
++    paused ? base + (windowed ? atSecond * 1000 : 0) : Date.now() - behindMs;
 +  if (range) {
 +    const ms = Math.max(0, range.endMs - atSecond * 1000);
-+    return { behindMs: ms, behind: ms >= WINDOW_BEHIND_MS, goLive, heldAt };
++    return {
++      behindMs: ms,
++      behind: ms >= WINDOW_BEHIND_MS,
++      goLive,
++      shownAt: heldAt(ms),
++    };
 +  }
 +  const ms = behindMs + (pausedAt === null ? 0 : Math.max(0, now - pausedAt));
-+  return { behindMs: ms, behind: ms >= 1000, goLive, heldAt };
++  return { behindMs: ms, behind: ms >= 1000, goLive, shownAt: heldAt(ms) };
  }
  
 -/** In place of the seek bar: the programme on now, and how far it has aired. */
@@ -1973,7 +2065,7 @@ index 8cf7907fa..08cc8e250 100644
    const from = programme?.StartDate ? airTime(programme.StartDate) : null;
    const to = programme?.EndDate ? airTime(programme.EndDate) : null;
    return (
-@@ -166,7 +229,7 @@ export function LiveBar({
+@@ -166,7 +235,7 @@ export function LiveBar({
            onClick={onGoLive}
            className={cn(
              'flex flex-none items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide',
@@ -1982,7 +2074,7 @@ index 8cf7907fa..08cc8e250 100644
            )}
          >
            <span
-@@ -191,7 +254,10 @@ export function LiveBar({
+@@ -191,7 +260,10 @@ export function LiveBar({
            <button
              type="button"
              data-ui="live-from-start"
@@ -1994,7 +2086,7 @@ index 8cf7907fa..08cc8e250 100644
              onClick={() => channel.fromStart(programme!)}
            >
              <Trans>From the start</Trans>
-@@ -203,14 +269,16 @@ export function LiveBar({
+@@ -203,14 +275,16 @@ export function LiveBar({
            </span>
          )}
        </div>
@@ -2045,10 +2137,47 @@ index a2637ec68..99076ad54 100644
    React.useEffect(() => {
      if (!queues) return;
 diff --git a/packages/web/src/features/player/options.tsx b/packages/web/src/features/player/options.tsx
-index d21c4b14f..a44bfe6b4 100644
+index d21c4b14f..81f0d6460 100644
 --- a/packages/web/src/features/player/options.tsx
 +++ b/packages/web/src/features/player/options.tsx
-@@ -923,7 +923,8 @@ export function OptionButtons({
+@@ -15,6 +15,7 @@ import {
+   LuFilePlus,
+   LuGalleryVerticalEnd,
+   LuGauge,
++  LuInfo,
+   LuLayers,
+   LuListOrdered,
+   LuListVideo,
+@@ -669,6 +670,7 @@ export interface Quality {
+ export function OptionButtons({
+   player,
+   onMenu,
++  onInfo,
+   onVersions,
+   onEpisodes,
+   onChapters,
+@@ -685,6 +687,8 @@ export function OptionButtons({
+   player: PlayerController;
+   onMenu(open: boolean): void;
+   onParty?: () => void;
++  /** Shows what's playing, as the pause screen does (iOS app). */
++  onInfo?: () => void;
+   onVersions?: () => void;
+   onEpisodes?: () => void;
+   onChapters?: () => void;
+@@ -729,6 +733,11 @@ export function OptionButtons({
+   }, [anyOpen, reportMenu]);
+   return (
+     <div className="ms-auto flex items-center sm:gap-1">
++      {onInfo && (
++        <ControlButton name="info" label={t`Details`} onClick={onInfo}>
++          <LuInfo />
++        </ControlButton>
++      )}
+       {onPlaylist && (
+         <ControlButton name="playlist" label={t`Playlist`} onClick={onPlaylist}>
+           <LuListVideo />
+@@ -923,7 +932,8 @@ export function OptionButtons({
            <LuPictureInPicture />
          </ControlButton>
        )}
@@ -2059,25 +2188,27 @@ index d21c4b14f..a44bfe6b4 100644
            name="fullscreen"
            label={state.fullscreen ? t`Exit full screen` : t`Full screen`}
 diff --git a/packages/web/src/features/player/pause-screen.tsx b/packages/web/src/features/player/pause-screen.tsx
-index 90597b04f..300301307 100644
+index 90597b04f..783034ab8 100644
 --- a/packages/web/src/features/player/pause-screen.tsx
 +++ b/packages/web/src/features/player/pause-screen.tsx
-@@ -3,9 +3,10 @@ import React from 'react';
+@@ -3,9 +3,11 @@ import React from 'react';
  import { cn } from '@aiostreams/ui/core/styling';
  import { useSession } from '@/lib/jellyfin/session';
  import { logoUrl } from '@/lib/artwork/urls';
 -import { itemTitle } from '@/lib/format';
 +import { airTime, dayLabel, itemTitle } from '@/lib/format';
++import { useAction } from '@/lib/input';
  import { CachedImage } from '@/components/cached-image';
  import type { BaseItemDto } from '@/lib/jellyfin/types';
 +import { useProgrammeAt } from './live';
  
  function episodeLine(item: BaseItemDto): string {
    const season = item.ParentIndexNumber;
-@@ -18,20 +19,49 @@ function episodeLine(item: BaseItemDto): string {
+@@ -18,20 +20,49 @@ function episodeLine(item: BaseItemDto): string {
      .join(' · ');
  }
  
+-/** What's playing, over the dimmed picture while it stays paused. */
 +/** When a programme airs, with its day where that isn't today's (iOS app). */
 +function airLine(p: BaseItemDto): string {
 +  const from = p.StartDate && airTime(p.StartDate);
@@ -2090,23 +2221,23 @@ index 90597b04f..300301307 100644
 +    .join(' · ');
 +}
 +
- /** What's playing, over the dimmed picture while it stays paused. */
++/** What's playing, over the dimmed picture while it stays paused, or as it plays from the info button (iOS app). */
  export function PauseScreen({
 -  item,
 +  item: playing,
-+  heldAt,
++  pictureAt,
 +  airing,
    shown,
  }: {
    item: BaseItemDto;
-+  /** A channel's: when the paused picture was live, and what's on now (iOS app). */
-+  heldAt?: number;
++  /** A channel's: when the picture shown was live, and what's on now (iOS app). */
++  pictureAt?: number;
 +  airing?: BaseItemDto;
    shown: boolean;
  }) {
    const { client } = useSession();
 +  // A channel's programme rather than the channel, whose name goes above it (iOS app).
-+  const item = useProgrammeAt(playing, heldAt, airing) ?? playing;
++  const item = useProgrammeAt(playing, pictureAt, airing) ?? playing;
 +  const programme = item.Type === 'Program';
 +  const channel = programme
 +    ? (item.ChannelName ?? (item !== playing ? playing.Name : null))
@@ -2126,7 +2257,7 @@ index 90597b04f..300301307 100644
    return (
      <div
        data-ui="pause-screen"
-@@ -44,6 +74,14 @@ export function PauseScreen({
+@@ -44,6 +75,14 @@ export function PauseScreen({
      >
        <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/60 to-transparent rtl:bg-gradient-to-l" />
        <div className="relative max-w-[min(42rem,70vw)] space-y-3 ps-[max(1.5rem,8vw)]">
@@ -2141,7 +2272,7 @@ index 90597b04f..300301307 100644
          {logo && failedLogo !== logo ? (
            <CachedImage
              data-ui="pause-logo"
-@@ -60,7 +98,7 @@ export function PauseScreen({
+@@ -60,7 +99,7 @@ export function PauseScreen({
              {title}
            </p>
          )}
@@ -2150,7 +2281,7 @@ index 90597b04f..300301307 100644
            <div className="space-y-1 pt-2">
              {line && (
                <p
-@@ -70,7 +108,7 @@ export function PauseScreen({
+@@ -70,7 +109,7 @@ export function PauseScreen({
                  {line}
                </p>
              )}
@@ -2159,6 +2290,25 @@ index 90597b04f..300301307 100644
                <p
                  data-ui="pause-episode-title"
                  className="text-xl font-semibold sm:text-2xl"
+@@ -92,3 +131,18 @@ export function PauseScreen({
+     </div>
+   );
+ }
++
++/** Over everything while the info shows: Back or a tap closes it (iOS app). */
++export function InfoCloser({ onClose }: { onClose(): void }) {
++  useAction('back', onClose);
++  return (
++    <div
++      data-ui="player-info-closer"
++      className="absolute inset-0"
++      // Kept from the controls, which come up with a pointer that moves.
++      onPointerMove={(e) => e.stopPropagation()}
++      onPointerDown={(e) => e.stopPropagation()}
++      onClick={onClose}
++    />
++  );
++}
 diff --git a/packages/web/src/features/player/scrub-strip.tsx b/packages/web/src/features/player/scrub-strip.tsx
 index ac7569767..d1dc1f93b 100644
 --- a/packages/web/src/features/player/scrub-strip.tsx
