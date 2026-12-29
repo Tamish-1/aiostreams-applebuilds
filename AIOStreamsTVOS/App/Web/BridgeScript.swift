@@ -490,9 +490,15 @@ enum BridgeScript {
    * one there is. A page the page keeps but doesn't draw (the home page under
    * every other, or the whole page under the player) is inert and skipped by
    * layout; its pictures are let go of wherever they sit, and come back when
-   * it's drawn again, as the inert attribute comes off.
+   * it's drawn again, as the inert attribute comes off. The Home page keeps
+   * its pictures: an address let go of there may not load again.
    */
   var BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  // The Home page keeps its pictures: an address let go of may not load again,
+  // so a page kept away keeps its decoded pictures rather than black ones.
+  var homeOf = function (el) {
+    return !!(el && el.closest && el.closest('[data-page="home"]'));
+  };
   var RELEASE_SCREENS = 3;
   var RESTORE_SCREENS = 2;
   var TRIM_SCREENS = 2.25;
@@ -536,6 +542,8 @@ enum BridgeScript {
       // A kept page is `invisible` and skips its content; a closed panel is inert but drawn.
       var style = getComputedStyle(box);
       if (style.visibility !== 'hidden' && style.contentVisibility !== 'hidden') continue;
+      // The kept Home never goes out: a picture let go of here stays gone for good.
+      if (homeOf(box)) continue;
       var imgs = box.getElementsByTagName('img');
       for (var j = 0; j < imgs.length; j++) hidden.add(imgs[j]);
     }
@@ -554,6 +562,7 @@ enum BridgeScript {
       var rect = img.getBoundingClientRect();
       if (!rect.width && !rect.height) {
         // Not laid out: a kept page goes, anything else (a closed menu's) is left as it is.
+        if (homeOf(img)) continue;
         if (img.closest('[inert]')) found.push([img, src, Infinity]);
         continue;
       }
@@ -565,7 +574,7 @@ enum BridgeScript {
         var real = released.get(img2);
         if (real === undefined) continue;
         if (far < RESTORE_SCREENS) near.push([img2, real, far]);
-      } else if (far > releaseAt && src2.indexOf('data:') !== 0) {
+      } else if (far > releaseAt && src2.indexOf('data:') !== 0 && !homeOf(img2)) {
         released.set(img2, src2);
         img2.setAttribute('src', BLANK);
       }
