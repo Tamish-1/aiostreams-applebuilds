@@ -1032,8 +1032,8 @@ struct TitleLookup {
 
     /**
      * The films of a series, by name and year, as the servers don't say which are: a film has the series' name, alone, with a
-     * number or with a subtitle. Of those with the name alone, as Scream is from 1981, 1996 and 2022, the first is the last
-     * before the second film.
+     * number or with a subtitle. Of those with the name alone, as Scream is from 1981, 1996 and 2022, the first is the one the
+     * server gives first of those before the second film.
      */
     static func sequels(of series: String, pick: SequelRequest.Pick, in found: [LibraryTitle], today: Date = Date()) -> [LibraryTitle] {
         let (films, first, unsure) = order(of: series, in: found, today: today)
@@ -1083,7 +1083,9 @@ struct TitleLookup {
             }
         }
         let next = second ?? after.map(\.year).min()
-        var first = alone.filter { film in next.map { film.year <= $0 } ?? true }.max { $0.year < $1.year }
+        // Of several before a numbered second, the server's first of them: Bad Boys of 1995, not of 1983 or 2003.
+        let before = alone.filter { film in next.map { film.year <= $0 } ?? true }
+        var first = second == nil ? before.max { $0.year < $1.year } : before.first
         if second == nil, let next, !alone.isEmpty {
             if alone.count > 1 {
                 // It's the one most of the others soon follow: Avengers is 2012's, not 1998's. Else the server's first.
@@ -1377,7 +1379,13 @@ struct TitleLookup {
     private static func called<Title>(_ name: String, among titles: [Title], _ nameOf: (Title) -> String) -> [Title] {
         let wanted = plain(withoutThe(name)), bare = numbered(withoutThe(name))
         guard !wanted.isEmpty else { return [] }
-        let exact = titles.filter { plain(withoutThe(nameOf($0))) == wanted }
+        var exact = titles.filter { plain(withoutThe(nameOf($0))) == wanted }
+        // "The Descent" isn't Descent where there's both.
+        let said = words(name), start = words(withoutThe(name))
+        if said.first == "the", exact.contains(where: { words(nameOf($0)) == said }) { exact = exact.filter { words(nameOf($0)) == said } }
+        // Nor is The King's Man "Kingsman", which others' names start with.
+        if !exact.contains(where: { words(withoutThe(nameOf($0))) == start }),
+           titles.filter({ words(withoutThe(nameOf($0))).starts(with: start) }).count > 1 { return [] }
         return exact.isEmpty ? titles.filter { numbered(withoutThe(nameOf($0))) == bare } : exact
     }
 
