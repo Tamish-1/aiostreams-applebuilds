@@ -33,6 +33,8 @@ struct LibraryTitle: Equatable {
     let genres: [String]
     let rating: String?
     let released: Date?
+    /// When it airs, to the second.
+    let airs: Date?
     let runtime: TimeInterval?
     let poster: URL?
     /// Where it was stopped.
@@ -60,7 +62,8 @@ struct LibraryTitle: Equatable {
         overview = (item["Overview"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         genres = item["Genres"] as? [String] ?? []
         rating = item["OfficialRating"] as? String
-        released = (item["PremiereDate"] as? String).flatMap(Self.date)
+        released = (item["PremiereDate"] as? String).flatMap { Self.date($0, "yyyy-MM-dd") }
+        airs = (item["PremiereDate"] as? String).flatMap { Self.date($0, "yyyy-MM-dd'T'HH:mm:ss") } ?? released
         runtime = (item["RunTimeTicks"] as? NSNumber).map { $0.doubleValue / 10_000_000 }.flatMap { $0 > 0 ? $0 : nil }
         let tag = (item["ImageTags"] as? [String: Any])?["Primary"] as? String
         poster = tag.flatMap {
@@ -75,23 +78,47 @@ struct LibraryTitle: Equatable {
         showName = item["SeriesName"] as? String
     }
 
-    /// The day alone: servers write the time with more digits than the system's reader takes.
-    private static func date(_ text: String) -> Date? {
+    /// As much as the format has: servers write the time with more digits than the system's reader takes.
+    private static func date(_ text: String, _ format: String) -> Date? {
         let day = DateFormatter()
         day.locale = Locale(identifier: "en_US_POSIX")
         day.timeZone = TimeZone(identifier: "UTC")
-        day.dateFormat = "yyyy-MM-dd"
-        return day.date(from: String(text.prefix(10)))
+        day.dateFormat = format
+        return day.date(from: String(text.prefix(format.filter { $0 != "'" }.count)))
     }
 }
 
-/// "Smallville season 2 episode 1", "S2E1 of Smallville" or "season two of Smallville", taken apart.
+/**
+ * An episode or a season of a show, taken apart: "Smallville season 2 episode 1", "S2E1 of Smallville", "the fifth episode of
+ * Smallville", "the season 2 finale of Smallville", "a random episode of Smallville" and "season two of Smallville".
+ */
 struct EpisodeRequest: Equatable {
+    enum Season: Equatable {
+        case number(Int)
+        /// The last that has started.
+        case last
+    }
+
+    enum Pick: Equatable {
+        /// Its number in the season, or in the whole show where no season was said.
+        case number(Int)
+        /// The last to air is 1, the one before it 2.
+        case last(Int)
+        case random
+        /// The one to go on with, which a whole season is asked for as.
+        case next
+        /// The one before that.
+        case watched
+        case named(String)
+    }
+
     let show: String
-    /// Nil where only the episode was said, which says enough for a show with one season.
-    let season: Int?
-    /// Nil for a whole season.
-    let episode: Int?
+    let season: Season?
+    let pick: Pick
+    /// Only of those not watched.
+    let unwatched: Bool
+    /// Whether it can only be an episode or a season: "Star Wars Episode 4" and "Test Pilot" are films.
+    let sure: Bool
 
     static let words = [
         "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen",
@@ -101,58 +128,159 @@ struct EpisodeRequest: Equatable {
     // English, and what Spanish, Portuguese, Italian, French and German say.
     private static let seasonWord = "(?:season|series|temporada|stagione|saison|staffel)"
     private static let episodeWord = "(?:episode|ep|episodio|episódio|épisode|folge|capítulo|capitulo)"
+    private static let the = "(?:\\b(?:the|an?|my)\\s+)?(?:\\bvery\\s+)?"
+    private static let last = "(?:last|final|latest|newest|new|most\\s+recent)"
+    private static let backwards = "(?:(\(Ordinal.words)|next)[\\s-]+to[\\s-]+last|penultimate)"
+    private static let random = "(?:(?:any|some)\\s+random|random|any|some)"
+    private static let fresh = "(?:unwatched|unseen|new)"
 
     init?(_ said: String) {
-        var rest = said
-        var season: Int?, episode: Int?
-        if let short = Self.take("\\bs(\\d{1,3})\\s*e(\\d{1,4})\\b", from: &rest) {
-            (season, episode) = (short.first, short.last)
+        var rest = said.replacingOccurrences(of: "’", with: "'")
+        var season: Season?, pick: Pick?, unwatched = false, sure = true
+
+        // "One I haven't seen" and "the last one I watched", said after the show or before it.
+        if Self.take("(?:\\bthat\\s+)?\\bI(?:\\s+have|'ve)?\\s*(?:\\s+haven't|\\s+have\\s+not|\\s+never|\\s+not)\\s+(?:seen|watched)(?:\\s+yet)?\\b", from: &rest) != nil {
+            unwatched = true
+        }
+        let mine = Self.take("(?:\\bthat\\s+)?\\bI\\s+(?:last\\s+)?(?:watched|saw|was\\s+watching)(?:\\s+last)?\\b", from: &rest) != nil
+
+        // An episode's own name, which can have any of the words below.
+        if let parts = Self.take("\\bepisode\\s+(?:called|named|titled)\\s+(\\S.*)$", from: &rest) {
+            var name = parts[0] ?? ""
+            season = Self.season(in: &name)
+            if rest.split(separator: " ").allSatisfy({ ["the", "an", "a"].contains($0.lowercased()) }) {
+                // "Red from Smallville"; "from" is the show's sooner than "of", which names have too.
+                guard let cut = name.range(of: " from ", options: [.caseInsensitive, .backwards]) ?? name.range(of: " of ", options: .caseInsensitive)
+                    ?? name.range(of: " in ", options: [.caseInsensitive, .backwards]) else { return nil }
+                rest = String(name[cut.upperBound...])
+                name = String(name[..<cut.lowerBound])
+            } else { season = Self.season(in: &rest) ?? season }
+            pick = .named(Self.trimmed(name))
+        } else if let short = Self.take("\\bs(\\d{1,3})\\s*e(\\d{1,4})\\b", from: &rest) {
+            (season, pick) = (short[0].flatMap(Self.number).map(Season.number), short[1].flatMap(Self.number).map(Pick.number))
         } else {
-            season = Self.take("\\b\(Self.seasonWord)\\s+\(Self.number)\\b", from: &rest)?.first
-                ?? Self.take("\\b(?:the\\s+)?\(Ordinal.pattern)\\s+season\\b", from: &rest)?.first
-            episode = Self.take("\\b\(Self.episodeWord)\\s+\(Self.number)\\b", from: &rest)?.first
-            if episode == nil, let first = Self.take("\\b(?:the\\s+)?(?:very\\s+)?\(Ordinal.pattern)\\s+episode\\b", from: &rest)?.first {
-                episode = first
-                // A show's very first; another without its season needs the show to have only one.
-                if season == nil, first == 1 { season = 1 }
+            season = Self.season(in: &rest)
+            if let parts = Self.selected(Self.backwards, from: &rest) {
+                pick = .last(parts[0].flatMap(Ordinal.number) ?? 2)
+            } else if Self.selected("\(Self.random)(?:\\s+(\(Self.fresh)))?", from: &rest).map({ unwatched = unwatched || $0[0] != nil }) != nil {
+                pick = .random
+            } else if Self.selected("(?:next|first)(?:\\s+\(Self.fresh))|next|unwatched|unseen", from: &rest) != nil {
+                pick = .next
+            } else if Self.selected("previous", from: &rest) != nil {
+                pick = .watched
+            } else if Self.selected("\(Self.last)(?:\\s+aired)?", from: &rest) != nil {
+                pick = mine ? .watched : .last(1)
+            } else if let first = Self.selected(Ordinal.pattern, from: &rest)?[0].flatMap(Ordinal.number) {
+                pick = .number(first)
+            } else if let one = Self.take("\(Self.the)\\b\(Self.episodeWord)\\s+(?:number\\s+)?\(Self.number)\\b", from: &rest)?[0].flatMap(Self.number) {
+                (pick, sure) = (.number(one), season != nil)
+            } else if let parts = Self.take("\(Self.the)\\b(?:(season|series|show)(?:'s)?\\s+)?(?:(finale)|premiere|opener|pilot)(?:\\s+episode)?(?=\\s*$|\\s+(?:of|from|for|in|to)\\b)", from: &rest)
+                ?? (season == nil ? nil : Self.take("\(Self.the)\\b(?:(season)\\s+)?(?:(finale)|premiere|opener)\\b", from: &rest)) {
+                sure = parts[0] != nil || season != nil || parts.joined
+                pick = parts[1] == nil ? .number(1) : .last(1)
+                // "The season premiere" is that of the season on now.
+                if season == nil, parts[0]?.lowercased() == "season" { season = .last }
+            } else if Self.take("^\\s*(?:an\\s+)?episodes?\\s+(?:of|from)(?=\\s)", from: &rest) != nil {
+                pick = .next
+            } else if let parts = Self.take("^\\s*(?:the\\s+)?(\\S.*?)\\s+episode\\s+(?:of|from)(?=\\s)", from: &rest), let name = parts[0] {
+                // "The Dinner Party episode of The Office".
+                (pick, sure) = (.named(name), season != nil)
+            } else if mine, Self.take("\\b(?:the\\s+)?(?:last\\s+)?episode\\b", from: &rest) != nil {
+                pick = .watched
             }
         }
-        guard season != nil || episode != nil else { return nil }
-        // What joined them to the show's name: "episode 1 of season 2 of Smallville".
-        let joins: Set<String> = ["of", "from", "in", "and", "de", "di", "da", "do", "von", "the"]
-        var name = rest.split(whereSeparator: { $0.isWhitespace || $0 == "," }).map(String.init).filter { $0 != "-" }
-        // "the" only after another: The Office keeps its own.
-        while let first = name.first?.lowercased(), joins.contains(first), first != "the" { name.removeFirst() }
-        while let last = name.last?.lowercased(), joins.contains(last) { name.removeLast() }
-        guard !name.isEmpty else { return nil }
-        show = name.joined(separator: " ")
-        self.season = season
-        self.episode = episode
+        if unwatched, pick == .number(1) || pick == nil { pick = .next }
+        guard season != nil || pick != nil else { return nil }
+        show = Self.trimmed(rest)
+        guard !show.isEmpty else { return nil }
+        // A show's very first is its first season's, which takes one short list.
+        self.season = season == nil && pick == .number(1) && sure ? .number(1) : season
+        self.pick = pick ?? .next
+        self.unwatched = unwatched
+        self.sure = sure
     }
 
-    /// The numbers the pattern finds, taking it out of the text.
-    private static func take(_ pattern: String, from text: inout String) -> [Int]? {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
+    private static func season(in text: inout String) -> Season? {
+        if let one = take("\(the)\\b\(seasonWord)\\s+(?:number\\s+)?\(number)(?:'s)?\\b", from: &text)?[0].flatMap(number) { return .number(one) }
+        if let one = take("\\bs(\\d{1,2})\\b(?=\\s+(?:finale|premiere|opener)\\b)", from: &text)?[0].flatMap(number) { return .number(one) }
+        if let one = take("\(the)\\b\(Ordinal.pattern)\\s+(?:season|series(?!\\s+(?:finale|premiere)))(?:'s)?\\b", from: &text)?[0].flatMap(Ordinal.number) {
+            return .number(one)
+        }
+        return take("\(the)\\b(?:\(last)|current)\\s+season(?:'s)?\\b", from: &text) == nil ? nil : .last
+    }
+
+    /// "The last episode", and "the last Smallville episode", which leaves the show's name.
+    private static func selected(_ which: String, from text: inout String) -> Parts? {
+        if let parts = take("\(the)\\b(?:\(which))(?:\\s+ever)?\\s+episodes?\\b", from: &text) { return parts }
+        guard text.range(of: "^\\s*\(the)\\b(?:\(which))\\s+\\S.*\\s+episodes?\\s*$", options: [.regularExpression, .caseInsensitive]) != nil,
+              let parts = take("^\\s*\(the)\\b(?:\(which))\\b", from: &text) else { return nil }
+        _ = take("\\bepisodes?\\s*$", from: &text)
+        return parts
+    }
+
+    /// For the log, which has no titles.
+    var manner: String {
+        let one = switch pick {
+        case .number(let number): "episode \(number)"
+        case .last(let back): back == 1 ? "the last episode" : "the last episode but \(back - 1)"
+        case .random: "a random episode"
+        case .next: "the next episode"
+        case .watched: "the last episode watched"
+        case .named: "an episode by name"
+        }
+        let of = switch season {
+        case .number(let number): " of season \(number)"
+        case .last: " of the last season"
+        case nil: ""
+        }
+        return one + of + (unwatched ? ", unwatched" : "")
+    }
+
+    private static func number(_ said: String) -> Int? { Int(said) ?? words.firstIndex(of: said.lowercased()).map { $0 + 1 } }
+
+    /// Without what joined it to the rest; a name can start with "From" or "In", so never all of it.
+    private static func trimmed(_ text: String) -> String {
+        var name = text.split { $0.isWhitespace || $0 == "," }.map(String.init).filter { $0 != "-" }
+        while name.count > 1, ["of", "and", "'s"].contains(name[0].lowercased()) { name.removeFirst() }
+        while name.count > 1, ["of", "from", "in", "and", "de", "the"].contains(name[name.count - 1].lowercased()) { name.removeLast() }
+        return name.first.map { ["of", "'s"].contains($0) } == true && name.count == 1 ? "" : name.joined(separator: " ")
+    }
+
+    /// What a pattern's groups found, and whether a word like "of" came after it.
+    private struct Parts {
+        let groups: [String?]
+        let joined: Bool
+        subscript(at: Int) -> String? { at < groups.count ? groups[at] : nil }
+    }
+
+    /// Takes what the pattern finds out of the text, with the one word that joins it to what follows.
+    private static func take(_ pattern: String, from text: inout String) -> Parts? {
+        let joins = "(?:\\s+(of|from|in|for|to|and|de|di|da|do|von)(?=\\s))?"
+        guard let regex = try? NSRegularExpression(pattern: "(?:\(pattern))" + joins, options: .caseInsensitive),
               let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
               let whole = Range(match.range, in: text) else { return nil }
-        let numbers = (1..<match.numberOfRanges).compactMap { Range(match.range(at: $0), in: text) }.compactMap { range -> Int? in
-            let said = text[range].lowercased()
-            return Int(said) ?? words.firstIndex(of: said).map { $0 + 1 } ?? Ordinal.number(said)
-        }
+        let groups = (1..<match.numberOfRanges).map { at in Range(match.range(at: at), in: text).map { String(text[$0]) } }
         text.replaceSubrange(whole, with: " ")
-        return numbers.isEmpty ? nil : numbers
+        return Parts(groups: Array(groups.dropLast()), joined: groups.last.flatMap { $0 } != nil)
     }
 }
 
-/// "First", "2nd" and the like.
+/// "First", "2nd", "twenty-first" and the like.
 enum Ordinal {
-    private static let words = [
+    private static let small = [
         "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth",
+        "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth", "twentieth",
     ]
-    static let pattern = "(\\d{1,2}(?:st|nd|rd|th)|" + words.joined(separator: "|") + ")"
+    /// Any of them, with no group.
+    static let words = "(?:\\d{1,4}(?:st|nd|rd|th)|twenty[\\s-](?:" + small.prefix(9).joined(separator: "|") + ")|(?:one\\s+)?hundredth|"
+        + small.sorted { $0.count > $1.count }.joined(separator: "|") + ")"
+    static let pattern = "(\(words))"
 
     static func number(_ said: String) -> Int? {
-        words.firstIndex(of: said.lowercased()).map { $0 + 1 } ?? Int(said.prefix { $0.isNumber })
+        let said = said.lowercased()
+        if said.hasSuffix("hundredth") { return 100 }
+        if said.hasPrefix("twenty"), let last = small.prefix(9).firstIndex(where: said.hasSuffix) { return 21 + last }
+        return small.firstIndex(of: said).map { $0 + 1 } ?? Int(said.prefix { $0.isNumber })
     }
 }
 
@@ -236,7 +364,7 @@ struct TitleLookup {
         // An episode's words, which `episodes(for:)` is for: whatever else the server finds isn't it.
         if let asked = EpisodeRequest(name) {
             // But for a film with an episode's number and no season's, as "Star Wars Episode 4".
-            return asked.season != nil ? [] : found.filter { !$0.isShow && Self.plain($0.name).contains("episode") }
+            return asked.sure ? [] : found.filter { !$0.isShow && Self.plain($0.name).contains("episode") }
         }
         // "The Fargo movie", "the show Fargo".
         if let (rest, kind) = Self.splitKind(name) {
@@ -251,20 +379,62 @@ struct TitleLookup {
         return found
     }
 
-    /// The episode asked for, in each show called that; for a whole season, the one to go on with.
+    /// The episode asked for, in each show called that.
     func episodes(for asked: EpisodeRequest) async throws -> [LibraryTitle] {
         var found: [LibraryTitle] = []
-        // Without a season, only a show called just that: "Star Wars Episode 4" is no show's.
-        let shows = try await shows(named: asked.show, exactly: asked.season == nil)
-        for show in shows {
-            var number = asked.season
-            if number == nil { number = try await onlySeason(ofShow: show.id) }
-            guard let number else { continue }
-            let season = try await episodes(ofShow: show.id, season: number)
-            let one = asked.episode.map { number in season.first { $0.episode == number } } ?? Self.next(in: season)
-            if let one { found.append(one) }
+        // Where it may be a title instead, only of a show called just that.
+        for show in try await shows(named: asked.show, exactly: !asked.sure) {
+            if asked.season == nil, asked.pick == .next {
+                // The server's own next, which knows of what was watched out of order.
+                let next = try await items("/Shows/NextUp", ["SeriesId": show.id, "Limit": "1"], within: 20).first
+                if let next { found.append(next); continue }
+            }
+            var season: Int?
+            if case .number(let number) = asked.season { season = number }
+            let all = try await episodes(ofShow: show.id, season: season)
+            if let one = Self.episode(asked, of: all) { found.append(one) }
         }
         return found
+    }
+
+    /// The one asked for among the season's episodes, or the show's where the season has no number.
+    static func episode(_ asked: EpisodeRequest, of all: [LibraryTitle], now: Date = Date()) -> LibraryTitle? {
+        var pool = all
+        if case .number = asked.season {} else {
+            // In order, without the specials.
+            pool = pool.filter { ($0.season ?? 1) > 0 }.enumerated()
+                .sorted { ($0.element.season ?? 1, $0.element.episode ?? 0, $0.offset) < ($1.element.season ?? 1, $1.element.episode ?? 0, $1.offset) }
+                .map(\.element)
+        }
+        var aired = pool.filter { $0.airs.map { $0 <= now } ?? true }
+        // One without a date after those that have theirs is yet to come.
+        if aired.contains(where: { $0.airs != nil }) { while aired.last.map({ $0.airs == nil }) == true { aired.removeLast() } }
+        if asked.season == .last {
+            let last = aired.compactMap(\.season).max()
+            aired = aired.filter { $0.season == last }
+            pool = pool.filter { $0.season == last }
+        }
+        if asked.unwatched { aired = aired.filter { !$0.watched } }
+        switch asked.pick {
+        case .number(let number):
+            // Without a season it counts through the show, unless the show has the number itself, as one that never starts again does.
+            if asked.season == nil, Set(pool.map(\.season)).count > 1 {
+                let own = pool.filter { $0.episode == number }
+                let goesOn = pool.first { ($0.season ?? 1) > 1 }.map { ($0.episode ?? 1) > 1 } ?? false
+                if goesOn { return own.first }
+                return pool.indices.contains(number - 1) ? pool[number - 1] : nil
+            }
+            if let one = pool.first(where: { $0.episode == number }) { return one }
+            // A season whose numbers go on from the one before: its fifth is the fifth in it.
+            return (pool.first?.episode ?? 1) > number && pool.indices.contains(number - 1) ? pool[number - 1] : nil
+        case .last(let back): return aired.count >= back ? aired[aired.count - back] : nil
+        case .random: return aired.randomElement()
+        case .next: return next(in: aired)
+        case .watched: return aired.last(where: \.watched)
+        case .named(let name):
+            let wanted = plain(withoutThe(name))
+            return pool.first { plain(withoutThe($0.name)) == wanted } ?? pool.first { !wanted.isEmpty && plain($0.name).contains(wanted) }
+        }
     }
 
     /// The shows called that, or the server's first where none is; "Smallville's season 2" is Smallville's too.
@@ -273,21 +443,18 @@ struct TitleLookup {
         let exact = Self.called(name, in: found)
         if !exact.isEmpty { return exact }
         if let (rest, kind) = Self.splitKind(name), kind == .show { return try await shows(named: rest, exactly: exactly) }
+        // "The Smallville season 2 finale" isn't of a show called that.
+        if found.isEmpty, name.lowercased().hasPrefix("the ") { return try await shows(named: Self.withoutThe(name), exactly: exactly) }
         for end in ["'s", "’s"] where name.lowercased().hasSuffix(end) {
             return try await shows(named: String(name.dropLast(2)), exactly: exactly)
         }
         return exactly ? [] : Array(found.prefix(1))
     }
 
-    /// The show's season where it has one alone, its specials aside.
-    private func onlySeason(ofShow id: String) async throws -> Int? {
-        let seasons = try await items("/Shows/\(Self.encoded(id))/Seasons", [:], within: 20).compactMap(\.episode).filter { $0 > 0 }
-        return seasons.count == 1 ? seasons[0] : nil
-    }
-
-    func episodes(ofShow id: String, season: Int) async throws -> [LibraryTitle] {
-        try await items("/Shows/\(Self.encoded(id))/Episodes", ["Season": String(season)], within: 20)
-            .filter { $0.season == nil || $0.season == season }
+    /// Those of one season, or all.
+    func episodes(ofShow id: String, season: Int?) async throws -> [LibraryTitle] {
+        let all = try await items("/Shows/\(Self.encoded(id))/Episodes", season.map { ["Season": String($0)] } ?? [:], within: 20)
+        return season == nil ? all : all.filter { $0.season == nil || $0.season == season }
     }
 
     /// The first one not watched, else the first.
@@ -302,8 +469,10 @@ struct TitleLookup {
     func matches(for said: String, firstOfSeries: Bool = false) async throws -> [LibraryTitle] {
         let name = said.trimmingCharacters(in: .whitespacesAndNewlines)
         if let asked = EpisodeRequest(name) {
-            let found = try await episodes(for: asked)
-            return found.isEmpty ? try await titles(named: name, of: [.film]) : Array(found.prefix(Self.most))
+            // What may be a title is one where the server has it: Test Pilot.
+            let named = asked.sure ? [] : Self.called(name, in: try await search(name, [.film, .show]))
+            let found = named.isEmpty ? try await episodes(for: asked) : named
+            return Array((found.isEmpty ? try await titles(named: name, of: [.film, .show]) : found).prefix(Self.most))
         }
         if let asked = SequelRequest(name) {
             let found = try await films(for: asked, said: name)
@@ -452,7 +621,7 @@ struct TitleLookup {
     static func manner(of said: String) -> String {
         let words = said.trimmingCharacters(in: .whitespacesAndNewlines)
         var manner: [String] = []
-        if let asked = EpisodeRequest(words) { manner.append(asked.episode == nil ? "a season" : "an episode") }
+        if let asked = EpisodeRequest(words) { manner.append(asked.manner) }
         if let asked = SequelRequest(words) { manner.append(asked.number.map { "number \($0) of a series" } ?? "the latest of a series") }
         if ChannelRequest(words) != nil { manner.append("a channel") }
         if let (_, kind) = splitKind(words) { manner.append(kind == .film ? "a film" : "a show") }
