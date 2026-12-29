@@ -1,0 +1,184 @@
+diff --git a/packages/web/src/features/player/controls.tsx b/packages/web/src/features/player/controls.tsx
+index e140e00..9b97720 100644
+--- a/packages/web/src/features/player/controls.tsx
++++ b/packages/web/src/features/player/controls.tsx
+@@ -1014,6 +1014,7 @@ function ControlsLayer({
+             item={item}
+             programme={programme}
+             shown={pauseScreen || info}
++            playing={!paused}
+           />
+         )}
+         {children}
+diff --git a/packages/web/src/features/player/pause-screen.tsx b/packages/web/src/features/player/pause-screen.tsx
+index db6bd27..65b972e 100644
+--- a/packages/web/src/features/player/pause-screen.tsx
++++ b/packages/web/src/features/player/pause-screen.tsx
+@@ -31,16 +31,28 @@ function airLine(p: BaseItemDto): string {
+     .join(' · ');
+ }
+ 
++/*
++ * A theme can add words of its own to the pause screen, as "Paused", which aren't so as the video plays on
++ * (AIOStreamsTVOS). Named over and over to win over a theme's own rules.
++ */
++const PLAYING = "[data-ui='pause-screen'][data-playing]".repeat(4);
++const NO_THEME_WORDS = `${[PLAYING, `${PLAYING}>div:last-child`]
++  .flatMap((of) => [`${of}::before`, `${of}::after`])
++  .join()}{display:none!important}`;
++
+ /** What's playing, over the dimmed picture while it stays paused, or as it plays from the info button (AIOStreamsTVOS). */
+ export function PauseScreen({
+   item: playing,
+   programme: onScreen,
+   shown,
++  playing: goesOn = false,
+ }: {
+   item: BaseItemDto;
+   /** A channel's: the programme on screen (AIOStreamsTVOS). */
+   programme?: BaseItemDto;
+   shown: boolean;
++  /** Shown by the info button as the video plays on, rather than by a pause (AIOStreamsTVOS). */
++  playing?: boolean;
+ }) {
+   const { client } = useSession();
+   // A channel's programme rather than the channel, whose name goes above it (AIOStreamsTVOS).
+@@ -61,71 +73,75 @@ export function PauseScreen({
+           .join(' · ')
+       : '';
+   return (
+-    <div
+-      data-ui="pause-screen"
+-      data-visible={shown || undefined}
+-      aria-hidden={!shown}
+-      className={cn(
+-        'pointer-events-none absolute inset-0 flex items-center bg-black/30 transition-opacity duration-700 ease-out',
+-        shown ? 'opacity-100' : 'opacity-0'
+-      )}
+-    >
+-      <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/60 to-transparent rtl:bg-gradient-to-l" />
+-      <div className="relative max-w-[min(42rem,70vw)] space-y-3 ps-[max(1.5rem,8vw)]">
+-        {channel && (
+-          <p
+-            data-ui="pause-channel"
+-            className="truncate text-sm font-semibold text-white/70 sm:text-base"
+-          >
+-            {channel}
+-          </p>
+-        )}
+-        {logo && failedLogo !== logo ? (
+-          <CachedImage
+-            data-ui="pause-logo"
+-            src={logo}
+-            alt={title}
+-            onError={() => setFailedLogo(logo)}
+-            className="max-h-[16vh] w-auto max-w-[min(100%,24rem)] object-contain object-left rtl:object-right"
+-          />
+-        ) : (
+-          <p
+-            data-ui="pause-title"
+-            className="text-balance text-3xl font-bold sm:text-5xl"
+-          >
+-            {title}
+-          </p>
+-        )}
+-        {(episode || programme) && (line || (episode && item.Name)) && (
+-          <div className="space-y-1 pt-2">
+-            {line && (
+-              <p
+-                data-ui="pause-episode"
+-                className="text-sm font-medium text-white/70 sm:text-base"
+-              >
+-                {line}
+-              </p>
+-            )}
+-            {episode && item.Name && (
+-              <p
+-                data-ui="pause-episode-title"
+-                className="text-xl font-semibold sm:text-2xl"
+-              >
+-                {item.Name}
+-              </p>
+-            )}
+-          </div>
+-        )}
+-        {item.Overview && (
+-          <p
+-            data-ui="pause-overview"
+-            className="line-clamp-4 text-sm text-gray-200 sm:text-base"
+-          >
+-            {item.Overview}
+-          </p>
++    <>
++      {goesOn && <style>{NO_THEME_WORDS}</style>}
++      <div
++        data-ui="pause-screen"
++        data-visible={shown || undefined}
++        data-playing={goesOn || undefined}
++        aria-hidden={!shown}
++        className={cn(
++          'pointer-events-none absolute inset-0 flex items-center bg-black/30 transition-opacity duration-700 ease-out',
++          shown ? 'opacity-100' : 'opacity-0'
+         )}
++      >
++        <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/60 to-transparent rtl:bg-gradient-to-l" />
++        <div className="relative max-w-[min(42rem,70vw)] space-y-3 ps-[max(1.5rem,8vw)]">
++          {channel && (
++            <p
++              data-ui="pause-channel"
++              className="truncate text-sm font-semibold text-white/70 sm:text-base"
++            >
++              {channel}
++            </p>
++          )}
++          {logo && failedLogo !== logo ? (
++            <CachedImage
++              data-ui="pause-logo"
++              src={logo}
++              alt={title}
++              onError={() => setFailedLogo(logo)}
++              className="max-h-[16vh] w-auto max-w-[min(100%,24rem)] object-contain object-left rtl:object-right"
++            />
++          ) : (
++            <p
++              data-ui="pause-title"
++              className="text-balance text-3xl font-bold sm:text-5xl"
++            >
++              {title}
++            </p>
++          )}
++          {(episode || programme) && (line || (episode && item.Name)) && (
++            <div className="space-y-1 pt-2">
++              {line && (
++                <p
++                  data-ui="pause-episode"
++                  className="text-sm font-medium text-white/70 sm:text-base"
++                >
++                  {line}
++                </p>
++              )}
++              {episode && item.Name && (
++                <p
++                  data-ui="pause-episode-title"
++                  className="text-xl font-semibold sm:text-2xl"
++                >
++                  {item.Name}
++                </p>
++              )}
++            </div>
++          )}
++          {item.Overview && (
++            <p
++              data-ui="pause-overview"
++              className="line-clamp-4 text-sm text-gray-200 sm:text-base"
++            >
++              {item.Overview}
++            </p>
++          )}
++        </div>
+       </div>
+-    </div>
++    </>
+   );
+ }
+ 

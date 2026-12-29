@@ -362,7 +362,8 @@ What changed from the WebKit builds, on this branch:
   channel's, in place of the title, which stays where there's no logo or it doesn't load.
 - **An info button in the player** (`patches/web/0204-tvos-an-info-button-shows-the-pause-screen.patch`) shows what the
   pause screen does as the video plays on, for a channel the programme on screen, behind live too. It stays until Back,
-  or until a key brings the controls up.
+  or until a key brings the controls up. Words a theme adds to the pause screen, as "Paused", are left out meanwhile
+  (`patches/web/0206-tvos-the-info-says-nothing-of-a-pause.patch`); `pause-screen` has `data-playing` then.
 - **Behind live, the player names what's on screen**
   (`patches/web/0205-tvos-behind-live-the-player-names-what-is-on-screen.patch`): the top bar, the live bar's programme and
   times, and its From the start. Upstream's name the programme on now.
