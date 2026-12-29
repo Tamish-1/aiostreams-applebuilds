@@ -1003,12 +1003,12 @@ struct TitleLookup {
         let isWatched = { (film: LibraryTitle) in
             watching.contains { !$0.isShow && (film.id == $0.id || film.year == $0.year && Self.plain(film.name) == Self.plain($0.name)) }
         }
-        // Several strangers can share a name with a "Name: Something" of another's, as Obsession's do, so one such doesn't say which
-        // is meant; nor does a film too new for sequels having none. The server's first is then.
+        // Strangers can share a name, and so can the "Name: Something" of others, as Obsession's do: only a numbered film says which
+        // of them is meant, as Scream 2 does, and not of one too new for sequels. Else it's the server's first.
         if alone.count > 1, Self.isOut(alone[0]), !films.contains(where: { isWatched($0.film) }) {
             let numbered = films.contains { if case .number = $0.part { true } else { false } }
             let isNew = (alone[0].year ?? 0) >= Calendar(identifier: .gregorian).component(.year, from: Date()) - 2
-            if isNew || !numbered && films.filter({ $0.part != .alone }).count < 2 { return (alone[0], false) }
+            if isNew || !numbered { return (alone[0], false) }
         }
         guard let start = first ?? films.first?.film else { return nil }
         if !alone.contains(where: { $0.id == start.id }), alone.contains(where: { ($0.year ?? 0) >= (start.year ?? 0) }) { return nil }
