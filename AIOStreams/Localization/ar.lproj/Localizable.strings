@@ -26,6 +26,8 @@
 "Continue Watching" = "متابعة المشاهدة";
 "Live TV" = "البث المباشر";
 "Playlists" = "قوائم التشغيل";
+"Calendar" = "التقويم";
+"Activity" = "النشاط";
 "Search for" = "البحث عن";
 "Search for ${term}" = "البحث عن ${term}";
 "What do you want to search for?" = "ما الذي تريد البحث عنه؟";

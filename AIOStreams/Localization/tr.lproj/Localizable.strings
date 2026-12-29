@@ -26,6 +26,8 @@
 "Continue Watching" = "İzlemeye Devam Et";
 "Live TV" = "Canlı TV";
 "Playlists" = "Oynatma listeleri";
+"Calendar" = "Takvim";
+"Activity" = "Faaliyet";
 "Search for" = "Ara";
 "Search for ${term}" = "${term} ara";
 "What do you want to search for?" = "Ne aramak istiyorsun?";

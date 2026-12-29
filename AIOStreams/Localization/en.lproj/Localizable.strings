@@ -26,6 +26,8 @@
 "Continue Watching" = "Continue Watching";
 "Live TV" = "Live TV";
 "Playlists" = "Playlists";
+"Calendar" = "Calendar";
+"Activity" = "Activity";
 "Search for" = "Search for";
 "Search for ${term}" = "Search for ${term}";
 "What do you want to search for?" = "What do you want to search for?";

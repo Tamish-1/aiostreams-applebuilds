@@ -26,6 +26,8 @@
 "Continue Watching" = "Συνέχεια παρακολούθησης";
 "Live TV" = "Ζωντανή τηλεόραση";
 "Playlists" = "Λίστες αναπαραγωγής";
+"Calendar" = "Ημερολόγιο";
+"Activity" = "Δραστηριότητα";
 "Search for" = "Αναζήτηση για";
 "Search for ${term}" = "Αναζήτηση για ${term}";
 "What do you want to search for?" = "Τι θέλεις να αναζητήσεις;";

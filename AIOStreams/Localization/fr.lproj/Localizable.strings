@@ -26,6 +26,8 @@
 "Continue Watching" = "Reprendre la lecture";
 "Live TV" = "TV en direct";
 "Playlists" = "Playlists";
+"Calendar" = "Calendrier";
+"Activity" = "Activité";
 "Search for" = "Rechercher";
 "Search for ${term}" = "Rechercher ${term}";
 "What do you want to search for?" = "Que voulez-vous rechercher ?";

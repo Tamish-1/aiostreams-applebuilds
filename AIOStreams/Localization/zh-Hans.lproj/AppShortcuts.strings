@@ -16,4 +16,10 @@
 "Open playlists in ${applicationName}" = "在${applicationName}中打开播放列表";
 "Show playlists in ${applicationName}" = "在${applicationName}中显示播放列表";
 "Go to playlists in ${applicationName}" = "在${applicationName}中前往播放列表";
+"Open calendar in ${applicationName}" = "在${applicationName}中打开日历";
+"Show calendar in ${applicationName}" = "在${applicationName}中显示日历";
+"Go to calendar in ${applicationName}" = "在${applicationName}中前往日历";
+"Open activity in ${applicationName}" = "在${applicationName}中打开活动";
+"Show activity in ${applicationName}" = "在${applicationName}中显示活动";
+"Go to activity in ${applicationName}" = "在${applicationName}中前往活动";
 "Reload ${applicationName} without custom CSS" = "重新加载${applicationName}且不使用自定义 CSS";

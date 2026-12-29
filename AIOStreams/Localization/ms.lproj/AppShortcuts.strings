@@ -16,4 +16,10 @@
 "Open playlists in ${applicationName}" = "Buka senarai main di ${applicationName}";
 "Show playlists in ${applicationName}" = "Tunjukkan senarai main di ${applicationName}";
 "Go to playlists in ${applicationName}" = "Pergi ke senarai main di ${applicationName}";
+"Open calendar in ${applicationName}" = "Buka kalendar di ${applicationName}";
+"Show calendar in ${applicationName}" = "Tunjukkan kalendar di ${applicationName}";
+"Go to calendar in ${applicationName}" = "Pergi ke kalendar di ${applicationName}";
+"Open activity in ${applicationName}" = "Buka aktiviti di ${applicationName}";
+"Show activity in ${applicationName}" = "Tunjukkan aktiviti di ${applicationName}";
+"Go to activity in ${applicationName}" = "Pergi ke aktiviti di ${applicationName}";
 "Reload ${applicationName} without custom CSS" = "Muat semula ${applicationName} tanpa CSS tersuai";

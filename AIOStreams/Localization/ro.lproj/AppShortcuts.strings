@@ -16,4 +16,10 @@
 "Open playlists in ${applicationName}" = "Deschide playlisturile în ${applicationName}";
 "Show playlists in ${applicationName}" = "Arată playlisturile în ${applicationName}";
 "Go to playlists in ${applicationName}" = "Mergi la playlisturi în ${applicationName}";
+"Open calendar in ${applicationName}" = "Deschide calendarul în ${applicationName}";
+"Show calendar in ${applicationName}" = "Arată calendarul în ${applicationName}";
+"Go to calendar in ${applicationName}" = "Mergi la calendar în ${applicationName}";
+"Open activity in ${applicationName}" = "Deschide activitatea în ${applicationName}";
+"Show activity in ${applicationName}" = "Arată activitatea în ${applicationName}";
+"Go to activity in ${applicationName}" = "Mergi la activitate în ${applicationName}";
 "Reload ${applicationName} without custom CSS" = "Reîncarcă ${applicationName} fără CSS personalizat";

@@ -3049,7 +3049,7 @@ index 000000000..69686f1fd
 +  };
 +}
 diff --git a/packages/web/src/lib/app-links.ts b/packages/web/src/lib/app-links.ts
-index 095edecad..bc19ca8ea 100644
+index 095edecad..26c87e659 100644
 --- a/packages/web/src/lib/app-links.ts
 +++ b/packages/web/src/lib/app-links.ts
 @@ -12,6 +12,8 @@ export type AppLink =
@@ -3070,7 +3070,7 @@ index 095edecad..bc19ca8ea 100644
  function decode(value: string): string | null {
    try {
      return decodeURIComponent(value);
-@@ -81,6 +85,16 @@ export function parseAppLink(raw: string): AppLink | null {
+@@ -81,6 +85,20 @@ export function parseAppLink(raw: string): AppLink | null {
      }
      case 'search':
        return { kind: 'route', path: to.search(param(query, 'q') ?? undefined) };
@@ -3082,6 +3082,10 @@ index 095edecad..bc19ca8ea 100644
 +      return { kind: 'route', path: to.favourites() };
 +    case 'live':
 +      return { kind: 'route', path: to.live() };
++    case 'calendar':
++      return { kind: 'route', path: to.calendar() };
++    case 'activity':
++      return { kind: 'route', path: to.history };
 +    case 'playlists':
 +      return { kind: 'playlists', id: id ?? undefined };
      case 'open': {

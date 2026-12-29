@@ -16,4 +16,10 @@
 "Open playlists in ${applicationName}" = "${applicationName} uygulamasında oynatma listelerini aç";
 "Show playlists in ${applicationName}" = "${applicationName} uygulamasında oynatma listelerini göster";
 "Go to playlists in ${applicationName}" = "${applicationName} uygulamasında oynatma listelerine git";
+"Open calendar in ${applicationName}" = "${applicationName} uygulamasında takvimi aç";
+"Show calendar in ${applicationName}" = "${applicationName} uygulamasında takvimi göster";
+"Go to calendar in ${applicationName}" = "${applicationName} uygulamasında takvime git";
+"Open activity in ${applicationName}" = "${applicationName} uygulamasında faaliyeti aç";
+"Show activity in ${applicationName}" = "${applicationName} uygulamasında faaliyeti göster";
+"Go to activity in ${applicationName}" = "${applicationName} uygulamasında faaliyete git";
 "Reload ${applicationName} without custom CSS" = "${applicationName} uygulamasını özel CSS olmadan yeniden yükle";

@@ -37,6 +37,8 @@ enum AppActions {
         case "favorites", "favourites", "favorite", "favourite": return "favourites"
         case "downloads": return "downloads"
         case "playlists": return "playlists"
+        case "calendar": return "calendar"
+        case "activity": return "activity"
         case "live tv", "live television", "live": return "live"
         default: return nil
         }
@@ -151,6 +153,28 @@ struct OpenPlaylistsIntent: AppIntent {
     }
 }
 
+struct OpenCalendarIntent: AppIntent {
+    static let title: LocalizedStringResource = "Calendar"
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AppActions.open("calendar")
+        return .result()
+    }
+}
+
+struct OpenActivityIntent: AppIntent {
+    static let title: LocalizedStringResource = "Activity"
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AppActions.open("activity")
+        return .result()
+    }
+}
+
 struct ReloadWithoutCSSIntent: AppIntent {
     static let title: LocalizedStringResource = "Reload without custom CSS"
     static let description = IntentDescription("Starts the app's page again with every theme off, for this visit.")
@@ -167,7 +191,7 @@ struct ReloadWithoutCSSIntent: AppIntent {
 /// AppShortcuts.strings. Siri AI takes "Open favorites in AIOStreams" for opening the app, so there are phrases without
 /// Open. What else Siri hears the app's name as is in project.yml (`INAlternativeAppNames`).
 struct SiriShortcuts: AppShortcutsProvider {
-    /// Spotlight shows only the first few beside the app.
+    /// Spotlight shows only the first few beside the app. iOS takes ten at most.
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: ContinueWatchingIntent(),
@@ -216,6 +240,24 @@ struct SiriShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Playlists",
             systemImageName: "list.bullet"
+        )
+        AppShortcut(
+            intent: OpenCalendarIntent(),
+            phrases: [
+                "Open calendar in \(.applicationName)", "Show calendar in \(.applicationName)",
+                "Go to calendar in \(.applicationName)",
+            ],
+            shortTitle: "Calendar",
+            systemImageName: "calendar"
+        )
+        AppShortcut(
+            intent: OpenActivityIntent(),
+            phrases: [
+                "Open activity in \(.applicationName)", "Show activity in \(.applicationName)",
+                "Go to activity in \(.applicationName)",
+            ],
+            shortTitle: "Activity",
+            systemImageName: "clock.arrow.circlepath"
         )
         AppShortcut(
             intent: ReloadWithoutCSSIntent(),
