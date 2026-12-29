@@ -354,6 +354,10 @@ What changed from the WebKit builds, on this branch:
   description out on a page as short as a TV's (720 px) to fit Watch, From the start and Remind me, which are left out
   here instead: Select plays a programme or sets its reminder, and holding it offers Watch live, Play from the start
   and **Details**, the whole description. The channel list's held Select offers Details too.
+- **A paused channel says what was on** (`patches/web/0202-tvos-a-paused-channel-says-what-was-on.patch`): the pause
+  screen shows the programme the paused picture is from, its times and its description, where upstream's shows the
+  channel's logo or name alone. It keeps to that programme once the next one starts, and follows a rewind. A programme
+  played from its start shows its channel and times there too.
 - **Back in Live TV's guide and channels** goes to the first channel, then to the header, and from there to the
   navigation (`patches/web/0194-tvos-back-in-live-tv-goes-to-the-first-channel.patch`); upstream's goes from any
   channel to the header. The guide keeps the time it's at. A Live TV a link opened is left at once, as before.
