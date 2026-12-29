@@ -1622,7 +1622,7 @@ index d2c708fc6..aa635b0b9 100644
  export function useGuideRange() {
    const { client } = useSession();
 diff --git a/packages/web/src/features/player/controls.tsx b/packages/web/src/features/player/controls.tsx
-index 3c56c974a..b2e574117 100644
+index 3c56c974a..7b572976f 100644
 --- a/packages/web/src/features/player/controls.tsx
 +++ b/packages/web/src/features/player/controls.tsx
 @@ -17,8 +17,9 @@ import {
@@ -1785,11 +1785,13 @@ index 3c56c974a..b2e574117 100644
        paused={state.paused}
        waiting={state.waiting && !state.error}
        onPointerType={(type) => setTouch(!tv && type === 'touch')}
-@@ -529,11 +571,18 @@ export function PlayerControls({
+@@ -529,11 +571,19 @@ export function PlayerControls({
          </ControlButton>
          <div
            data-ui="player-title"
 -          className="min-w-0 text-[length:var(--title)]"
++          // Here rather than on the button, so a line custom CSS moves away still takes a tap.
++          onClick={showsInfo ? openInfo : undefined}
 +          className="relative min-w-0 text-[length:var(--title)]"
          >
 -          <p data-name="name" className="truncate font-semibold">
@@ -1801,14 +1803,13 @@ index 3c56c974a..b2e574117 100644
 +              data-ui="player-about"
 +              aria-label={t`Details`}
 +              className="absolute -inset-2"
-+              onClick={openInfo}
 +            />
 +          )}
 +          <TitleLogo item={item} />
            {subtitle && (
              <p
                data-name="detail"
-@@ -683,14 +732,41 @@ export function PlayerControls({
+@@ -683,14 +733,41 @@ export function PlayerControls({
              feed={strip}
              at={shownAt}
              stepMs={seekStep * 1000}
@@ -1851,7 +1852,7 @@ index 3c56c974a..b2e574117 100644
            />
          ) : (
            <>
-@@ -742,6 +818,7 @@ export function PlayerControls({
+@@ -742,6 +819,7 @@ export function PlayerControls({
            <OptionButtons
              player={player}
              onMenu={onMenu}
@@ -1859,7 +1860,7 @@ index 3c56c974a..b2e574117 100644
              onVersions={onVersions}
              onEpisodes={listsEpisodes ? () => setEpisodes(true) : undefined}
              onChapters={listsChapters ? () => setChapters(true) : undefined}
-@@ -805,6 +882,8 @@ export function PlayerControls({
+@@ -805,6 +883,8 @@ export function PlayerControls({
          />
        )}
  
@@ -1868,7 +1869,7 @@ index 3c56c974a..b2e574117 100644
        {locked && (
          <ScreenLock
            onUnlock={() => {
-@@ -827,6 +906,8 @@ function ControlsLayer({
+@@ -827,6 +907,8 @@ function ControlsLayer({
    bottomBar,
    player,
    item,
@@ -1877,7 +1878,7 @@ index 3c56c974a..b2e574117 100644
    paused,
    waiting,
    onPointerType,
-@@ -843,6 +924,9 @@ function ControlsLayer({
+@@ -843,6 +925,9 @@ function ControlsLayer({
    bottomBar: React.RefObject<HTMLDivElement | null>;
    player: PlayerController;
    item: BaseItemDto;
@@ -1887,7 +1888,7 @@ index 3c56c974a..b2e574117 100644
    paused: boolean;
    waiting: boolean;
    onPointerType(type: string): void;
-@@ -858,6 +942,9 @@ function ControlsLayer({
+@@ -858,6 +943,9 @@ function ControlsLayer({
    useFocusInside(root, visible, rest.wake);
    useWindowLeave(rest.leave);
    useLiftSubtitles(player, bottomBar, visible);
@@ -1897,7 +1898,7 @@ index 3c56c974a..b2e574117 100644
    // A touch on hidden controls leaves them hidden, focus included.
    const quietTouch = React.useRef(false);
    return (
-@@ -889,7 +976,13 @@ function ControlsLayer({
+@@ -889,7 +977,13 @@ function ControlsLayer({
          }}
        >
          {under}
@@ -2491,10 +2492,10 @@ index 613a152e8..dea38d357 100644
          </div>
 diff --git a/packages/web/src/features/player/title-logo.tsx b/packages/web/src/features/player/title-logo.tsx
 new file mode 100644
-index 000000000..edd3f3fa2
+index 000000000..0e4d5419f
 --- /dev/null
 +++ b/packages/web/src/features/player/title-logo.tsx
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,81 @@
 +import React from 'react';
 +import { cn } from '@aiostreams/ui/core/styling';
 +import { useSession } from '@/lib/jellyfin/session';
@@ -2556,20 +2557,24 @@ index 000000000..edd3f3fa2
 +      </p>
 +    );
 +  return (
-+    <CachedImage
-+      data-name="logo"
-+      src={logo}
-+      alt={title}
-+      onError={() => setFailed(logo)}
-+      onLoad={(e) =>
-+        void isDark(e.currentTarget.src).then((is) => is && setDark(logo))
-+      }
-+      className={cn(
-+        'mb-1 h-[2.5em] w-auto max-w-[min(100%,12em)] object-contain object-left rtl:object-right',
-+        dark === logo &&
-+          'my-1.5 ms-1.5 bg-gray-200 shadow-[0_0_6px_6px] shadow-gray-200'
-+      )}
-+    />
++    // Named as the title's line is, so custom CSS that hides, sizes or moves the title does the
++    // same to the logo, which is inline for a line's alignment to hold for it.
++    <p data-name="name">
++      <CachedImage
++        data-name="logo"
++        src={logo}
++        alt={title}
++        onError={() => setFailed(logo)}
++        onLoad={(e) =>
++          void isDark(e.currentTarget.src).then((is) => is && setDark(logo))
++        }
++        className={cn(
++          'mb-1 inline-block h-[2.5em] w-auto align-top max-w-[min(100%,12em)] object-contain object-left rtl:object-right',
++          dark === logo &&
++            'my-1.5 ms-1.5 bg-gray-200 shadow-[0_0_6px_6px] shadow-gray-200'
++        )}
++      />
++    </p>
 +  );
 +}
 diff --git a/packages/web/src/features/versions/version-picker.tsx b/packages/web/src/features/versions/version-picker.tsx

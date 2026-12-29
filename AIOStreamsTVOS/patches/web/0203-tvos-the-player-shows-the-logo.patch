@@ -32,10 +32,10 @@ index e22b89f..28ced31 100644
                data-name="detail"
 diff --git a/packages/web/src/features/player/title-logo.tsx b/packages/web/src/features/player/title-logo.tsx
 new file mode 100644
-index 0000000..1805839
+index 0000000..8252ab5
 --- /dev/null
 +++ b/packages/web/src/features/player/title-logo.tsx
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,81 @@
 +import React from 'react';
 +import { cn } from '@aiostreams/ui/core/styling';
 +import { useSession } from '@/lib/jellyfin/session';
@@ -97,19 +97,23 @@ index 0000000..1805839
 +      </p>
 +    );
 +  return (
-+    <CachedImage
-+      data-name="logo"
-+      src={logo}
-+      alt={title}
-+      onError={() => setFailed(logo)}
-+      onLoad={(e) =>
-+        void isDark(e.currentTarget.src).then((is) => is && setDark(logo))
-+      }
-+      className={cn(
-+        'mb-1 h-[2.5em] w-auto max-w-[min(100%,12em)] object-contain object-left rtl:object-right',
-+        dark === logo &&
-+          'my-1.5 ms-1.5 bg-gray-200 shadow-[0_0_6px_6px] shadow-gray-200'
-+      )}
-+    />
++    // Named as the title's line is, so custom CSS that hides, sizes or moves the title does the
++    // same to the logo, which is inline for a line's alignment to hold for it.
++    <p data-name="name">
++      <CachedImage
++        data-name="logo"
++        src={logo}
++        alt={title}
++        onError={() => setFailed(logo)}
++        onLoad={(e) =>
++          void isDark(e.currentTarget.src).then((is) => is && setDark(logo))
++        }
++        className={cn(
++          'mb-1 inline-block h-[2.5em] w-auto align-top max-w-[min(100%,12em)] object-contain object-left rtl:object-right',
++          dark === logo &&
++            'my-1.5 ms-1.5 bg-gray-200 shadow-[0_0_6px_6px] shadow-gray-200'
++        )}
++      />
++    </p>
 +  );
 +}
