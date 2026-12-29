@@ -31,12 +31,12 @@ struct LibraryTitle: Equatable {
     let isPlaylist: Bool
     let year: Int?
     let overview: String?
-    let genres: [String]
+    private(set) var genres: [String]
     let rating: String?
     let released: Date?
     /// When it airs, to the second.
     let airs: Date?
-    let runtime: TimeInterval?
+    private(set) var runtime: TimeInterval?
     let poster: URL?
     /// Where it was stopped.
     let resumeMs: Int
@@ -46,6 +46,13 @@ struct LibraryTitle: Equatable {
     let episode: Int?
     let showId: String?
     let showName: String?
+    /// A documentary, as a making-of or a reunion is, or a short: not a film of a series, whatever its name.
+    var isExtra: Bool {
+        if let runtime, runtime < 40 * 60 { return true }
+        return genres.contains { genre in Self.documentary.contains { TitleLookup.plain(genre).hasPrefix($0) } }
+    }
+    /// The genre in the page's languages, as servers name it in their own: "Documentary", "Documental", "Dokumentarfilm".
+    private static let documentary = ["document", "dokument", "ντοκιμαντέρ", "belgesel", "纪录", "紀錄", "وثائقي"].map(TitleLookup.plain)
     /// A live channel's, as its list numbers it.
     let channelNumber: String?
     let favourite: Bool
@@ -78,6 +85,14 @@ struct LibraryTitle: Equatable {
         episode = (item["IndexNumber"] as? NSNumber)?.intValue
         showId = item["SeriesId"] as? String
         showName = item["SeriesName"] as? String
+    }
+
+    /// With what the server's own page of it says of its kind and length.
+    func described(by full: LibraryTitle) -> LibraryTitle {
+        var film = self
+        if !full.genres.isEmpty { film.genres = full.genres }
+        film.runtime = full.runtime ?? runtime
+        return film
     }
 
     /// A playlist with an id that has all it's played by, as Siri hands back only that.
@@ -808,7 +823,7 @@ struct TitleLookup {
                 let fit = list.filter { one in
                     (!onlyShows || one.isShow) && (way.kind == nil || one.isShow == (way.kind == .show)) && (way.year == nil || one.year == way.year)
                 }
-                var found = Self.called(way.name, among: fit, \.name)
+                var found = Self.called(way.name, among: fit, \.name), isSequel = false
                 // The last watched of them; and of a series' films, the first.
                 if at == 0 { found = Array(found.prefix(1)) }
                 if !found.contains(where: \.isShow), let first = found.min(by: { $0.year ?? .max < $1.year ?? .max }) { found = [first] }
@@ -816,9 +831,11 @@ struct TitleLookup {
                 if at == 0, found.isEmpty, way.kind != .show, way.year == nil, let sequel = fit.first(where: { one in
                     guard !one.isShow else { return false }
                     return switch Self.part(of: one.name, in: way.name) { case .number, .subtitle: true; default: false }
-                }) { found = [sequel] }
+                }) { (found, isSequel) = ([sequel], true) }
                 // None where the server no longer has them.
-                let titles = found.isEmpty ? [] : try await titles(ids: found.prefix(Self.most).map(\.id))
+                var titles = found.isEmpty ? [] : try await titles(ids: found.prefix(Self.most).map(\.id))
+                // Nor a making-of for its series' name.
+                if isSequel { titles.removeAll(where: \.isExtra) }
                 if !titles.isEmpty { return titles }
             }
         }
@@ -835,12 +852,37 @@ struct TitleLookup {
     /// The film asked for in a series. More than one where it isn't sure, for the person to pick.
     private func films(for asked: SequelRequest, said: String) async throws -> [LibraryTitle] {
         let found = try await films(ofSeries: asked.series)
-        let one = Self.sequels(of: asked.series, pick: asked.pick, in: found)
+        let one = await sequels(for: asked, in: found)
         // "The Last Starfighter movie" is a film called that, and "the first Purge movie" may be The First Purge.
         guard let (rest, _) = Self.splitKind(said) else { return one }
         let named = Self.called(rest, in: found.isEmpty ? try await search(rest, [.film]) : found)
         if asked.pick != .number(1), !named.isEmpty { return named }
         return one + named.filter { film in !one.contains { $0.id == film.id } }
+    }
+
+    /// As `Self.sequels`, but for one that turns out to be an extra.
+    private func sequels(for asked: SequelRequest, in found: [LibraryTitle]) async -> [LibraryTitle] {
+        let one = Self.sequels(of: asked.series, pick: asked.pick, in: found)
+        guard one.count == 1, let all = await described(found, ofSeries: asked.series, for: one[0]) else { return one }
+        return Self.sequels(of: asked.series, pick: asked.pick, in: all)
+    }
+
+    /// The films with their genres and lengths, where this one turns out to be an extra, else nil. Not every search gives the
+    /// genres, and few how long a film is, so the server is asked for it alone, and for the others only where it is one.
+    private func described(_ found: [LibraryTitle], ofSeries series: String, for film: LibraryTitle) async -> [LibraryTitle]? {
+        let isUnsure = { (film: LibraryTitle) in
+            guard !film.isShow, !film.isExtra, film.genres.isEmpty || film.runtime == nil else { return false }
+            return switch Self.part(of: film.name, in: series) { case .subtitle, .and, .words: true; default: false }
+        }
+        guard isUnsure(film), let full = await details(of: [film]).first, full.isExtra else { return nil }
+        let others = await details(of: found.filter { isUnsure($0) && $0.id != film.id })
+        return found.map { film in ([full] + others).first { $0.id == film.id }.map(film.described) ?? film }
+    }
+
+    /// None where the server is slow or fails, as Siri waits.
+    private func details(of films: [LibraryTitle]) async -> [LibraryTitle] {
+        guard !films.isEmpty else { return [] }
+        return (try? await items("/Items", ["Ids": films.map(\.id).joined(separator: ","), "Fields": Self.fields], within: 4)) ?? []
     }
 
     private func films(ofSeries series: String) async throws -> [LibraryTitle] {
@@ -858,8 +900,19 @@ struct TitleLookup {
 
     /// Whether there's more than films of the name alone, which can be remakes or strangers.
     private static func isSeries(_ series: String, in found: [LibraryTitle]) -> Bool {
-        let parts = found.filter { !$0.isShow }.compactMap { part(of: $0.name, in: series) }
+        let parts = withoutExtras(series, found).filter { !$0.isShow }.compactMap { part(of: $0.name, in: series) }
         return parts.filter { $0 == .and }.count > 2 || parts.contains { switch $0 { case .number, .subtitle: true; default: false } }
+    }
+
+    /// Without documentaries and shorts, unless most of the series are, as Jackass's and Wallace & Gromit's. One with a number is
+    /// the series' own.
+    private static func withoutExtras(_ series: String, _ found: [LibraryTitle]) -> [LibraryTitle] {
+        let films = found.filter { !$0.isShow && part(of: $0.name, in: series) != nil }
+        let extras = films.filter { film in
+            if case .number = part(of: film.name, in: series) { return false }
+            return film.isExtra
+        }.map(\.id)
+        return extras.count * 2 > films.count ? found : found.filter { !extras.contains($0.id) }
     }
 
     /**
@@ -879,6 +932,8 @@ struct TitleLookup {
         let watching = known?.server == account.server ? known?.watching ?? [] : []
         for one in watching where !one.isShow {
             if let film = films.first(where: { $0.film.id == one.id || $0.film.year == one.year && Self.plain($0.film.name) == Self.plain(one.name) }) {
+                if let all = await described(found, ofSeries: series, for: film.film),
+                   !Self.withoutExtras(series, all).contains(where: { $0.id == film.film.id }) { continue }
                 return (film.film, true)
             }
         }
@@ -922,7 +977,7 @@ struct TitleLookup {
     private static func order(
         of series: String, in found: [LibraryTitle], today: Date = Date()
     ) -> (films: [(film: LibraryTitle, part: SeriesPart)], first: LibraryTitle?, unsure: [LibraryTitle]) {
-        let films = found.compactMap { film in
+        let films = withoutExtras(series, found).compactMap { film in
             film.isShow || film.year == nil ? nil : part(of: film.name, in: series).map { (film: film, part: $0, year: film.year ?? 0) }
         }.filter { isOut($0.film, today: today) }
         let alone = films.filter { $0.part == .alone }
