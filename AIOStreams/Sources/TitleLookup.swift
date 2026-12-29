@@ -35,6 +35,12 @@ struct LibraryTitle: Equatable {
     let poster: URL?
     /// Where it was stopped.
     let resumeMs: Int
+    let watched: Bool
+    /// An episode's season, and its number in it; a season's own number is the second.
+    let season: Int?
+    let episode: Int?
+    let showId: String?
+    let showName: String?
 
     init?(_ item: [String: Any], server: String) {
         guard let id = item["Id"] as? String, !id.isEmpty, let name = item["Name"] as? String, !name.isEmpty else { return nil }
@@ -53,6 +59,11 @@ struct LibraryTitle: Equatable {
         }
         let ticks = ((item["UserData"] as? [String: Any])?["PlaybackPositionTicks"] as? NSNumber)?.int64Value ?? 0
         resumeMs = Int(max(0, ticks / 10_000))
+        watched = ((item["UserData"] as? [String: Any])?["Played"] as? NSNumber)?.boolValue ?? false
+        season = (item["ParentIndexNumber"] as? NSNumber)?.intValue
+        episode = (item["IndexNumber"] as? NSNumber)?.intValue
+        showId = item["SeriesId"] as? String
+        showName = item["SeriesName"] as? String
     }
 
     /// The day alone: servers write the time with more digits than the system's reader takes.
@@ -62,6 +73,59 @@ struct LibraryTitle: Equatable {
         day.timeZone = TimeZone(identifier: "UTC")
         day.dateFormat = "yyyy-MM-dd"
         return day.date(from: String(text.prefix(10)))
+    }
+}
+
+/// "Smallville season 2 episode 1", "S2E1 of Smallville" or "season two of Smallville", taken apart.
+struct EpisodeRequest: Equatable {
+    let show: String
+    /// Nil where only the episode was said, which says enough for a show with one season.
+    let season: Int?
+    /// Nil for a whole season.
+    let episode: Int?
+
+    private static let words = [
+        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen",
+        "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+    ]
+    private static let number = "(\\d{1,4}|" + words.sorted { $0.count > $1.count }.joined(separator: "|") + ")"
+    // English, and what Spanish, Portuguese, Italian, French and German say.
+    private static let seasonWord = "(?:season|series|temporada|stagione|saison|staffel)"
+    private static let episodeWord = "(?:episode|ep|episodio|episódio|épisode|folge|capítulo|capitulo)"
+
+    init?(_ said: String) {
+        var rest = said
+        var season: Int?, episode: Int?
+        if let short = Self.take("\\bs(\\d{1,3})\\s*e(\\d{1,4})\\b", from: &rest) {
+            (season, episode) = (short.first, short.last)
+        } else {
+            season = Self.take("\\b\(Self.seasonWord)\\s+\(Self.number)\\b", from: &rest)?.first
+            episode = Self.take("\\b\(Self.episodeWord)\\s+\(Self.number)\\b", from: &rest)?.first
+        }
+        guard season != nil || episode != nil else { return nil }
+        // What joined them to the show's name: "episode 1 of season 2 of Smallville".
+        let joins: Set<String> = ["of", "from", "in", "and", "de", "di", "da", "do", "von", "the"]
+        var name = rest.split(whereSeparator: { $0.isWhitespace || $0 == "," }).map(String.init).filter { $0 != "-" }
+        // "the" only after another: The Office keeps its own.
+        while let first = name.first?.lowercased(), joins.contains(first), first != "the" { name.removeFirst() }
+        while let last = name.last?.lowercased(), joins.contains(last) { name.removeLast() }
+        guard !name.isEmpty else { return nil }
+        show = name.joined(separator: " ")
+        self.season = season
+        self.episode = episode
+    }
+
+    /// The numbers the pattern finds, taking it out of the text.
+    private static func take(_ pattern: String, from text: inout String) -> [Int]? {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let whole = Range(match.range, in: text) else { return nil }
+        let numbers = (1..<match.numberOfRanges).compactMap { Range(match.range(at: $0), in: text) }.compactMap { range -> Int? in
+            let said = text[range].lowercased()
+            return Int(said) ?? words.firstIndex(of: said).map { $0 + 1 }
+        }
+        text.replaceSubrange(whole, with: " ")
+        return numbers.isEmpty ? nil : numbers
     }
 }
 
@@ -83,6 +147,11 @@ struct TitleLookup {
         let found = try await search(name, kinds)
         let exact = Self.called(name, in: found)
         if !exact.isEmpty { return Array(exact.prefix(Self.most)) }
+        // An episode's words, which `episodes(for:)` is for: whatever else the server finds isn't it.
+        if let asked = EpisodeRequest(name) {
+            // But for a film with an episode's number and no season's, as "Star Wars Episode 4".
+            return asked.season != nil ? [] : Array(found.filter { !$0.isShow && Self.plain($0.name).contains("episode") }.prefix(Self.most))
+        }
         // "Dune 1984", which no title is called; "Blade Runner 2049" is one, and found above.
         if let (rest, year) = Self.splitYear(name) {
             let dated = try await search(rest, kinds).filter { $0.year == year }
@@ -90,6 +159,49 @@ struct TitleLookup {
             if !dated.isEmpty { return Array((exact.isEmpty ? dated : exact).prefix(Self.most)) }
         }
         return Array(found.prefix(Self.most))
+    }
+
+    /// The episode asked for, in each show called that; for a whole season, the one to go on with.
+    func episodes(for asked: EpisodeRequest) async throws -> [LibraryTitle] {
+        var found: [LibraryTitle] = []
+        // Without a season, only a show called just that: "Star Wars Episode 4" is no show's.
+        let shows = try await shows(named: asked.show, exactly: asked.season == nil)
+        for show in shows {
+            var number = asked.season
+            if number == nil { number = try await onlySeason(ofShow: show.id) }
+            guard let number else { continue }
+            let season = try await episodes(ofShow: show.id, season: number)
+            let one = asked.episode.map { number in season.first { $0.episode == number } } ?? Self.next(in: season)
+            if let one { found.append(one) }
+        }
+        return found
+    }
+
+    /// The shows called that, or the server's first where none is; "Smallville's season 2" is Smallville's too.
+    func shows(named name: String, exactly: Bool = false) async throws -> [LibraryTitle] {
+        let found = try await titles(named: name, of: [.show])
+        let exact = Self.called(name, in: found)
+        if !exact.isEmpty { return exact }
+        for end in ["'s", "’s"] where name.lowercased().hasSuffix(end) {
+            return try await shows(named: String(name.dropLast(2)), exactly: exactly)
+        }
+        return exactly ? [] : Array(found.prefix(1))
+    }
+
+    /// The show's season where it has one alone, its specials aside.
+    private func onlySeason(ofShow id: String) async throws -> Int? {
+        let seasons = try await items("/Shows/\(Self.encoded(id))/Seasons", [:], within: 20).compactMap(\.episode).filter { $0 > 0 }
+        return seasons.count == 1 ? seasons[0] : nil
+    }
+
+    func episodes(ofShow id: String, season: Int) async throws -> [LibraryTitle] {
+        try await items("/Shows/\(Self.encoded(id))/Episodes", ["Season": String(season)], within: 20)
+            .filter { $0.season == nil || $0.season == season }
+    }
+
+    /// The first one not watched, else the first.
+    static func next(in season: [LibraryTitle]) -> LibraryTitle? {
+        season.first { !$0.watched } ?? season.first
     }
 
     func titles(ids: [String]) async throws -> [LibraryTitle] {
