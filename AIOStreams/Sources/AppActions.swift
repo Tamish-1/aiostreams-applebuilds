@@ -74,6 +74,26 @@ struct SearchIntent: AppIntent {
     }
 }
 
+// Xcode 26, which the workflow can still be run with, has no such schema.
+#if compiler(>=6.4)
+/// The system's own search action, which gives Siri with Apple Intelligence the words said along with the app's name
+/// ("Search AIOStreams for Dune"). `SearchIntent` asks for them, as a shortcut's phrase can't hold free text.
+@available(iOS 27.0, *)
+@AppIntent(schema: .system.searchInApp)
+struct SearchInAppIntent: ShowInAppSearchResultsIntent {
+    static let searchScopes: [StringSearchScope] = [.general]
+
+    @Parameter
+    var criteria: StringSearchCriteria
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AppActions.open(AppActions.searchPlace(criteria.term))
+        return .result()
+    }
+}
+#endif
+
 struct OpenLiveTVIntent: AppIntent {
     static let title: LocalizedStringResource = "Live TV"
     static let openAppWhenRun = true
