@@ -18,10 +18,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         // Sound plays with the ringer switch on silent, and on in the background.
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         AppLog.info("app", "started \(AppInfo.version) on \(AppInfo.deviceModel) iOS \(UIDevice.current.systemVersion)")
+        // The video engine's log, from its first line; the last run's is put by for its crash.
+        VideoEngineLog.start()
         // The last run's crash, before the page starts and the renderer's log moves on.
         Crashes.start()
-        // The video engine's log, from its first line.
-        VideoEngineLog.start()
         // The subtitle font file kept at an earlier launch, which iOS forgot as the app quit.
         SubtitleFont.shared.restore()
         // Set before launch ends, so a tap that launched the app reaches it too.
