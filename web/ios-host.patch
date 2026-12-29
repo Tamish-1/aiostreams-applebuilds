@@ -23,10 +23,10 @@ index e066a2311..72e1152f3 100644
        const { command, server } = link;
        if (!server || (base && sameServer(server, base)))
 diff --git a/packages/web/src/app/downloads/page.tsx b/packages/web/src/app/downloads/page.tsx
-index 1cc322452..bdfb3519f 100644
+index e665ee925..1c398923d 100644
 --- a/packages/web/src/app/downloads/page.tsx
 +++ b/packages/web/src/app/downloads/page.tsx
-@@ -53,6 +53,8 @@ function status(download: Download, speed: number | undefined): string {
+@@ -54,6 +54,8 @@ function status(download: Download, speed: Speed | undefined): string {
      case 'needs-version':
        return t`No version was found to match. Pick one.`;
      case 'queued':
@@ -35,14 +35,14 @@ index 1cc322452..bdfb3519f 100644
        return bytes ? t`Waiting · ${of}` : t`Waiting`;
      case 'paused':
        return t`Paused · ${of}`;
-@@ -63,6 +65,9 @@ function status(download: Download, speed: number | undefined): string {
+@@ -64,6 +66,9 @@ function status(download: Download, speed: Speed | undefined): string {
      case 'sent':
        return t`In the app's downloads`;
      case 'downloading':
 +      // A transfer the app holds for Wi-Fi says so, rather than 0 B with no speed.
 +      if (download.waitingFor === 'wifi')
 +        return bytes ? t`Waiting for Wi-Fi · ${of}` : t`Waiting for Wi-Fi`;
-       return speed ? `${of} · ${formatSpeed(speed)}` : of;
+       return speed?.now ? `${of} · ${formatSpeed(speed.now)}` : of;
    }
  }
 diff --git a/packages/web/src/app/link/page.tsx b/packages/web/src/app/link/page.tsx
@@ -1320,7 +1320,7 @@ index 20e6a1cf9..e9fc2cc75 100644
 +  );
 +}
 diff --git a/packages/web/src/bridge/index.ts b/packages/web/src/bridge/index.ts
-index df0eda1c0..e2cd3b573 100644
+index d02934655..6a0f585c6 100644
 --- a/packages/web/src/bridge/index.ts
 +++ b/packages/web/src/bridge/index.ts
 @@ -31,6 +31,10 @@ export interface AppFacts {
@@ -3218,7 +3218,7 @@ index 5896f715f..28abbd410 100644
    return laidOut;
  }
 diff --git a/packages/web/src/lib/downloads/index.ts b/packages/web/src/lib/downloads/index.ts
-index 5a924c1a5..f24d0dc60 100644
+index 06dc33392..5730006d4 100644
 --- a/packages/web/src/lib/downloads/index.ts
 +++ b/packages/web/src/lib/downloads/index.ts
 @@ -1,7 +1,11 @@
@@ -3266,8 +3266,8 @@ index 5a924c1a5..f24d0dc60 100644
 +
  export type { Download, DownloadState, DownloadsHost } from './types';
  export { useDownloadFolder, useDownloadList, useDownloadSpeeds } from './store';
- 
-@@ -353,6 +383,17 @@ function onHostEvent(event: HostEvent, readded: Set<string>, paused: boolean) {
+ export type { Speed } from './store';
+@@ -354,6 +384,17 @@ function onHostEvent(event: HostEvent, readded: Set<string>, paused: boolean) {
      setProgress(event.id, event.bytes, event.total ?? undefined, event.speed);
      return;
    }
@@ -3285,7 +3285,7 @@ index 5a924c1a5..f24d0dc60 100644
    setFolder(event.folder);
    const reported = new Map(event.jobs.map((j) => [j.id, j]));
    const changes: { id: string; patch: Partial<Download> }[] = [];
-@@ -369,10 +410,12 @@ function onHostEvent(event: HostEvent, readded: Set<string>, paused: boolean) {
+@@ -370,10 +411,12 @@ function onHostEvent(event: HostEvent, readded: Set<string>, paused: boolean) {
          total: job.total ?? undefined,
          error: job.error ?? undefined,
          local,
@@ -3298,7 +3298,7 @@ index 5a924c1a5..f24d0dc60 100644
          local?.video !== d.local?.video ||
          (patch.state !== 'downloading' && patch.bytes !== d.bytes)
        )
-@@ -443,6 +486,7 @@ export function useDownloadRunner(paused: boolean): void {
+@@ -444,6 +487,7 @@ export function useDownloadRunner(paused: boolean): void {
    }, [paused, ready, host]);
  
    const resolve = useLatest(async (download: Download) => {
@@ -3306,7 +3306,7 @@ index 5a924c1a5..f24d0dc60 100644
      try {
        const info = await requestPlaybackInfo(
          client,
-@@ -478,6 +522,12 @@ export function useDownloadRunner(paused: boolean): void {
+@@ -479,6 +523,12 @@ export function useDownloadRunner(paused: boolean): void {
          );
          return;
        }
@@ -3352,7 +3352,7 @@ index 7480bdfc8..323b571ca 100644
  /** An app that fetches files for the page and keeps them on the device. */
  export interface DownloadsHost {
 diff --git a/packages/web/src/lib/hosts/index.ts b/packages/web/src/lib/hosts/index.ts
-index f6fbb4a37..38b4ee087 100644
+index b48ae23e2..2fbb2d5bb 100644
 --- a/packages/web/src/lib/hosts/index.ts
 +++ b/packages/web/src/lib/hosts/index.ts
 @@ -39,6 +39,8 @@ export interface WatchNextItem {
@@ -3380,7 +3380,7 @@ index f6fbb4a37..38b4ee087 100644
  export interface WatchNext {
    /** Their titles. */
    rows: string[];
-@@ -236,7 +247,12 @@ export interface Host {
+@@ -243,7 +254,12 @@ export interface Host {
    /** The system's keyboard pans the page up past its end. */
    keyboardPans?: boolean;
    /** Full screen for a web view without the fullscreen API. */
@@ -3394,7 +3394,7 @@ index f6fbb4a37..38b4ee087 100644
    /** The device's media volume and screen brightness, 0 to 1, which swipes on the video set. */
    levels?: {
      read(): Promise<{ volume: number; brightness: number }>;
-@@ -280,6 +296,19 @@ export interface Host {
+@@ -287,6 +303,19 @@ export interface Host {
      hasRows: boolean;
      show(next: WatchNext): void;
    };
@@ -3415,10 +3415,10 @@ index f6fbb4a37..38b4ee087 100644
    subtitleFont?(
      file: { name: string; data: ArrayBuffer } | null
 diff --git a/packages/web/src/lib/hosts/shell/bridge.ts b/packages/web/src/lib/hosts/shell/bridge.ts
-index 7717d1725..cb3288411 100644
+index f0a137769..d96f86cbb 100644
 --- a/packages/web/src/lib/hosts/shell/bridge.ts
 +++ b/packages/web/src/lib/hosts/shell/bridge.ts
-@@ -6,6 +6,7 @@ import type { PlayerFeature } from '@/lib/playback/controller';
+@@ -7,6 +7,7 @@ import type { PlayerFeature } from '@/lib/playback/controller';
  import type { TimeRange } from '@/lib/playback/playhead';
  import type { Span } from '@/lib/subtitles/align';
  import type { SubtitlePicture } from '@/lib/subtitles/picture-layer';
@@ -3426,7 +3426,7 @@ index 7717d1725..cb3288411 100644
  import type {
    FileChoice,
    Network,
-@@ -32,6 +33,17 @@ export interface AppTrack {
+@@ -33,6 +34,17 @@ export interface AppTrack {
  /** What draws the video in the Mac app. */
  export type VideoOutput = 'mpv' | 'system' | 'compatibility';
  
@@ -3444,7 +3444,7 @@ index 7717d1725..cb3288411 100644
  /** `external` marks what the player in its own window sends. */
  export type ShellMessage =
    | {
-@@ -57,6 +69,8 @@ export type ShellMessage =
+@@ -58,6 +70,8 @@ export type ShellMessage =
        subtitle?: string | null;
        fullscreen?: boolean;
        passthrough?: boolean;
@@ -3453,7 +3453,7 @@ index 7717d1725..cb3288411 100644
        external?: boolean;
        /** From a player whose subtitles the page draws. */
        videoWidth?: number;
-@@ -64,6 +78,19 @@ export type ShellMessage =
+@@ -65,6 +79,19 @@ export type ShellMessage =
        frameRate?: number;
      }
    | { type: 'player-tracks'; tracks: AppTrack[]; external?: boolean }
@@ -3473,7 +3473,7 @@ index 7717d1725..cb3288411 100644
    /** A line of the subtitle picked from the player's tracks, which a player that draws none hands over as it shows. */
    | { type: 'player-subtitle-text'; text: string; durationMs: number }
    /** What the subtitle the player shows is drawn from, whose lines follow; a script comes with its header. */
-@@ -126,7 +153,11 @@ export type ShellMessage =
+@@ -127,7 +154,11 @@ export type ShellMessage =
        type: 'audio-devices';
        devices: { name: string; description: string }[] | null;
      }
@@ -3486,7 +3486,7 @@ index 7717d1725..cb3288411 100644
    | { type: 'pip'; value: boolean }
    /** A tap on the small video, a drag of it starting, where it is as it drags, or where it let go, in the page's pixels. */
    | { type: 'player-frame'; event: 'tap' | 'grabbed' }
-@@ -220,6 +251,7 @@ export type ShellMessage =
+@@ -222,6 +253,7 @@ export type ShellMessage =
        total: number | null;
        speed: number;
      }
@@ -4867,7 +4867,7 @@ index 849d3c936..d3b86f324 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "إشعارات التحديث، والتشخيصات لتقرير عن مشكلة"
 diff --git a/packages/web/src/locales/ca.po b/packages/web/src/locales/ca.po
-index efafa6a75..30d5b1cb2 100644
+index f0e59b827..12f2a4e78 100644
 --- a/packages/web/src/locales/ca.po
 +++ b/packages/web/src/locales/ca.po
 @@ -252,6 +252,14 @@ msgstr "{own}, més {packs}"
@@ -5278,10 +5278,10 @@ index 8e6312628..b77fe8450 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Ειδοποιήσεις ενημερώσεων και διαγνωστικά για αναφορά προβλήματος"
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 06ab76f55..3640f1160 100644
+index a98bf40da..84afc31b4 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
-@@ -6823,3 +6823,175 @@ msgstr "Your watch history and totals."
+@@ -7006,3 +7006,175 @@ msgstr "Your watch history and totals."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "YouTube video"
@@ -5509,10 +5509,10 @@ index a5fc3591a..76366f415 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Update notices, and diagnostics for a problem report"
 diff --git a/packages/web/src/locales/es.po b/packages/web/src/locales/es.po
-index b6c555950..ed4a4ba3b 100644
+index 50b2e0665..3341ecc84 100644
 --- a/packages/web/src/locales/es.po
 +++ b/packages/web/src/locales/es.po
-@@ -6649,3 +6649,175 @@ msgstr "Tu historial de visualizaciones y totales."
+@@ -6595,3 +6595,175 @@ msgstr "Tu historial de visualizaciones y totales."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video de Youtube"
@@ -6151,10 +6151,10 @@ index e18a1559f..9193bc27e 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Pemberitahuan pembaruan, dan diagnostik untuk laporan masalah"
 diff --git a/packages/web/src/locales/it.po b/packages/web/src/locales/it.po
-index 31f80b6a2..4f00d5883 100644
+index a9121901f..ad0e72d0c 100644
 --- a/packages/web/src/locales/it.po
 +++ b/packages/web/src/locales/it.po
-@@ -6600,3 +6600,175 @@ msgstr "Cronologia di visione e totali."
+@@ -6592,3 +6592,175 @@ msgstr "Cronologia di visione e totali."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video YouTube"
@@ -6793,10 +6793,10 @@ index c22342fac..2018100b4 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Powiadomienia o aktualizacjach i diagnostyka do zgłoszenia problemu"
 diff --git a/packages/web/src/locales/pt-BR.po b/packages/web/src/locales/pt-BR.po
-index 05786a4cd..c5aeefcb5 100644
+index 8275ed3b0..7c6f306fd 100644
 --- a/packages/web/src/locales/pt-BR.po
 +++ b/packages/web/src/locales/pt-BR.po
-@@ -6600,3 +6600,175 @@ msgstr "Seu histórico de exibição e totais."
+@@ -6592,3 +6592,175 @@ msgstr "Seu histórico de exibição e totais."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Vídeo do YouTube"

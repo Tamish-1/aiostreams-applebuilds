@@ -99,7 +99,7 @@ index dbf77ce..5b65255 100644
 +];
 +/* eslint-enable lingui/no-unlocalized-strings */
 diff --git a/packages/web/src/bridge/index.ts b/packages/web/src/bridge/index.ts
-index df0eda1..1e9ec55 100644
+index d029346..7a8623a 100644
 --- a/packages/web/src/bridge/index.ts
 +++ b/packages/web/src/bridge/index.ts
 @@ -35,6 +35,12 @@ export interface AppFacts {
@@ -112,9 +112,9 @@ index df0eda1..1e9ec55 100644
 +   * no updates of the Android app's kind (`androidHost.updates`).
 +   */
 +  appleTv?: boolean;
+   findsServers?: boolean;
    /** The device's name. */
    device: string;
-   /** The app's own id for this device, where it keeps one. */
 diff --git a/packages/web/src/lib/community/index.ts b/packages/web/src/lib/community/index.ts
 index 32cd2ba..663d856 100644
 --- a/packages/web/src/lib/community/index.ts
@@ -196,10 +196,10 @@ index 914c763..288f3a4 100644
    nowPlaying: appNowPlaying,
    returnLinks: true,
 diff --git a/packages/web/src/lib/hosts/shell/bridge.ts b/packages/web/src/lib/hosts/shell/bridge.ts
-index 7717d17..4d2c8da 100644
+index f0a1377..cabe7fd 100644
 --- a/packages/web/src/lib/hosts/shell/bridge.ts
 +++ b/packages/web/src/lib/hosts/shell/bridge.ts
-@@ -336,6 +336,9 @@ function olderPlayer({
+@@ -338,6 +338,9 @@ function olderPlayer({
    }
  }
  
