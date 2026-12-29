@@ -519,9 +519,10 @@ struct TitleLookup {
         if shows.isEmpty { shows = try await self.shows(named: asked.show, exactly: !asked.sure) }
         for show in shows {
             if asked.season == nil, asked.pick == .next {
-                // The server's own next, which knows of what was watched out of order.
-                let next = try await items("/Shows/NextUp", ["SeriesId": show.id, "Limit": "1"], within: 20).first
-                if let next { found.append(next); continue }
+                if let next = try await episodeToPlay(ofShow: show.id) {
+                    if !asked.unwatched || !next.watched { found.append(next) }
+                } else if !asked.unwatched { found.append(show) }
+                continue
             }
             var season: Int?
             if case .number(let number) = asked.season { season = number }
@@ -531,18 +532,26 @@ struct TitleLookup {
         return found
     }
 
+    /// Without the specials.
+    private static func inOrder(_ all: [LibraryTitle]) -> [LibraryTitle] {
+        all.filter { ($0.season ?? 1) > 0 }.enumerated()
+            .sorted { ($0.element.season ?? 1, $0.element.episode ?? 0, $0.offset) < ($1.element.season ?? 1, $1.element.episode ?? 0, $1.offset) }
+            .map(\.element)
+    }
+
+    /// What has aired of these, and whether one has a date to come.
+    private static func aired(_ all: [LibraryTitle], now: Date) -> (episodes: [LibraryTitle], isMore: Bool) {
+        var aired = all.filter { $0.airs.map { $0 <= now } ?? true }
+        // One without a date after those that have theirs is yet to come.
+        if aired.contains(where: { $0.airs != nil }) { while aired.last.map({ $0.airs == nil }) == true { aired.removeLast() } }
+        return (aired, all.contains { $0.airs.map { $0 > now } ?? false })
+    }
+
     /// The one asked for among the season's episodes, or the show's where the season has no number.
     static func episode(_ asked: EpisodeRequest, of all: [LibraryTitle], now: Date = Date()) -> LibraryTitle? {
         var pool = all
-        if case .number = asked.season {} else {
-            // In order, without the specials.
-            pool = pool.filter { ($0.season ?? 1) > 0 }.enumerated()
-                .sorted { ($0.element.season ?? 1, $0.element.episode ?? 0, $0.offset) < ($1.element.season ?? 1, $1.element.episode ?? 0, $1.offset) }
-                .map(\.element)
-        }
-        var aired = pool.filter { $0.airs.map { $0 <= now } ?? true }
-        // One without a date after those that have theirs is yet to come.
-        if aired.contains(where: { $0.airs != nil }) { while aired.last.map({ $0.airs == nil }) == true { aired.removeLast() } }
+        if case .number = asked.season {} else { pool = Self.inOrder(all) }
+        var aired = Self.aired(pool, now: now).episodes
         if asked.season == .last {
             let last = aired.compactMap(\.season).max()
             aired = aired.filter { $0.season == last }
@@ -875,14 +884,31 @@ struct TitleLookup {
         return ids.compactMap { id in found.first { $0.id == id } }
     }
 
-    /// The page's link that plays a title from where it was stopped: a show's next episode, or its page where it has none.
+    /**
+     * Where a show goes on: the server's next episode, which knows of what was watched out of order, else the first not
+     * watched. One watched to its end starts again. Not one with an episode to come: its first, once begun, would be what the
+     * server goes on with when that airs, so nil.
+     */
+    private func episodeToPlay(ofShow id: String) async throws -> LibraryTitle? {
+        // AIOMetadata's server can take 10 seconds to work it out.
+        if let next = try await items("/Shows/NextUp", ["SeriesId": id, "Limit": "1"], within: 20).first { return next }
+        return Self.again(try await episodes(ofShow: id, season: nil), isUpcoming: known?.upcoming.contains { $0.id == id } ?? false)
+    }
+
+    static func again(_ all: [LibraryTitle], isUpcoming: Bool = false, now: Date = Date()) -> LibraryTitle? {
+        let (aired, isMore) = aired(inOrder(all), now: now)
+        if let next = aired.first(where: { !$0.watched }) { return next }
+        return isMore || isUpcoming ? nil : aired.first
+    }
+
+    /// The page's link that plays a title from where it was stopped: for a show the episode to go on with, or its page where
+    /// there is none.
     func playLink(id: String, isShow: Bool) async throws -> URL? {
         guard isShow else {
             let title = try await titles(ids: [id]).first
             return link("play", id, startMs: title?.resumeMs ?? 0)
         }
-        // AIOMetadata's server can take 10 seconds to work it out.
-        let next = try await items("/Shows/NextUp", ["SeriesId": id, "Limit": "1"], within: 20).first
+        let next = try await episodeToPlay(ofShow: id)
         return next.map { link("play", $0.id, startMs: $0.resumeMs) } ?? link("item", id, startMs: 0)
     }
 
