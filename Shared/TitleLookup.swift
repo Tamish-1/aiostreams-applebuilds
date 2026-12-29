@@ -587,9 +587,11 @@ struct TitleLookup {
         // At once, so a channel list doesn't hold a film up; and a server without one, or a slow one, only has none.
         async let live = try? channels(named: name)
         let named = try await all(named: name, of: [.film, .show])
-        let (channel, sure) = await live ?? (nil, false)
+        var (channel, sure) = await live ?? (nil, false)
         let exact = Self.called(name, in: named)
-        if firstOfSeries, channel == nil, named.count > 1 {
+        // One that plays a title round the clock, as lists have for many, isn't what the title's name asks for.
+        if !sure, !exact.isEmpty, let found = channel, Self.isLoop(found) { channel = nil }
+        if firstOfSeries, channel == nil || !sure && !Self.isNetwork(name), named.count > 1 {
             let kind = Self.splitKind(name)
             let series = exact.isEmpty && kind?.kind == .film ? kind?.rest ?? name : name
             // A show of that name doesn't matter where the films are a series, as Scream's; one film and a show are a choice.
@@ -728,8 +730,14 @@ struct TitleLookup {
         bare = bare.replacingOccurrences(
             of: "(?i)[\\[(]?\\b(?:fhd|uhd|hd|sd|4k|8k|hevc|h\\.?26[45]|raw|1080[pi]|720p|2160p|50 ?fps|60 ?fps)\\b[\\])]?", with: " ",
             options: .regularExpression)
-        bare = bare.replacingOccurrences(of: "\\b24\\s*[/x-]\\s*7\\b", with: " ", options: .regularExpression)
+        bare = bare.replacingOccurrences(of: loop, with: " ", options: .regularExpression)
         return plain(withoutThe(bare.trimmingCharacters(in: .whitespaces))) == wanted || numbered(withoutThe(bare)) == numbered(withoutThe(name))
+    }
+
+    private static let loop = "\\b24\\s*[/x-]\\s*7\\b"
+
+    private static func isLoop(_ channel: LibraryTitle) -> Bool {
+        channel.name.range(of: loop, options: .regularExpression) != nil
     }
 
     private static let networks: Set<String> = [
