@@ -28,17 +28,18 @@ jobs:
               static func warn(_ area: String, _ text: String) {}
           }
           SWIFT
-          cd AIOStreams/Sources
-          xcrun --sdk iphoneos swiftc -typecheck -swift-version 5 -target arm64-apple-ios17.4 -DSIRI_VIDEO \
-            -module-name AIOStreams "$RUNNER_TEMP/Stubs.swift" \
-            AppActions.swift TitleLookup.swift LibraryAccountStore.swift SiriPlay.swift
+          check() { xcrun --sdk "$1" swiftc -typecheck -swift-version 5 -target "$2" -DSIRI_VIDEO -module-name AIOStreams "${@:3}"; }
+          shared=(Shared/TitleLookup.swift Shared/LibraryAccountStore.swift Shared/SiriPlay.swift)
+          check iphoneos arm64-apple-ios17.4 "$RUNNER_TEMP/Stubs.swift" AIOStreams/Sources/AppActions.swift "${shared[@]}"
+          echo 'enum RunLog { static func write(_ text: String) {} }' > "$RUNNER_TEMP/StubsTV.swift"
+          check appletvos arm64-apple-tvos17.4 "$RUNNER_TEMP/StubsTV.swift" AIOStreamsTVOS/App/Support/SiriActions.swift "${shared[@]}"
 
       - name: Apple's declarations
         if: failure()
         run: |
-          sdk=$(xcrun --sdk iphoneos --show-sdk-path)/System/Library/Frameworks
+          sdk=$(xcrun --sdk appletvos --show-sdk-path)/System/Library/Frameworks
           for name in MediaIntents AppIntents; do
-            file=$(ls "$sdk/$name.framework/Modules/$name.swiftmodule"/arm64*-apple-ios.swiftinterface | head -1)
+            file=$(ls "$sdk/$name.framework/Modules/$name.swiftmodule"/arm64*-apple-tvos.swiftinterface | head -1)
             echo "== $file"
             if [ "$name" = MediaIntents ]; then head -c 40000 "$file"
             else grep -nE -A12 'VideoIntent|VideoEntity|protocol IntentValueQuery|protocol _IntentValue|macro (UnionValue|AppEntity|AppIntent|AppEnum)' "$file" | head -400; fi

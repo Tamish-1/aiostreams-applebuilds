@@ -15,6 +15,11 @@ on:
         description: Build the iPhone app with TrueHD Atmos and DTS:X height channels
         type: boolean
         default: true
+      app:
+        description: Which app, on this branch
+        type: choice
+        options: [appletv, iphone, both]
+        default: appletv
       runner:
         description: Runner for the iPhone app (getmac, or one of GitHub's own Macs)
         type: choice
@@ -34,6 +39,7 @@ concurrency:
 
 jobs:
   build:
+    if: inputs.app != 'appletv'
     # Xcode 27.1 builds against the iOS 27.1 SDK, which iPhone Duo's inner display needs to be used whole.
     runs-on: ${{ inputs.runner || 'getmac-golden-gate-rc' }}
     timeout-minutes: 60
@@ -115,10 +121,9 @@ jobs:
   # The Apple TV app: Mickey's AIOStreamsTVOS (AIOStreamsTVOS/), built as its own workflow builds it,
   # with its own patches of the web app. Its torrent and usenet engine is the iPhone app's (native/engine).
   tvos:
-    # Only the iPhone app on this branch, until Siri's play action works there.
-    if: false
+    if: inputs.app != 'iphone'
     # AetherEngine supports Xcode 27 (Swift 6.4).
-    runs-on: getmac
+    runs-on: ${{ inputs.runner || 'getmac-golden-gate-rc' }}
     timeout-minutes: 60
     defaults:
       run:
