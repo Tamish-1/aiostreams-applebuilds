@@ -21,14 +21,12 @@ on:
         options: [appletv, iphone, both]
         default: appletv
       runner:
-        description: Runner for the iPhone app (getmac, or one of GitHub's own Macs)
+        description: Runner image (xcode-27 has Xcode 27.3, which Siri's play action needs)
         type: choice
         options:
-          - getmac-golden-gate-rc
-          - getmac
           - xcode-27
           - macos-26
-        default: getmac-golden-gate-rc
+        default: xcode-27
 
 permissions:
   contents: write
@@ -40,8 +38,8 @@ concurrency:
 jobs:
   build:
     if: inputs.app != 'appletv'
-    # Xcode 27.1 builds against the iOS 27.1 SDK, which iPhone Duo's inner display needs to be used whole.
-    runs-on: ${{ inputs.runner || 'getmac-golden-gate-rc' }}
+    # Xcode 27.3 builds against the iOS 27.3 SDK, which has the video actions Siri plays with (scripts/siri-play.sh).
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 60
     env:
       AIOSTREAMS_REF: ${{ inputs.aiostreams_ref }}
@@ -123,7 +121,7 @@ jobs:
   tvos:
     if: inputs.app != 'iphone'
     # AetherEngine supports Xcode 27 (Swift 6.4).
-    runs-on: ${{ inputs.runner || 'getmac-golden-gate-rc' }}
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 60
     defaults:
       run:
@@ -150,8 +148,12 @@ jobs:
           corepack enable
           bash scripts/fetch-web.sh
 
-      - name: Show the toolchain
+      # The runner's default is older than its newest, as in the iPhone app's job.
+      - name: Select Xcode
         run: |
+          xcode=$(ls -d /Applications/Xcode_2[6-9]*.app | grep -vi beta | sort -V | tail -n 1)
+          [ -n "$xcode" ] || xcode=$(ls -d /Applications/Xcode_2[6-9]*.app | sort -V | tail -n 1)
+          sudo xcode-select -s "$xcode"
           xcodebuild -version
           swift --version
 
