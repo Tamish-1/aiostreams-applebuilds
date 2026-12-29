@@ -74,7 +74,7 @@ new file mode 100644
 index 0000000..be9b343
 --- /dev/null
 +++ b/packages/web/src/lib/hosts/shell/page-ass.ts
-@@ -0,0 +1,199 @@
+@@ -0,0 +1,200 @@
 +import type { EngineFactory, PlayerEngine } from '@/lib/playback/engine';
 +import { assHeader } from '@/lib/subtitles/ass-script';
 +import {
