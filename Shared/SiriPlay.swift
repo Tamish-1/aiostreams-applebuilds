@@ -28,6 +28,36 @@ private func find(_ said: String, _ kinds: [TitleLookup.Kind]) async throws -> [
     return titles
 }
 
+#if os(tvOS)
+/**
+ * One answer for each thing said, or none. With several, tvOS 27.3's Siri shows them in a row of its own, whose Play opens
+ * Apple's TV app on "bad request" rather than run `PlayInAppIntent`; so where there are several, Siri gets one that opens
+ * the app's Search on them. Each kind's query asks, all at once, so an answer is kept for a moment.
+ */
+private actor Choices {
+    static let shared = Choices()
+    private var said = ""
+    private var asked = Date.distantPast
+    private var task: Task<TitleLookup.Choice, Error>?
+
+    func choice(for words: String) async throws -> TitleLookup.Choice {
+        if let task, said == words, Date().timeIntervalSince(asked) < 20 { return try await task.value }
+        let new = Task {
+            let choice = try await lookup().choice(for: words)
+            // Not what was asked for, which is the person's own.
+            switch choice {
+            case .title(let title): AppLog.info("siri", "found the \(title.isEpisode ? "episode" : title.isShow ? "show" : "film")")
+            case .search: AppLog.info("siri", "several found: the app's Search has them")
+            case .nothing: AppLog.info("siri", "0 found")
+            }
+            return choice
+        }
+        (said, asked, task) = (words, Date(), new)
+        return try await new.value
+    }
+}
+#endif
+
 private func findEpisodes(_ said: String) async throws -> [LibraryTitle] {
     guard let asked = EpisodeRequest(said) else { return [] }
     let found = try await lookup().episodes(for: asked)
@@ -138,6 +168,21 @@ struct SiriMovie {
         )
     }
 
+    /// Stands for the app's Search with these words (`TitleLookup.searchLink`).
+    init(search words: String) {
+        id = TitleLookup.searchId(words)
+        year = nil
+        title = words
+        description = nil
+        genres = []
+        castAndCrew = []
+        images = []
+        trailers = []
+        contentRatingValue = nil
+        releaseDate = nil
+        duration = nil
+    }
+
     init(_ found: LibraryTitle) {
         id = found.id
         year = found.year
@@ -156,11 +201,21 @@ struct SiriMovie {
 @available(iOS 27.3, tvOS 27.3, *)
 struct SiriMovieQuery: EntityStringQuery {
     func entities(for identifiers: [String]) async throws -> [SiriMovie] {
-        try await lookup().titles(ids: identifiers).map(SiriMovie.init)
+        let searches = identifiers.filter { TitleLookup.searchLink(id: $0) != nil }
+        let titles = identifiers.filter { TitleLookup.searchLink(id: $0) == nil }
+        return try await searches.map { SiriMovie(search: String($0.dropFirst(7))) } + lookup().titles(ids: titles).map(SiriMovie.init)
     }
 
     func entities(matching string: String) async throws -> [SiriMovie] {
-        try await find(string, [.film]).map(SiriMovie.init)
+        #if os(tvOS)
+        switch try await Choices.shared.choice(for: string) {
+        case .title(let title) where !title.isShow && !title.isEpisode: return [SiriMovie(title)]
+        case .search(let words): return [SiriMovie(search: words)]
+        default: return []
+        }
+        #else
+        return try await find(string, [.film]).map(SiriMovie.init)
+        #endif
     }
 }
 
@@ -228,7 +283,12 @@ struct SiriShowQuery: EntityStringQuery {
     }
 
     func entities(matching string: String) async throws -> [SiriShow] {
-        try await find(string, [.show]).map(SiriShow.init)
+        #if os(tvOS)
+        if case .title(let title) = try await Choices.shared.choice(for: string), title.isShow { return [SiriShow(title)] }
+        return []
+        #else
+        return try await find(string, [.show]).map(SiriShow.init)
+        #endif
     }
 }
 
@@ -287,8 +347,13 @@ struct SiriSeasonQuery: EntityStringQuery {
     }
 
     func entities(matching string: String) async throws -> [SiriSeason] {
+        #if os(tvOS)
+        // The episode to go on with there, from `SiriEpisodeQuery`.
+        return []
+        #else
         guard let asked = EpisodeRequest(string), asked.episode == nil, let number = asked.season else { return [] }
         return try await lookup().shows(named: asked.show).map { SiriSeason(show: SiriShow($0), number: number) }
+        #endif
     }
 }
 
@@ -342,8 +407,13 @@ struct SiriEpisodeQuery: EntityStringQuery {
     }
 
     func entities(matching string: String) async throws -> [SiriEpisode] {
+        #if os(tvOS)
+        if case .title(let title) = try await Choices.shared.choice(for: string), title.isEpisode { return [SiriEpisode(title)] }
+        return []
+        #else
         guard EpisodeRequest(string)?.episode != nil else { return [] }
         return try await findEpisodes(string).map(SiriEpisode.init)
+        #endif
     }
 }
 
@@ -363,10 +433,19 @@ enum SiriVideo {
 struct SiriVideoQuery: IntentValueQuery {
     func values(for input: VideoSearch) async throws -> [SiriVideo] {
         guard case .searchQuery(let said) = input.criteria else { return [] }
+        #if os(tvOS)
+        switch try await Choices.shared.choice(for: said) {
+        case .title(let title) where title.isEpisode: return [.episode(SiriEpisode(title))]
+        case .title(let title): return [title.isShow ? .show(SiriShow(title)) : .movie(SiriMovie(title))]
+        case .search(let words): return [.movie(SiriMovie(search: words))]
+        case .nothing: return []
+        }
+        #else
         // A season is the episode to go on with, as `PlayInAppIntent` plays it.
         let episodes = try await findEpisodes(said)
         if !episodes.isEmpty { return episodes.map { .episode(SiriEpisode($0)) } }
         return try await find(said, [.film, .show]).map { $0.isShow ? .show(SiriShow($0)) : .movie(SiriMovie($0)) }
+        #endif
     }
 }
 
@@ -392,7 +471,10 @@ struct PlayInAppIntent {
     func perform() async throws -> some IntentResult {
         let link: URL?
         switch content {
-        case .movie(let movie): link = try await lookup().playLink(id: movie.id, isShow: false)
+        case .movie(let movie):
+            if let search = TitleLookup.searchLink(id: movie.id) { link = search } else {
+                link = try await lookup().playLink(id: movie.id, isShow: false)
+            }
         case .show(let show): link = try await lookup().playLink(id: show.id, isShow: true)
         case .season(let season): link = try await lookup().playLink(season: season.id)
         case .episode(let episode): link = try await lookup().playLink(id: episode.id, isShow: false)

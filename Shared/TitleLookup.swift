@@ -26,6 +26,7 @@ struct LibraryTitle: Equatable {
     let id: String
     let name: String
     let isShow: Bool
+    let isEpisode: Bool
     let year: Int?
     let overview: String?
     let genres: [String]
@@ -47,6 +48,7 @@ struct LibraryTitle: Equatable {
         self.id = id
         self.name = name
         isShow = item["Type"] as? String == "Series"
+        isEpisode = item["Type"] as? String == "Episode"
         year = (item["ProductionYear"] as? NSNumber)?.intValue
         overview = (item["Overview"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         genres = item["Genres"] as? [String] ?? []
@@ -202,6 +204,33 @@ struct TitleLookup {
     /// The first one not watched, else the first.
     static func next(in season: [LibraryTitle]) -> LibraryTitle? {
         season.first { !$0.watched } ?? season.first
+    }
+
+    /// What was said, as the one thing it names or the words to search the app for.
+    enum Choice {
+        case title(LibraryTitle)
+        case search(String)
+        case nothing
+    }
+
+    /// For the Apple TV, whose Siri can't play what's picked from several: the app's Search has them instead.
+    func choice(for said: String) async throws -> Choice {
+        if let asked = EpisodeRequest(said) {
+            let found = try await episodes(for: asked)
+            if !found.isEmpty { return found.count == 1 ? .title(found[0]) : .search(asked.show) }
+        }
+        let found = try await titles(named: said, of: [.film, .show])
+        if found.isEmpty { return .nothing }
+        return found.count == 1 ? .title(found[0]) : .search(said.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// The id of what stands for those words, as Siri asks for one.
+    static func searchId(_ words: String) -> String { "search|" + words }
+
+    /// The link to the app's Search with the words such an id has; nil for a title's.
+    static func searchLink(id: String) -> URL? {
+        guard id.hasPrefix("search|") else { return nil }
+        return URL(string: "aiostreams://search?q=\(encoded(String(id.dropFirst(7))))")
     }
 
     func titles(ids: [String]) async throws -> [LibraryTitle] {
