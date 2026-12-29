@@ -19,10 +19,11 @@ on:
         description: Runner for the iPhone app (getmac, or one of GitHub's own Macs)
         type: choice
         options:
+          - getmac-golden-gate-rc
           - getmac
           - xcode-27
           - macos-26
-        default: getmac
+        default: getmac-golden-gate-rc
 
 permissions:
   contents: write
@@ -34,7 +35,7 @@ concurrency:
 jobs:
   build:
     # Xcode 27.1 builds against the iOS 27.1 SDK, which iPhone Duo's inner display needs to be used whole.
-    runs-on: ${{ inputs.runner || 'getmac' }}
+    runs-on: ${{ inputs.runner || 'getmac-golden-gate-rc' }}
     timeout-minutes: 60
     env:
       AIOSTREAMS_REF: ${{ inputs.aiostreams_ref }}
@@ -114,6 +115,8 @@ jobs:
   # The Apple TV app: Mickey's AIOStreamsTVOS (AIOStreamsTVOS/), built as its own workflow builds it,
   # with its own patches of the web app. Its torrent and usenet engine is the iPhone app's (native/engine).
   tvos:
+    # Only the iPhone app on this branch, until Siri's play action works there.
+    if: false
     # AetherEngine supports Xcode 27 (Swift 6.4).
     runs-on: getmac
     timeout-minutes: 60

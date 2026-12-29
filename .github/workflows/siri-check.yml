@@ -1,0 +1,45 @@
+name: Siri check
+
+# On this branch only: Siri's code type-checked against iOS 27.3's SDK in a minute or so, rather than after the
+# engine and the page are built, and Apple's own declarations in the log for what doesn't.
+on:
+  push:
+    branches: [siri-play]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: getmac-golden-gate-rc
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Type-check
+        run: |
+          xcodebuild -version
+          cat > "$RUNNER_TEMP/Stubs.swift" <<'SWIFT'
+          import Foundation
+          enum PageStart { static let linkScheme = "aiostreams" }
+          @MainActor enum Spotlight { static var continueLink: URL? { nil } }
+          enum AppLog {
+              static func info(_ area: String, _ text: String) {}
+              static func warn(_ area: String, _ text: String) {}
+          }
+          SWIFT
+          cd AIOStreams/Sources
+          xcrun --sdk iphoneos swiftc -typecheck -swift-version 5 -target arm64-apple-ios17.4 -DSIRI_VIDEO \
+            -module-name AIOStreams "$RUNNER_TEMP/Stubs.swift" \
+            AppActions.swift TitleLookup.swift LibraryAccountStore.swift SiriPlay.swift
+
+      - name: Apple's declarations
+        if: failure()
+        run: |
+          sdk=$(xcrun --sdk iphoneos --show-sdk-path)/System/Library/Frameworks
+          for name in MediaIntents AppIntents; do
+            file=$(ls "$sdk/$name.framework/Modules/$name.swiftmodule"/arm64*-apple-ios.swiftinterface | head -1)
+            echo "== $file"
+            if [ "$name" = MediaIntents ]; then head -c 40000 "$file"
+            else grep -nE -A12 'VideoIntent|VideoEntity|protocol IntentValueQuery|protocol _IntentValue|macro (UnionValue|AppEntity|AppIntent|AppEnum)' "$file" | head -400; fi
+          done
