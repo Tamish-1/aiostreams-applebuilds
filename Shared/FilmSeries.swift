@@ -103,6 +103,7 @@ struct FilmSeries {
     Austin Powers = Austin Powers: International Man of Mystery (1997); Austin Powers: The Spy Who Shagged Me (1999); Austin Powers in Goldmember (2002)
     Avengers = The Avengers / Marvel's The Avengers (2012); Avengers: Age of Ultron (2015); Avengers: Infinity War (2018); Avengers: Endgame (2019); Avengers: Doomsday (2026)
     Bad Boys = Bad Boys (1995); Bad Boys II (2003); Bad Boys for Life (2020); Bad Boys: Ride or Die (2024)
+    Batman = Batman (1989); Batman Returns (1992); Batman Forever (1995); Batman & Robin (1997); Batman Begins (2005); The Dark Knight (2008); The Dark Knight Rises (2012); The Batman (2022)
     Bourne, Jason Bourne = The Bourne Identity (2002); The Bourne Supremacy (2004); The Bourne Ultimatum (2007); The Bourne Legacy (2012); Jason Bourne (2016)
     Bridget Jones = Bridget Jones's Diary (2001); Bridget Jones: The Edge of Reason (2004); Bridget Jones's Baby (2016); Bridget Jones: Mad About the Boy (2025)
     Captain America = Captain America: The First Avenger (2011); Captain America: The Winter Soldier (2014); Captain America: Civil War (2016); Captain America: Brave New World (2025)
