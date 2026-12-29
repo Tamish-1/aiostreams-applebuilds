@@ -828,9 +828,13 @@ struct TitleLookup {
             // A show of that name doesn't matter where the films are a series, as Scream's; one film and a show are a choice.
             // Nor one where no film has the name, as Harry Potter's, unless it's out and none of the films is being watched.
             let shows = called.filter { $0.isShow && Self.isOut($0) }
+            // One whose name the first film's goes on from, as Percy Jackson and the Olympians, is as likely meant.
+            let isShows = { (film: LibraryTitle) in
+                kind == nil && named.contains { $0.isShow && Self.isOut($0) && Self.words(film.name).starts(with: Self.words($0.name)) }
+            }
             if called.contains(where: { !$0.isShow }) || (kind == nil || kind?.kind == .film) && Self.splitYear(name) == nil,
                 let film = try await film(ofSeries: series, called: called),
-                film.watching || shows.isEmpty || called.contains(where: { !$0.isShow }) { return [film.title] }
+                film.watching || (shows.isEmpty && !isShows(film.title)) || called.contains(where: { !$0.isShow }) { return [film.title] }
         }
         if channel == nil, exact.isEmpty, let asked = SequelRequest(numbered: name) {
             let films = try await search(asked.series, [.film])
@@ -1066,12 +1070,15 @@ struct TitleLookup {
         // Grimm. Where they go on with "and", so is one with a subtitle: Harry Potter: A History of Magic.
         let goesOn = films.filter { $0.part == .and }.count > 2
         let marked = goesOn || films.contains { switch $0.part { case .number, .subtitle: true; default: false } }
+        // But where no film has the name alone, one with "and" within ten years before those is their first: Percy Jackson & the
+        // Olympians: The Lightning Thief, Fantastic Beasts and Where to Find Them.
+        let sequel = films.filter { switch $0.part { case .number, .subtitle: true; default: false } }.map(\.year).min() ?? 0
         let after = films.filter { one in
             switch one.part {
             case .alone: false
             case .number: true
             case .subtitle: !goesOn
-            case .and: goesOn || !marked
+            case .and: goesOn || !marked || alone.isEmpty && (sequel - 10..<sequel).contains(one.year)
             case .words: !marked
             }
         }
