@@ -1622,7 +1622,7 @@ index d2c708fc6..aa635b0b9 100644
  export function useGuideRange() {
    const { client } = useSession();
 diff --git a/packages/web/src/features/player/controls.tsx b/packages/web/src/features/player/controls.tsx
-index 3c56c974a..3c81ce637 100644
+index 3c56c974a..b2e574117 100644
 --- a/packages/web/src/features/player/controls.tsx
 +++ b/packages/web/src/features/player/controls.tsx
 @@ -17,8 +17,9 @@ import {
@@ -1855,7 +1855,7 @@ index 3c56c974a..3c81ce637 100644
            <OptionButtons
              player={player}
              onMenu={onMenu}
-+            onInfo={tv && showsInfo ? openInfo : undefined}
++            onInfo={showsInfo ? openInfo : undefined}
              onVersions={onVersions}
              onEpisodes={listsEpisodes ? () => setEpisodes(true) : undefined}
              onChapters={listsChapters ? () => setChapters(true) : undefined}
@@ -2174,7 +2174,7 @@ index a2637ec68..99076ad54 100644
    React.useEffect(() => {
      if (!queues) return;
 diff --git a/packages/web/src/features/player/options.tsx b/packages/web/src/features/player/options.tsx
-index d21c4b14f..81f0d6460 100644
+index d21c4b14f..b39ad0a48 100644
 --- a/packages/web/src/features/player/options.tsx
 +++ b/packages/web/src/features/player/options.tsx
 @@ -15,6 +15,7 @@ import {
@@ -2202,19 +2202,25 @@ index d21c4b14f..81f0d6460 100644
    onVersions?: () => void;
    onEpisodes?: () => void;
    onChapters?: () => void;
-@@ -729,6 +733,11 @@ export function OptionButtons({
+@@ -729,6 +733,17 @@ export function OptionButtons({
    }, [anyOpen, reportMenu]);
    return (
      <div className="ms-auto flex items-center sm:gap-1">
 +      {onInfo && (
-+        <ControlButton name="info" label={t`Details`} onClick={onInfo}>
++        // A phone held upright has no room for it, where a tap on the title opens the same (iOS app).
++        <ControlButton
++          name="info"
++          label={t`Details`}
++          className="max-sm:hidden"
++          onClick={onInfo}
++        >
 +          <LuInfo />
 +        </ControlButton>
 +      )}
        {onPlaylist && (
          <ControlButton name="playlist" label={t`Playlist`} onClick={onPlaylist}>
            <LuListVideo />
-@@ -923,7 +932,8 @@ export function OptionButtons({
+@@ -923,7 +938,8 @@ export function OptionButtons({
            <LuPictureInPicture />
          </ControlButton>
        )}
