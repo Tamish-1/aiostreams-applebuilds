@@ -803,7 +803,7 @@ struct TitleLookup {
             if let called = await title, !called.isEmpty { return Array(called.prefix(Self.most)) }
             // One with none of its name is a series': the original Harry Potter movie.
             if !versions.isEmpty || !asked.isOriginal { return versions }
-            if asked.kind != .show { return await sequels(for: SequelRequest(series: asked.title, pick: .number(1)), in: try await films(ofSeries: asked.title)) }
+            if asked.kind != .show { return try await self.films(for: SequelRequest(series: asked.title, pick: .number(1)), said: asked.title) }
             return []
         }
         if let asked = SequelRequest(name) {
@@ -837,6 +837,12 @@ struct TitleLookup {
                 film.watching || (shows.isEmpty && !isShows(film.title)) || called.contains(where: { !$0.isShow }) { return [film.title] }
         }
         if channel == nil, exact.isEmpty, let asked = SequelRequest(numbered: name) {
+            if let series = FilmSeries.named(asked.series) {
+                if series.isNumbered, let one = await listed(for: asked) { return [one] }
+                if !series.isNumbered, case .number(let number) = asked.pick, let episode = EpisodeRequest("\(asked.series) episode \(number)") {
+                    return try await films(of: episode)
+                }
+            }
             let films = try await search(asked.series, [.film])
             let film = Self.sequels(of: asked.series, pick: asked.pick, in: films)
             // Rocky 1 is the first Rocky, but Rogue One isn't the first Rogue.
@@ -876,6 +882,7 @@ struct TitleLookup {
                 // Or a later one of the series being watched: Rocky III for Rocky, but for one of a year.
                 if at == 0, found.isEmpty, way.kind != .show, way.year == nil, let sequel = fit.first(where: { one in
                     guard !one.isShow else { return false }
+                    if let series = FilmSeries.named(way.name) { return series.has(one.name, year: one.year) }
                     return switch Self.part(of: one.name, in: way.name) { case .number, .subtitle: true; default: false }
                 }) { (found, isSequel) = ([sequel], true) }
                 // None where the server no longer has them.
@@ -916,7 +923,9 @@ struct TitleLookup {
             return Array(again.suffix(Self.most))
         }
         var original = films
-        if films.count > 1 {
+        if films.count > 1, let start = FilmSeries.named(asked.title)?.films.first, let one = films.first(where: { start.isYear($0.year) }) {
+            original = [one]
+        } else if films.count > 1 {
             let series = try await self.films(ofSeries: asked.title)
             if Self.isSeries(asked.title, in: series), Self.order(of: asked.title, in: series).first?.id == films[0].id { original = [films[0]] }
         }
@@ -925,6 +934,7 @@ struct TitleLookup {
 
     /// The film asked for in a series. More than one where it isn't sure, for the person to pick.
     private func films(for asked: SequelRequest, said: String) async throws -> [LibraryTitle] {
+        if let one = await listed(for: asked) { return [one] }
         let found = try await films(ofSeries: asked.series)
         let one = await sequels(for: asked, in: found)
         // "The Last Starfighter movie" is a film called that, and "the first Purge movie" may be The First Purge.
@@ -932,6 +942,50 @@ struct TitleLookup {
         let named = Self.called(rest, in: found.isEmpty ? try await search(rest, [.film]) : found)
         if asked.pick != .number(1), !named.isEmpty { return named }
         return one + named.filter { film in !one.contains { $0.id == film.id } }
+    }
+
+    /// The one asked for in a series `FilmSeries` has. Nil where it hasn't, or the server gives none by that name, as in another language.
+    private func listed(for asked: SequelRequest) async -> LibraryTitle? {
+        guard let series = FilmSeries.named(asked.series) else { return nil }
+        let year = Calendar(identifier: .gregorian).component(.year, from: Date())
+        let films = series.films.filter { $0.year <= year }
+        switch asked.pick {
+        case .number(let number):
+            return films.indices.contains(number - 1) ? await listed(films[number - 1]) : nil
+        case .last(let back):
+            async let named = back == 1 ? try? self.films(ofSeries: asked.series) : nil
+            var last: LibraryTitle?
+            // The one before where the server hasn't got it, or it isn't out.
+            for film in films.dropLast(back - 1).suffix(back == 1 ? 3 : 1).reversed() where last == nil { last = await listed(film) }
+            // One since the list was written.
+            guard let last, let found = await named, let newer = await sequels(for: asked, in: found).first,
+                  (newer.year ?? 0) > max(last.year ?? 0, films.last?.year ?? 0) else { return last }
+            return switch Self.part(of: newer.name, in: asked.series) { case .number, .subtitle: newer; default: last }
+        case .random:
+            for film in films.shuffled().prefix(3) { if let one = await listed(film) { return one } }
+            return nil
+        case .next:
+            var first: LibraryTitle?
+            for film in films {
+                guard let one = await listed(film) else { continue }
+                if !one.watched { return one }
+                first = first ?? one
+            }
+            return first
+        }
+    }
+
+    /// A film of the list, on the server: called that, else with more to its name, as "Episode V" of Star Wars.
+    private func listed(_ film: FilmSeries.Film) async -> LibraryTitle? {
+        var longer: LibraryTitle?
+        for name in film.names {
+            let found = ((try? await search(name, [.film])) ?? []).filter { film.isYear($0.year) && Self.isOut($0) && !$0.isExtra }
+            if let one = Self.called(name, in: found).first { return one }
+            // Not of two words, which others can have: the Star Wars Holiday Special.
+            let wanted = Set(Self.words(Self.withoutThe(name)))
+            if wanted.count > 2, longer == nil { longer = found.filter { wanted.isSubset(of: Self.words($0.name)) }.min { $0.name.count < $1.name.count } }
+        }
+        return longer
     }
 
     /// As `Self.sequels`, but for one that turns out to be an extra.
@@ -994,8 +1048,16 @@ struct TitleLookup {
      * where a later film is called just that and the first isn't, as Barbie and Fast & Furious are.
      */
     private func film(ofSeries series: String, called exact: [LibraryTitle]) async throws -> (title: LibraryTitle, watching: Bool)? {
-        let found = try await films(ofSeries: series)
         let alone = exact.filter { !$0.isShow }
+        let isNew = alone.first.map { ($0.year ?? 0) >= Calendar(identifier: .gregorian).component(.year, from: Date()) - 2 && Self.isOut($0) } ?? false
+        // One being watched is `known(named:)`'s.
+        if let listed = FilmSeries.named(series), let start = listed.films.first, !(alone.count > 1 && isNew) {
+            // Rambo is a film of the series itself; the Captain America of 1944 isn't.
+            let own = alone.filter { listed.has($0.name, year: $0.year) }
+            if let one = own.first(where: { start.isYear($0.year) }) ?? own.first { return (one, false) }
+            if let one = await self.listed(start) { return (one, false) }
+        }
+        let found = try await films(ofSeries: series)
         let (films, first, unsure) = Self.order(of: series, in: found)
         // Of several called just that, the server's first is the one most mean.
         guard Self.isSeries(series, in: found), unsure.isEmpty else { return alone.count > 1 ? (alone[0], false) : nil }
@@ -1007,7 +1069,6 @@ struct TitleLookup {
         // of them is meant, as Scream 2 does, and not of one too new for sequels. Else it's the server's first.
         if alone.count > 1, Self.isOut(alone[0]), !films.contains(where: { isWatched($0.film) }) {
             let numbered = films.contains { if case .number = $0.part { true } else { false } }
-            let isNew = (alone[0].year ?? 0) >= Calendar(identifier: .gregorian).component(.year, from: Date()) - 2
             if isNew || !numbered { return (alone[0], false) }
         }
         guard let start = first ?? films.first?.film else { return nil }
