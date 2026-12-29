@@ -84,6 +84,8 @@ build() {
     echo "$scheme.app says $short ($number), expected $APP_VERSION ($BUILD_NUMBER)" >&2
     exit 1
   fi
+  # Siri and the Shortcuts app know the app's actions by this, which a build can leave out without an error.
+  [ -d "$app/Metadata.appintents" ] || { echo "$scheme.app has no Metadata.appintents" >&2; exit 1; }
   local staging="$here/build/ipa-$scheme"
   rm -rf "$staging" "$here/build/$ipa"
   mkdir -p "$staging/Payload"

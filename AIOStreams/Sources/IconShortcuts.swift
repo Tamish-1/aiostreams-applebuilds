@@ -1,7 +1,7 @@
 import UIKit
 
 /// What holding the app's icon on the Home Screen offers. iOS shows four.
-enum AppShortcut: String {
+enum IconShortcut: String {
     case search, favourites, downloads
     /// Custom CSS off for the visit, or on again (`CustomCSS`): from outside the page, as a theme can leave it unusable.
     case withoutCSS, withCSS
@@ -17,7 +17,7 @@ enum AppShortcut: String {
     /// iOS keeps them once the app has quit, in the language they were given in, so each launch gives them again.
     @MainActor
     static func offer(cssOff: Bool) {
-        let offered: [AppShortcut] = [.search, .favourites, .downloads, cssOff ? .withCSS : .withoutCSS]
+        let offered: [IconShortcut] = [.search, .favourites, .downloads, cssOff ? .withCSS : .withoutCSS]
         UIApplication.shared.shortcutItems = offered.map { $0.item }
     }
 

@@ -1,0 +1,10 @@
+/* What Siri takes for the app's actions (AppActions). Each has to have the app's name in it. */
+
+"Continue watching in ${applicationName}" = "在${applicationName}中继续观看";
+"Resume ${applicationName}" = "继续${applicationName}";
+"Search ${applicationName}" = "搜索${applicationName}";
+"Search in ${applicationName}" = "在${applicationName}中搜索";
+"Open Live TV in ${applicationName}" = "在${applicationName}中打开电视直播";
+"Open favorites in ${applicationName}" = "在${applicationName}中打开收藏";
+"Open downloads in ${applicationName}" = "在${applicationName}中打开下载";
+"Reload ${applicationName} without custom CSS" = "重新加载${applicationName}且不使用自定义 CSS";

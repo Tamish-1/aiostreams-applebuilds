@@ -13,7 +13,7 @@
 "Keep waiting" = "Beklemeye devam et";
 "Reset" = "Sıfırla";
 
-/* The app icon's shortcuts (AppShortcuts), and custom CSS turned off after a crash. */
+/* The app icon's shortcuts (IconShortcuts), and custom CSS turned off after a crash. */
 "Search" = "Ara";
 "Favorites" = "Favoriler";
 "Downloads" = "İndirilenler";
@@ -21,6 +21,19 @@
 "Reload with custom CSS" = "Özel CSS ile yeniden yükle";
 "Custom CSS is off" = "Özel CSS kapalı";
 "AIOStreams closed last time as it was starting, so custom CSS, if you have any, is off for now. Fix or clear it in Settings, then hold the app's icon and choose Reload with custom CSS." = "AIOStreams geçen sefer açılırken kapandı, bu yüzden özel CSS, varsa, şimdilik kapalı. Ayarlar'da düzelt veya temizle, sonra uygulama simgesini basılı tut ve “Özel CSS ile yeniden yükle” seçeneğini seç.";
+
+/* The app's actions in Siri, Spotlight and the Shortcuts app (AppActions). */
+"Continue Watching" = "İzlemeye Devam Et";
+"Open Live TV" = "Canlı TV'yi Aç";
+"Open Favorites" = "Favorileri Aç";
+"Open Downloads" = "İndirilenleri Aç";
+"Search for" = "Ara";
+"Search for ${term}" = "${term} ara";
+"What do you want to search for?" = "Ne aramak istiyorsun?";
+"There's nothing to continue watching." = "İzlemeye devam edilecek bir şey yok.";
+"Plays the last film or show you were watching, from where you stopped." = "İzlediğin son filmi veya diziyi kaldığın yerden oynatır.";
+"Searches for a film, a show or a person." = "Bir film, dizi veya kişi arar.";
+"Starts the app's page again with every theme off, for this visit." = "Uygulamanın sayfasını bu ziyaret için temasız olarak yeniden başlatır.";
 
 /* Downloads: the notification when they finish, and iOS's progress card while they run (DownloadStatus). */
 "Downloaded" = "İndirildi";

@@ -13,7 +13,7 @@
 "Keep waiting" = "Continuar a aguardar";
 "Reset" = "Repor";
 
-/* The app icon's shortcuts (AppShortcuts), and custom CSS turned off after a crash. */
+/* The app icon's shortcuts (IconShortcuts), and custom CSS turned off after a crash. */
 "Search" = "Pesquisar";
 "Favorites" = "Favoritos";
 "Downloads" = "Transferências";
@@ -21,6 +21,19 @@
 "Reload with custom CSS" = "Recarregar com CSS personalizado";
 "Custom CSS is off" = "O CSS personalizado está desativado";
 "AIOStreams closed last time as it was starting, so custom CSS, if you have any, is off for now. Fix or clear it in Settings, then hold the app's icon and choose Reload with custom CSS." = "O AIOStreams fechou da última vez enquanto iniciava, por isso o CSS personalizado, se tiver algum, está desativado por agora. Corrija-o ou apague-o nas Definições, depois mantenha premido o ícone da app e escolha “Recarregar com CSS personalizado”.";
+
+/* The app's actions in Siri, Spotlight and the Shortcuts app (AppActions). */
+"Continue Watching" = "Continuar a ver";
+"Open Live TV" = "Abrir TV em direto";
+"Open Favorites" = "Abrir favoritos";
+"Open Downloads" = "Abrir transferências";
+"Search for" = "Pesquisar";
+"Search for ${term}" = "Pesquisar ${term}";
+"What do you want to search for?" = "O que quer pesquisar?";
+"There's nothing to continue watching." = "Não há nada para continuar a ver.";
+"Plays the last film or show you were watching, from where you stopped." = "Reproduz o último filme ou série que estava a ver, a partir de onde parou.";
+"Searches for a film, a show or a person." = "Pesquisa um filme, uma série ou uma pessoa.";
+"Starts the app's page again with every theme off, for this visit." = "Reinicia a página da app sem nenhum tema, para esta visita.";
 
 /* Downloads: the notification when they finish, and iOS's progress card while they run (DownloadStatus). */
 "Downloaded" = "Transferido";

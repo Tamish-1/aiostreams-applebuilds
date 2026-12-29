@@ -44,7 +44,7 @@ final class RootViewController: UIViewController, @preconcurrency RendererViewLi
     private var pendingLinks: [String] = []
     /// The page is without custom CSS (`CustomCSS`), and the app icon's shortcut brings it back.
     private var cssOff = false {
-        didSet { AppShortcut.offer(cssOff: cssOff) }
+        didSet { IconShortcut.offer(cssOff: cssOff) }
     }
     /// It's off as the last launch ended while its page started: said once this one is up.
     private var cssNoticeDue = false
@@ -441,6 +441,10 @@ final class RootViewController: UIViewController, @preconcurrency RendererViewLi
                 AppLog.warn("subtitle-font", error.localizedDescription)
                 bridge.send(["type": "error", "message": "subtitle font: \(error.localizedDescription)"])
             }
+        case "watch-next":
+            Spotlight.shared.watchNext(message)
+        case "favourites":
+            Spotlight.shared.favourites(message)
         case "links-ready":
             linksReady = true
             for link in pendingLinks { bridge.send(["type": "link", "url": link]) }
@@ -460,7 +464,7 @@ final class RootViewController: UIViewController, @preconcurrency RendererViewLi
         case "set-level":
             levels.set(message["level"] as? String, JSON.number(message["value"]))
         case "exit", "open-logs", "player-key", "window-buttons", "discord-check", "external-choose",
-             "external-open", "external-close", "watch-next", "keyboard-completions", "player-engine",
+             "external-open", "external-close", "keyboard-completions", "player-engine",
              "player-retry":
             break
         default:

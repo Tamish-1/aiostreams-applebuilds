@@ -81,7 +81,16 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
         // So does a shortcut's; without custom CSS, the page starts so, as it hasn't yet.
         if let item = connectionOptions.shortcutItem { _ = take(item) }
+        for activity in connectionOptions.userActivities {
+            if let link = Spotlight.link(of: activity) { root.openLink(link) }
+        }
         DownloadStatus.shared.openLink = { [weak root] url in root?.openLink(url) }
+        AppActions.perform = { [weak root] action in
+            switch action {
+            case .link(let url): root?.openLink(url)
+            case .reloadWithoutCSS: root?.reload(customCSS: false)
+            }
+        }
         noteOpened("launch", activities: connectionOptions.userActivities)
     }
 
@@ -106,6 +115,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
         noteOpened("activity", activities: [userActivity])
+        if let link = Spotlight.link(of: userActivity) { root?.openLink(link) }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
@@ -124,7 +134,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     private func take(_ item: UIApplicationShortcutItem) -> Bool {
-        guard let root, let shortcut = AppShortcut(rawValue: item.type) else { return false }
+        guard let root, let shortcut = IconShortcut(rawValue: item.type) else { return false }
         AppLog.info("app", "shortcut: \(shortcut.rawValue)")
         if let link = shortcut.link {
             root.openLink(link)

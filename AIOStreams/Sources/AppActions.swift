@@ -1,0 +1,163 @@
+import AppIntents
+
+/// What Siri, the Shortcuts app, Spotlight and the Action button ask of the app, held until it has a window to do it in.
+@MainActor
+enum AppActions {
+    enum Action {
+        /// An `aiostreams://` link, which the page opens.
+        case link(URL)
+        case reloadWithoutCSS
+    }
+
+    /// The scene's, as it connects.
+    static var perform: ((Action) -> Void)? {
+        didSet {
+            guard let perform else { return }
+            let held = waiting
+            waiting.removeAll()
+            held.forEach(perform)
+        }
+    }
+    private static var waiting: [Action] = []
+
+    static func run(_ action: Action) {
+        if let perform { perform(action) } else { waiting.append(action) }
+    }
+
+    /// The page's `to` a place it has a link for.
+    static func open(_ place: String) {
+        if let link = URL(string: "\(PageStart.linkScheme)://\(place)") { run(.link(link)) }
+    }
+
+    /// Search's link with the words in it, encoded whole: the page decodes them once.
+    nonisolated static func searchPlace(_ term: String) -> String {
+        let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        return "search?q=" + (term.addingPercentEncoding(withAllowedCharacters: plain) ?? "")
+    }
+}
+
+private enum ActionProblem: Error, CustomLocalizedStringResourceConvertible {
+    case nothingToContinue
+
+    var localizedStringResource: LocalizedStringResource { "There's nothing to continue watching." }
+}
+
+struct ContinueWatchingIntent: AppIntent {
+    static let title: LocalizedStringResource = "Continue Watching"
+    static let description = IntentDescription("Plays the last film or show you were watching, from where you stopped.")
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        guard let link = Spotlight.continueLink else { throw ActionProblem.nothingToContinue }
+        AppActions.run(.link(link))
+        return .result()
+    }
+}
+
+struct SearchIntent: AppIntent {
+    static let title: LocalizedStringResource = "Search"
+    static let description = IntentDescription("Searches for a film, a show or a person.")
+    static let openAppWhenRun = true
+
+    @Parameter(title: "Search for", requestValueDialog: "What do you want to search for?")
+    var term: String
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Search for \(\.$term)")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AppActions.open(AppActions.searchPlace(term))
+        return .result()
+    }
+}
+
+struct OpenLiveTVIntent: AppIntent {
+    static let title: LocalizedStringResource = "Open Live TV"
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AppActions.open("live")
+        return .result()
+    }
+}
+
+struct OpenFavoritesIntent: AppIntent {
+    static let title: LocalizedStringResource = "Open Favorites"
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AppActions.open("favourites")
+        return .result()
+    }
+}
+
+struct OpenDownloadsIntent: AppIntent {
+    static let title: LocalizedStringResource = "Open Downloads"
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AppActions.open("downloads")
+        return .result()
+    }
+}
+
+struct ReloadWithoutCSSIntent: AppIntent {
+    static let title: LocalizedStringResource = "Reload without custom CSS"
+    static let description = IntentDescription("Starts the app's page again with every theme off, for this visit.")
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AppActions.run(.reloadWithoutCSS)
+        return .result()
+    }
+}
+
+/// Ready in Siri, Spotlight and the Shortcuts app without being set up. The phrases' translations are in each language's
+/// AppShortcuts.strings; what else Siri hears the app's name as is in project.yml (`INAlternativeAppNames`).
+struct SiriShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: ContinueWatchingIntent(),
+            phrases: ["Continue watching in \(.applicationName)", "Resume \(.applicationName)"],
+            shortTitle: "Continue Watching",
+            systemImageName: "play.circle"
+        )
+        AppShortcut(
+            intent: SearchIntent(),
+            phrases: ["Search \(.applicationName)", "Search in \(.applicationName)"],
+            shortTitle: "Search",
+            systemImageName: "magnifyingglass"
+        )
+        AppShortcut(
+            intent: OpenLiveTVIntent(),
+            phrases: ["Open Live TV in \(.applicationName)"],
+            shortTitle: "Open Live TV",
+            systemImageName: "tv"
+        )
+        AppShortcut(
+            intent: OpenFavoritesIntent(),
+            phrases: ["Open favorites in \(.applicationName)"],
+            shortTitle: "Open Favorites",
+            systemImageName: "heart"
+        )
+        AppShortcut(
+            intent: OpenDownloadsIntent(),
+            phrases: ["Open downloads in \(.applicationName)"],
+            shortTitle: "Open Downloads",
+            systemImageName: "arrow.down.circle"
+        )
+        AppShortcut(
+            intent: ReloadWithoutCSSIntent(),
+            phrases: ["Reload \(.applicationName) without custom CSS"],
+            shortTitle: "Reload without custom CSS",
+            systemImageName: "arrow.clockwise"
+        )
+    }
+}

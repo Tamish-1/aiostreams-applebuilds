@@ -1,0 +1,10 @@
+/* What Siri takes for the app's actions (AppActions). Each has to have the app's name in it. */
+
+"Continue watching in ${applicationName}" = "Continue watching in ${applicationName}";
+"Resume ${applicationName}" = "Resume ${applicationName}";
+"Search ${applicationName}" = "Search ${applicationName}";
+"Search in ${applicationName}" = "Search in ${applicationName}";
+"Open Live TV in ${applicationName}" = "Open Live TV in ${applicationName}";
+"Open favorites in ${applicationName}" = "Open favorites in ${applicationName}";
+"Open downloads in ${applicationName}" = "Open downloads in ${applicationName}";
+"Reload ${applicationName} without custom CSS" = "Reload ${applicationName} without custom CSS";

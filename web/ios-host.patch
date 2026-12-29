@@ -1363,6 +1363,78 @@ index 40f3e3632..36f1ba7ff 100644
            <Button
              intent="gray-outline"
              className="rounded-full"
+diff --git a/packages/web/src/components/shell/favourites-sync.tsx b/packages/web/src/components/shell/favourites-sync.tsx
+new file mode 100644
+index 000000000..7cb9f89c1
+--- /dev/null
++++ b/packages/web/src/components/shell/favourites-sync.tsx
+@@ -0,0 +1,46 @@
++import React from 'react';
++import { useQuery } from '@tanstack/react-query';
++import { itemLink } from '@/lib/app-links';
++import { posterUrl } from '@/lib/artwork/urls';
++import { itemTitle } from '@/lib/format';
++import { currentHost } from '@/lib/hosts';
++import { readCredentials } from '@/lib/jellyfin/credentials';
++import { useKey } from '@/lib/jellyfin/queries';
++import { useSession } from '@/lib/jellyfin/session';
++import type { BaseItemDtoQueryResult } from '@/lib/jellyfin/types';
++
++const MOST = 200;
++
++/** Hands the favourites to the iPhone's own search, the last added first (AIOStreams for iOS). */
++export function FavouritesSync() {
++  const { client, user } = useSession();
++  const { data } = useQuery({
++    queryKey: [...useKey(), 'items', 'favourites-sync'],
++    meta: { cache: 'home' },
++    queryFn: () =>
++      client.get<BaseItemDtoQueryResult>('/Items', {
++        userId: user.Id,
++        Filters: 'IsFavorite',
++        // eslint-disable-next-line lingui/no-unlocalized-strings -- Jellyfin's item types
++        IncludeItemTypes: 'Movie,Series',
++        Recursive: true,
++        SortBy: 'DateCreated,SortName',
++        SortOrder: 'Descending',
++        Limit: MOST,
++      }),
++    staleTime: 5 * 60_000,
++  });
++  React.useEffect(() => {
++    // Signed out, the page can fetch them once more as it fades out.
++    if (!data || readCredentials(client.base)?.userId !== user.Id) return;
++    currentHost().showFavourites?.(
++      (data.Items ?? []).map((item) => ({
++        title: itemTitle(item),
++        year: item.ProductionYear ?? undefined,
++        poster: posterUrl(client, item, { maxWidth: 200 }) ?? undefined,
++        link: itemLink(client.base, item.Id!),
++      }))
++    );
++  }, [client, user, data]);
++  return null;
++}
+diff --git a/packages/web/src/components/shell/layout.tsx b/packages/web/src/components/shell/layout.tsx
+index b9b3c3f21..d47a5c2c6 100644
+--- a/packages/web/src/components/shell/layout.tsx
++++ b/packages/web/src/components/shell/layout.tsx
+@@ -53,6 +53,7 @@ import { VersionPickerProvider } from '@/features/versions/version-picker';
+ import { RemoteTarget } from '@/features/remote/remote-target';
+ import { RemoteSheet } from '@/features/remote/remote-sheet';
+ import { WatchNextSync } from './watch-next';
++import { FavouritesSync } from './favourites-sync';
+ import { ReminderHost } from '@/features/live-tv/live-reminders';
+ import { RandomPick } from '@/components/media/random-pick';
+ import { ItemMenuHost } from '@/components/media/item-menu';
+@@ -408,6 +409,7 @@ export function WebLayout() {
+                   <RandomPick />
+                   <PlaylistsHost />
+                   {currentHost().watchNext && <WatchNextSync />}
++                  {currentHost().showFavourites && <FavouritesSync />}
+                   <ItemMenuHost>
+                     <GlideLayers name="page">
+                       <PageStack className={page} covered={playing} />
 diff --git a/packages/web/src/components/shell/page-scroll.tsx b/packages/web/src/components/shell/page-scroll.tsx
 index 1fa84b308..34f261881 100644
 --- a/packages/web/src/components/shell/page-scroll.tsx
@@ -1465,6 +1537,31 @@ index 81195d7c0..77af02ac8 100644
    return stack.map((entry) => (
      <StackPage
        key={entry.id}
+diff --git a/packages/web/src/components/shell/watch-next.tsx b/packages/web/src/components/shell/watch-next.tsx
+index 2c44836d9..de6e34561 100644
+--- a/packages/web/src/components/shell/watch-next.tsx
++++ b/packages/web/src/components/shell/watch-next.tsx
+@@ -3,7 +3,7 @@ import { t } from '@lingui/core/macro';
+ import { itemLink, playLink } from '@/lib/app-links';
+ import { itemTitle, ticksToMs } from '@/lib/format';
+ import { currentHost, type WatchNext, type WatchNextItem } from '@/lib/hosts';
+-import { landscapeUrl } from '@/lib/artwork/urls';
++import { landscapeUrl, posterUrl } from '@/lib/artwork/urls';
+ import { readCredentials } from '@/lib/jellyfin/credentials';
+ import {
+   mergeRows,
+@@ -50,6 +50,11 @@ export function WatchNextSync() {
+           episode: (episode && item.IndexNumber) || undefined,
+           description: item.Overview || undefined,
+           image: landscapeUrl(client, item, { maxWidth }) ?? undefined,
++          // For the iPhone's search (AIOStreams for iOS).
++          poster:
++            currentHost().name === 'ios-app'
++              ? (posterUrl(client, item, { maxWidth: 200 }) ?? undefined)
++              : undefined,
+           positionMs,
+           durationMs: ticksToMs(item.RunTimeTicks) || undefined,
+           playedAt: playedAt || undefined,
 diff --git a/packages/web/src/features/live-tv/channel-list.tsx b/packages/web/src/features/live-tv/channel-list.tsx
 index e200de1b8..9a787f9c7 100644
 --- a/packages/web/src/features/live-tv/channel-list.tsx
@@ -2811,19 +2908,21 @@ index 000000000..69686f1fd
 +  };
 +}
 diff --git a/packages/web/src/lib/app-links.ts b/packages/web/src/lib/app-links.ts
-index 095edecad..dddf086ae 100644
+index 095edecad..431c1d195 100644
 --- a/packages/web/src/lib/app-links.ts
 +++ b/packages/web/src/lib/app-links.ts
-@@ -81,6 +81,12 @@ export function parseAppLink(raw: string): AppLink | null {
+@@ -81,6 +81,14 @@ export function parseAppLink(raw: string): AppLink | null {
      }
      case 'search':
        return { kind: 'route', path: to.search(param(query, 'q') ?? undefined) };
 +    // The downloads list, which the iOS app opens from a download notification (AIOStreams for iOS).
 +    case 'downloads':
 +      return { kind: 'route', path: to.downloads };
-+    // The app icon's shortcut (AIOStreams for iOS).
++    // The app icon's shortcuts and Siri's (AIOStreams for iOS).
 +    case 'favourites':
 +      return { kind: 'route', path: to.favourites() };
++    case 'live':
++      return { kind: 'route', path: to.live() };
      case 'open': {
        const url = param(query, 'url');
        const start = Number(param(query, 'start'));
@@ -3078,10 +3177,35 @@ index 7480bdfc8..323b571ca 100644
  /** An app that fetches files for the page and keeps them on the device. */
  export interface DownloadsHost {
 diff --git a/packages/web/src/lib/hosts/index.ts b/packages/web/src/lib/hosts/index.ts
-index f6fbb4a37..af51622ae 100644
+index f6fbb4a37..4bc62fe02 100644
 --- a/packages/web/src/lib/hosts/index.ts
 +++ b/packages/web/src/lib/hosts/index.ts
-@@ -236,7 +236,12 @@ export interface Host {
+@@ -39,6 +39,8 @@ export interface WatchNextItem {
+   description?: string;
+   /** Landscape, which the row shows. */
+   image?: string;
++  /** The movie's or show's poster, for the iPhone's search (AIOStreams for iOS). */
++  poster?: string;
+   positionMs: number;
+   durationMs?: number;
+   playedAt?: number;
+@@ -49,6 +51,15 @@ export interface WatchNextItem {
+   row: number;
+ }
+ 
++/** A favourite in the iPhone's own search (AIOStreams for iOS). */
++export interface FavouriteTitle {
++  title: string;
++  year?: number;
++  poster?: string;
++  /** Opens its page. */
++  link: string;
++}
++
+ export interface WatchNext {
+   /** Their titles. */
+   rows: string[];
+@@ -236,7 +247,12 @@ export interface Host {
    /** The system's keyboard pans the page up past its end. */
    keyboardPans?: boolean;
    /** Full screen for a web view without the fullscreen API. */
@@ -3095,6 +3219,15 @@ index f6fbb4a37..af51622ae 100644
    /** The device's media volume and screen brightness, 0 to 1, which swipes on the video set. */
    levels?: {
      read(): Promise<{ volume: number; brightness: number }>;
+@@ -280,6 +296,8 @@ export interface Host {
+     hasRows: boolean;
+     show(next: WatchNext): void;
+   };
++  /** The favourites, for the iPhone's own search (AIOStreams for iOS). */
++  showFavourites?(items: FavouriteTitle[]): void;
+   /** The app's player keeps its own copy of the font file subtitles draw in; null drops it. */
+   subtitleFont?(
+     file: { name: string; data: ArrayBuffer } | null
 diff --git a/packages/web/src/lib/hosts/shell/bridge.ts b/packages/web/src/lib/hosts/shell/bridge.ts
 index 7717d1725..cb3288411 100644
 --- a/packages/web/src/lib/hosts/shell/bridge.ts
@@ -3201,15 +3334,15 @@ index 8ec8e3c3a..7e428ac22 100644
        return tizenAppHost;
      case 'webos':
 diff --git a/packages/web/src/lib/hosts/shell/ios.ts b/packages/web/src/lib/hosts/shell/ios.ts
-index db494a560..e0faa6522 100644
+index db494a560..1dbf65604 100644
 --- a/packages/web/src/lib/hosts/shell/ios.ts
 +++ b/packages/web/src/lib/hosts/shell/ios.ts
-@@ -1,78 +1,131 @@
+@@ -1,78 +1,134 @@
  import { t } from '@lingui/core/macro';
 -import type { StatusColumn } from '..';
 -import { youTubeResolver } from '@/lib/hosts/youtube';
 -import { createLive } from '@/lib/live-value';
- import { appHost, appNowPlaying } from './app-host';
+-import { appHost, appNowPlaying } from './app-host';
 -import { appBridge, appPlayer } from './bridge';
 -import { shellDownloads } from './downloads';
 -import {
@@ -3220,6 +3353,7 @@ index db494a560..e0faa6522 100644
 -  followPhoneApp,
 -} from './mobile';
 -import { appEngine } from './player';
++import { appHost, appNowPlaying, appWatchNext } from './app-host';
 +import { appBridge } from './bridge';
  import { shellCrashReports } from './reports';
 +import { withPageAss } from './page-ass';
@@ -3325,6 +3459,9 @@ index db494a560..e0faa6522 100644
 -    return [...appPlayer().options, 'hdr-subtitle-brightness' as const];
 +  player: withPageAss(appEngine),
 +  nowPlaying: appNowPlaying,
++  // For the iPhone's search and Siri's Continue Watching, which the app keeps.
++  watchNext: appWatchNext({ imageWidth: 400, hasRows: false }),
++  showFavourites: (items) => appBridge()?.send({ type: 'favourites', items }),
 +  // The app keeps a crash's report for the next launch, as the other apps do.
 +  crashReports: shellCrashReports,
 +  // Where the app has a speech recogniser (`voice` in its facts).

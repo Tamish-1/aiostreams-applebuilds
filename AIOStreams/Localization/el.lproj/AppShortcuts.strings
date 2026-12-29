@@ -1,0 +1,10 @@
+/* What Siri takes for the app's actions (AppActions). Each has to have the app's name in it. */
+
+"Continue watching in ${applicationName}" = "Συνέχισε την παρακολούθηση στο ${applicationName}";
+"Resume ${applicationName}" = "Συνέχισε το ${applicationName}";
+"Search ${applicationName}" = "Αναζήτηση ${applicationName}";
+"Search in ${applicationName}" = "Αναζήτηση στο ${applicationName}";
+"Open Live TV in ${applicationName}" = "Άνοιξε τη ζωντανή τηλεόραση στο ${applicationName}";
+"Open favorites in ${applicationName}" = "Άνοιξε τα αγαπημένα στο ${applicationName}";
+"Open downloads in ${applicationName}" = "Άνοιξε τις λήψεις στο ${applicationName}";
+"Reload ${applicationName} without custom CSS" = "Επαναφόρτωσε το ${applicationName} χωρίς προσαρμοσμένο CSS";

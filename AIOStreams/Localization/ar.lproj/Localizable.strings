@@ -13,7 +13,7 @@
 "Keep waiting" = "مواصلة الانتظار";
 "Reset" = "إعادة الضبط";
 
-/* The app icon's shortcuts (AppShortcuts), and custom CSS turned off after a crash. */
+/* The app icon's shortcuts (IconShortcuts), and custom CSS turned off after a crash. */
 "Search" = "بحث";
 "Favorites" = "المفضلة";
 "Downloads" = "التنزيلات";
@@ -21,6 +21,19 @@
 "Reload with custom CSS" = "إعادة التحميل مع CSS مخصص";
 "Custom CSS is off" = "CSS المخصص متوقف";
 "AIOStreams closed last time as it was starting, so custom CSS, if you have any, is off for now. Fix or clear it in Settings, then hold the app's icon and choose Reload with custom CSS." = "أُغلق AIOStreams في المرة الماضية أثناء بدء تشغيله، لذا فإن CSS المخصص، إن وُجد، متوقف حاليًا. أصلحه أو امسحه في الإعدادات، ثم اضغط مطولاً على أيقونة التطبيق واختر «إعادة التحميل مع CSS مخصص».";
+
+/* The app's actions in Siri, Spotlight and the Shortcuts app (AppActions). */
+"Continue Watching" = "متابعة المشاهدة";
+"Open Live TV" = "فتح البث المباشر";
+"Open Favorites" = "فتح المفضلة";
+"Open Downloads" = "فتح التنزيلات";
+"Search for" = "البحث عن";
+"Search for ${term}" = "البحث عن ${term}";
+"What do you want to search for?" = "ما الذي تريد البحث عنه؟";
+"There's nothing to continue watching." = "لا يوجد ما تتابع مشاهدته.";
+"Plays the last film or show you were watching, from where you stopped." = "يشغّل آخر فيلم أو مسلسل كنت تشاهده من حيث توقفت.";
+"Searches for a film, a show or a person." = "يبحث عن فيلم أو مسلسل أو شخص.";
+"Starts the app's page again with every theme off, for this visit." = "يعيد تشغيل صفحة التطبيق مع إيقاف كل السمات لهذه الزيارة.";
 
 /* Downloads: the notification when they finish, and iOS's progress card while they run (DownloadStatus). */
 "Downloaded" = "تم التنزيل";

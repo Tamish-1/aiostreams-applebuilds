@@ -13,7 +13,7 @@
 "Keep waiting" = "Συνέχεια αναμονής";
 "Reset" = "Επαναφορά";
 
-/* The app icon's shortcuts (AppShortcuts), and custom CSS turned off after a crash. */
+/* The app icon's shortcuts (IconShortcuts), and custom CSS turned off after a crash. */
 "Search" = "Αναζήτηση";
 "Favorites" = "Αγαπημένα";
 "Downloads" = "Λήψεις";
@@ -21,6 +21,19 @@
 "Reload with custom CSS" = "Επαναφόρτωση με προσαρμοσμένο CSS";
 "Custom CSS is off" = "Το προσαρμοσμένο CSS είναι ανενεργό";
 "AIOStreams closed last time as it was starting, so custom CSS, if you have any, is off for now. Fix or clear it in Settings, then hold the app's icon and choose Reload with custom CSS." = "Το AIOStreams έκλεισε την τελευταία φορά ενώ ξεκινούσε, οπότε το προσαρμοσμένο CSS, αν έχεις, είναι προς το παρόν ανενεργό. Διόρθωσέ το ή σβήσε το στις Ρυθμίσεις, μετά κράτησε πατημένο το εικονίδιο της εφαρμογής και επίλεξε «Επαναφόρτωση με προσαρμοσμένο CSS».";
+
+/* The app's actions in Siri, Spotlight and the Shortcuts app (AppActions). */
+"Continue Watching" = "Συνέχεια παρακολούθησης";
+"Open Live TV" = "Άνοιγμα ζωντανής τηλεόρασης";
+"Open Favorites" = "Άνοιγμα αγαπημένων";
+"Open Downloads" = "Άνοιγμα λήψεων";
+"Search for" = "Αναζήτηση για";
+"Search for ${term}" = "Αναζήτηση για ${term}";
+"What do you want to search for?" = "Τι θέλεις να αναζητήσεις;";
+"There's nothing to continue watching." = "Δεν υπάρχει κάτι για να συνεχίσεις.";
+"Plays the last film or show you were watching, from where you stopped." = "Παίζει την τελευταία ταινία ή σειρά που έβλεπες, από εκεί που σταμάτησες.";
+"Searches for a film, a show or a person." = "Αναζητά μια ταινία, μια σειρά ή ένα πρόσωπο.";
+"Starts the app's page again with every theme off, for this visit." = "Ξεκινά ξανά τη σελίδα της εφαρμογής χωρίς θέματα, για αυτή την επίσκεψη.";
 
 /* Downloads: the notification when they finish, and iOS's progress card while they run (DownloadStatus). */
 "Downloaded" = "Λήφθηκε";
