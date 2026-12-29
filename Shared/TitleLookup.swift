@@ -319,7 +319,11 @@ struct TitleLookup {
 
     /// The film asked for in a series. More than one where it isn't sure, for the person to pick.
     private func films(for asked: SequelRequest, said: String) async throws -> [LibraryTitle] {
-        let found = try await search(asked.series, [.film])
+        var found = try await search(asked.series, [.film])
+        // What tells the first film from others of its name, where a full page left it out.
+        if !found.contains(where: { Self.part(of: $0.name, in: asked.series) == .number(2) }) {
+            found += try await search("\(asked.series) 2", [.film]).filter { film in !found.contains { $0.id == film.id } }
+        }
         let one = Self.sequels(of: asked.series, number: asked.number, in: found)
         // "The Last Starfighter movie" is a film called that, and "the first Purge movie" may be The First Purge.
         guard let (rest, _) = Self.splitKind(said) else { return one }
@@ -427,6 +431,18 @@ struct TitleLookup {
         withoutThe(name).lowercased().split(separator: " ").first.map { networks.contains(String($0)) } ?? false
     }
 
+    /// What was said beside a title, for the log, which has no titles: a year, "movie", "the first" and the like.
+    static func manner(of said: String) -> String {
+        let words = said.trimmingCharacters(in: .whitespacesAndNewlines)
+        var manner: [String] = []
+        if let asked = EpisodeRequest(words) { manner.append(asked.episode == nil ? "a season" : "an episode") }
+        if let asked = SequelRequest(words) { manner.append(asked.number.map { "number \($0) of a series" } ?? "the latest of a series") }
+        if ChannelRequest(words) != nil { manner.append("a channel") }
+        if let (_, kind) = splitKind(words) { manner.append(kind == .film ? "a film" : "a show") }
+        if splitYear(words) != nil { manner.append("a year") }
+        return manner.isEmpty ? "a name alone" : manner.joined(separator: ", ")
+    }
+
     /// The words to search the app for where several are meant: a title alone, without "the movie".
     static func searchWords(for said: String, found: [LibraryTitle]) -> String {
         let words = said.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -477,7 +493,13 @@ struct TitleLookup {
         var request = URLRequest(url: url, timeoutInterval: seconds)
         request.setValue(account.authorization, forHTTPHeaderField: "Authorization")
         let answer = try JSONSerialization.jsonObject(with: try await load(request)) as? [String: Any]
-        return ((answer?["Items"] as? [[String: Any]]) ?? []).compactMap { LibraryTitle($0, server: account.server) }
+        let titles = ((answer?["Items"] as? [[String: Any]]) ?? []).compactMap { LibraryTitle($0, server: account.server) }
+        // A film or show two catalogs have under ids of their own is one, not two to choose from.
+        var known = Set<String>()
+        return titles.filter { title in
+            guard !title.isEpisode, !title.isChannel, let year = title.year, query["Ids"] == nil else { return true }
+            return known.insert("\(title.isShow)|\(Self.plain(title.name))|\(year)").inserted
+        }
     }
 
     private static func fetch(_ request: URLRequest) async throws -> Data {

@@ -40,7 +40,7 @@ private actor Answers {
             let found = try await lookup().matches(for: words)
             // Not what was asked for, which is the person's own.
             let kinds = found.map { $0.isChannel ? "channel" : $0.isEpisode ? "episode" : $0.isShow ? "show" : "film" }
-            AppLog.info("siri", "\(found.count) found\(kinds.isEmpty ? "" : ": " + kinds.joined(separator: ", "))")
+            AppLog.info("siri", "asked for \(TitleLookup.manner(of: words)); \(found.count) found\(kinds.isEmpty ? "" : ": " + kinds.joined(separator: ", "))")
             return found
         }
         (said, asked, task) = (words, Date(), new)
