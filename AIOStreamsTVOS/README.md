@@ -364,6 +364,9 @@ What changed from the WebKit builds, on this branch:
 - **An info button in the player** (`patches/web/0204-tvos-an-info-button-shows-the-pause-screen.patch`) shows what the
   pause screen does as the video plays on, for a channel the programme on screen, behind live too. It stays until Back,
   or until a key brings the controls up.
+- **Behind live, the player names what's on screen**
+  (`patches/web/0205-tvos-behind-live-the-player-names-what-is-on-screen.patch`): the top bar, the live bar's programme and
+  times, and its From the start. Upstream's name the programme on now.
 - **Back in Live TV's guide and channels** goes to the first channel, then to the header, and from there to the
   navigation (`patches/web/0194-tvos-back-in-live-tv-goes-to-the-first-channel.patch`); upstream's goes from any
   channel to the header. The guide keeps the time it's at. A Live TV a link opened is left at once, as before.

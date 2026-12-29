@@ -1,0 +1,202 @@
+diff --git a/packages/web/src/features/player/controls.tsx b/packages/web/src/features/player/controls.tsx
+index b376927..e140e00 100644
+--- a/packages/web/src/features/player/controls.tsx
++++ b/packages/web/src/features/player/controls.tsx
+@@ -41,7 +41,13 @@ import {
+ import { ChaptersSheet } from './chapters';
+ import { EpisodesSheet } from './episodes';
+ import { NumberEntry, useNumberEntry } from '@/features/live-tv/channel-number';
+-import { ChannelsSheet, LiveBar, useBehindLive, useLiveChannel } from './live';
++import {
++  ChannelsSheet,
++  LiveBar,
++  useBehindLive,
++  useLiveChannel,
++  useProgrammeAt,
++} from './live';
+ import { PlaylistSheet } from '@/features/playlists/playlists';
+ import {
+   Notice,
+@@ -168,8 +174,15 @@ export function PlayerControls({
+   const [channels, setChannels] = React.useState(false);
+   // The pause screen's details over what plays, from the info button or the title (AIOStreamsTVOS).
+   const [info, setInfo] = React.useState(false);
+-  const channel = useLiveChannel(item, live);
++  const onNow = useLiveChannel(item, live);
+   const behind = useBehindLive(player);
++  // Behind live, the programme on screen rather than the one on now (AIOStreamsTVOS).
++  const programme = useProgrammeAt(
++    item,
++    live ? behind.shownAt : undefined,
++    onNow?.programme
++  );
++  const channel = onNow && { ...onNow, programme };
+   const [scrub] = React.useState(() =>
+     createLive<{
+       fromMs: number;
+@@ -572,9 +585,8 @@ export function PlayerControls({
+       bottomBar={bottomBar}
+       player={player}
+       item={item}
+-      pictureAt={live ? behind.shownAt : undefined}
+       info={info}
+-      airing={channel?.programme}
++      programme={programme}
+       paused={state.paused}
+       waiting={state.waiting && !state.error}
+       onPointerType={(type) => setTouch(!tv && type === 'touch')}
+@@ -761,6 +773,7 @@ export function PlayerControls({
+         {channel ? (
+           <LiveBar
+             channel={channel}
++            at={behind.shownAt}
+             behindMs={behind.behindMs}
+             behind={behind.behind}
+             onGoLive={behind.goLive}
+@@ -926,9 +939,8 @@ function ControlsLayer({
+   bottomBar,
+   player,
+   item,
+-  pictureAt,
+   info,
+-  airing,
++  programme,
+   paused,
+   waiting,
+   onPointerType,
+@@ -945,9 +957,8 @@ function ControlsLayer({
+   bottomBar: React.RefObject<HTMLDivElement | null>;
+   player: PlayerController;
+   item: BaseItemDto;
+-  /** A channel's: when the picture shown was live, and what's on now (AIOStreamsTVOS). */
+-  pictureAt?: number;
+-  airing?: BaseItemDto;
++  /** A channel's: the programme on screen (AIOStreamsTVOS). */
++  programme?: BaseItemDto;
+   info: boolean;
+   paused: boolean;
+   waiting: boolean;
+@@ -1001,8 +1012,7 @@ function ControlsLayer({
+         {(paused || infoOpened) && (
+           <PauseScreen
+             item={item}
+-            pictureAt={pictureAt}
+-            airing={airing}
++            programme={programme}
+             shown={pauseScreen || info}
+           />
+         )}
+diff --git a/packages/web/src/features/player/live.tsx b/packages/web/src/features/player/live.tsx
+index d676704..9b3ba42 100644
+--- a/packages/web/src/features/player/live.tsx
++++ b/packages/web/src/features/player/live.tsx
+@@ -115,17 +115,29 @@ export function useProgrammeAt(
+   at: number | undefined,
+   airing: BaseItemDto | undefined
+ ): BaseItemDto | undefined {
++  const covers = (p: BaseItemDto | undefined) =>
++    p && at !== undefined ? airingAt([p], at) : undefined;
++  const known = covers(airing);
+   const from = Math.floor((at ?? 0) / HALF_HOUR_MS) * HALF_HOUR_MS;
+   const schedules = useSchedules([[channel.Id!]], {
+     from,
+     to: from + HALF_HOUR_MS,
+-    enabled: at !== undefined,
++    enabled: at !== undefined && !known,
+   });
+-  if (at === undefined) return undefined;
+-  return (
+-    airingAt(schedules.get(channel.Id!) ?? [], at) ??
+-    (airing && airingAt([airing], at))
+-  );
++  // Kept while the guide it's in is asked for, as what's on now moves on.
++  const last = React.useRef<BaseItemDto>(undefined);
++  const found =
++    at === undefined
++      ? undefined
++      : (known ??
++        airingAt(schedules.get(channel.Id!) ?? [], at) ??
++        covers(
++          last.current?.ChannelId === channel.Id ? last.current : undefined
++        ));
++  React.useEffect(() => {
++    last.current = found;
++  }, [found]);
++  return found;
+ }
+ 
+ /** How far a pause left a live source behind its edge, by the clock. */
+@@ -194,24 +206,26 @@ export function useBehindLive(player: PlayerController) {
+ const WINDOW_BEHIND_MS = 15_000;
+ 
+ /**
+- * In place of the seek bar: the programme on now, and how far it has aired. A
++ * In place of the seek bar: the programme on screen, behind live too (AIOStreamsTVOS), and how far it has aired. A
+  * channel the player keeps a rewind window of shows a seek bar over that window
+  * in place of the programme's progress (`seekBar`).
+  */
+ export function LiveBar({
+   channel,
++  at,
+   behindMs,
+   behind,
+   onGoLive,
+   seekBar,
+ }: {
+   channel: LiveChannel;
++  /** When the picture shown was live. */
++  at: number;
+   behindMs: number;
+   behind: boolean;
+   onGoLive(): void;
+   seekBar?: React.ReactNode;
+ }) {
+-  const now = useNow();
+   const { programme } = channel;
+   const from = programme?.StartDate ? airTime(programme.StartDate) : null;
+   const to = programme?.EndDate ? airTime(programme.EndDate) : null;
+@@ -270,7 +284,7 @@ export function LiveBar({
+           <div
+             className="h-full bg-white"
+             style={{
+-              width: `${programme ? airedShare(programme, now) * 100 : 100}%`,
++              width: `${programme ? airedShare(programme, at) * 100 : 100}%`,
+             }}
+           />
+         </div>
+diff --git a/packages/web/src/features/player/pause-screen.tsx b/packages/web/src/features/player/pause-screen.tsx
+index 57dd912..db6bd27 100644
+--- a/packages/web/src/features/player/pause-screen.tsx
++++ b/packages/web/src/features/player/pause-screen.tsx
+@@ -7,7 +7,6 @@ import { airTime, dayLabel, itemTitle } from '@/lib/format';
+ import { useAction } from '@/lib/input';
+ import { CachedImage } from '@/components/cached-image';
+ import type { BaseItemDto } from '@/lib/jellyfin/types';
+-import { useProgrammeAt } from './live';
+ 
+ function episodeLine(item: BaseItemDto): string {
+   const season = item.ParentIndexNumber;
+@@ -35,19 +34,17 @@ function airLine(p: BaseItemDto): string {
+ /** What's playing, over the dimmed picture while it stays paused, or as it plays from the info button (AIOStreamsTVOS). */
+ export function PauseScreen({
+   item: playing,
+-  pictureAt,
+-  airing,
++  programme: onScreen,
+   shown,
+ }: {
+   item: BaseItemDto;
+-  /** A channel's: when the picture shown was live, and what's on now (AIOStreamsTVOS). */
+-  pictureAt?: number;
+-  airing?: BaseItemDto;
++  /** A channel's: the programme on screen (AIOStreamsTVOS). */
++  programme?: BaseItemDto;
+   shown: boolean;
+ }) {
+   const { client } = useSession();
+   // A channel's programme rather than the channel, whose name goes above it (AIOStreamsTVOS).
+-  const item = useProgrammeAt(playing, pictureAt, airing) ?? playing;
++  const item = onScreen ?? playing;
+   const programme = item.Type === 'Program';
+   const channel = programme
+     ? (item.ChannelName ?? (item !== playing ? playing.Name : null))
