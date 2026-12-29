@@ -170,7 +170,6 @@ final class MainViewController: UIViewController, PressWatcher {
 
     /// Ends the page, with what it had the app doing: its video, the Search page's keys, a press held on it.
     private func stopPage() {
-        releasePagePresses()
         input.interrupt()
         input.forgetPresses()
         repeatInFlight = false
@@ -296,45 +295,7 @@ final class MainViewController: UIViewController, PressWatcher {
 
     // MARK: Remote
 
-    /*
-     * The presses the window didn't take for the page (`steers`) reach here: Menu, and anything before the page
-     * has loaded. Menu goes to the page as Back, or leaves the app before the page has said hello; the rest go
-     * on to tvOS. A press the window took ends where it began, so its presses never come here.
-     */
-    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        guard web != nil, !isCovered else { return super.pressesBegan(presses, with: event) }
-        for press in presses where press.type == .menu { pagePresses[press.type] = press }
-        let rest = presses.filter { $0.type != .menu }
-        if !rest.isEmpty { super.pressesBegan(rest, with: event) }
-    }
-
-    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        var rest = Set<UIPress>()
-        for press in presses {
-            // One that began on a keyboard or a menu over the page ends there too, even with that gone by now.
-            guard pagePresses.removeValue(forKey: press.type) != nil else {
-                rest.insert(press)
-                continue
-            }
-            // Back in the Search page's results or sidebar: back to its keys. The page says so (the bridge).
-            if searchScreen != nil, !searchKeysActive {
-                callTV("searchToKeys()")
-            } else if connected {
-                sendToPage(["type": "back"])
-            } else {
-                leaveApp()
-            }
-        }
-        if !rest.isEmpty { super.pressesEnded(rest, with: event) }
-    }
-
-    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        for press in presses { pagePresses.removeValue(forKey: press.type) }
-        super.pressesCancelled(presses, with: event)
-    }
-
-    /// Menu presses that began here and haven't ended.
-    private var pagePresses: [UIPress.PressType: UIPress] = [:]
+    /* Menu is the page's Back, taken at the window (`claims`): the page's view never passes it up. */
 
     /**
      * Something of the app's or tvOS's is over the page, or the Search page's keys have the remote. What that doesn't
@@ -342,11 +303,6 @@ final class MainViewController: UIViewController, PressWatcher {
      * searchable list was Enter to the page too, which picked the first result as soon as a search had one.
      */
     private var isCovered: Bool { presentedViewController != nil || (searchScreen != nil && searchKeysActive) }
-
-    /// Before something covers the page: a Menu held on it is let go, so its end isn't mistaken for the page's.
-    private func releasePagePresses() {
-        pagePresses.removeAll()
-    }
 
     // MARK: Page
 
@@ -1208,16 +1164,27 @@ final class MainViewController: UIViewController, PressWatcher {
     override func present(_ viewControllerToPresent: UIViewController, animated flag: Bool,
                           completion: (() -> Void)? = nil) {
         input.interrupt()
-        releasePagePresses()
         super.present(viewControllerToPresent, animated: flag, completion: completion)
     }
 
-    /// Over the keys, Menu is the page's Back (it leaves Search), not tvOS's, which would close the keyboard.
+    /**
+     * Menu is the page's Back, not tvOS's, which would close the keyboard: over the Search page's keys it leaves
+     * Search, over its results or sidebar it returns to the keys, and over the page it goes back a page — or leaves
+     * the app before the page has said hello. The window takes Menu itself (`claims`), since the page's view
+     * swallows it; where something of the app's or tvOS's covers the page (a menu, the app keyboard), Menu stays tvOS's.
+     */
     func claims(_ press: UIPress) -> Bool {
-        guard searchScreen != nil, searchKeysActive, presentedViewController == nil, press.type == .menu else {
-            return false
+        guard press.type == .menu, presentedViewController == nil else { return false }
+        if press.phase == .ended {
+            // Back in the Search page's results or sidebar: back to its keys. The page says so (the bridge).
+            if searchScreen != nil, !searchKeysActive {
+                callTV("searchToKeys()")
+            } else if connected || (searchScreen != nil && searchKeysActive) {
+                sendToPage(["type": "back"])
+            } else {
+                leaveApp()
+            }
         }
-        if press.phase == .ended { sendToPage(["type": "back"]) }
         return true
     }
 
@@ -1369,7 +1336,6 @@ final class MainViewController: UIViewController, PressWatcher {
     private func openSearchScreen(_ message: Message, text: String, veiled: Bool) {
         guard presentedViewController == nil, web != nil else { return }
         input.interrupt()
-        releasePagePresses()
         searchMessage = message
         searchGridInset = KeyboardMemory.gridInset(rtl: searchPlace.rtl)
         let screen = SearchScreen(
@@ -1706,10 +1672,9 @@ final class MainViewController: UIViewController, PressWatcher {
 
     func appWillResignActive() {
         CustomCSS.settled()
-        // The presses down now end unseen.
+        // A press down now ends unseen.
         input.interrupt()
         input.forgetPresses()
-        releasePagePresses()
         pip?.appWillResignActive()
         // The video plays on under what tvOS draws over the app: Control Center, Siri. It pauses as the app
         // goes to the background instead, which Control Center and Siri don't send it to (`appDidEnterBackground`).
