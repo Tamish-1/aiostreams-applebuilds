@@ -280,14 +280,14 @@ struct KnownTitle: Codable, Equatable {
     }
 }
 
-/// Continue Watching and Next Up, Upcoming, the downloads and the favourites, in the order they're looked in.
+/// Continue Watching and Next Up, the downloads, Upcoming and the favourites, in the order they're looked in.
 struct KnownTitles: Codable, Equatable {
     /// Ids are one server's.
     let server: String
     var watching: [KnownTitle] = []
+    var downloads: [KnownTitle] = []
     /// Shows with no more to play until the next one airs.
     var upcoming: [KnownTitle] = []
-    var downloads: [KnownTitle] = []
     var favourites: [KnownTitle] = []
 
     /// The lists the page has so far, over the ones kept.
@@ -668,7 +668,7 @@ struct TitleLookup {
     }
 
     /**
-     * What's called that in the first list that has any: Continue Watching and Next Up, Upcoming, the downloads, the favourites. Said
+     * What's called that in the first list that has any: Continue Watching and Next Up, the downloads, Upcoming, the favourites. Said
      * with "the movie", "the show" or a year, only what those fit. Empty where the server is to be searched.
      */
     private func known(named name: String, onlyShows: Bool = false) async throws -> [LibraryTitle] {
@@ -680,7 +680,7 @@ struct TitleLookup {
             if let (rest, year) = Self.splitYear(rest) { ways.append((rest, kind, year)) }
         }
         for end in ["'s", "’s"] where onlyShows && name.lowercased().hasSuffix(end) { ways.append((String(name.dropLast(2)), nil, nil)) }
-        for (at, list) in [known.watching, known.upcoming, known.downloads, known.favourites].enumerated() {
+        for (at, list) in [known.watching, known.downloads, known.upcoming, known.favourites].enumerated() {
             for way in ways {
                 let fit = list.filter { one in
                     (!onlyShows || one.isShow) && (way.kind == nil || one.isShow == (way.kind == .show)) && (way.year == nil || one.year == way.year)
@@ -700,7 +700,7 @@ struct TitleLookup {
     /// Which list what was found is in, for the log.
     func list(of found: [LibraryTitle]) -> String? {
         guard let known, known.server == account.server, let id = found.first.map({ $0.showId ?? $0.id }) else { return nil }
-        return [("what's being watched", known.watching), ("Upcoming", known.upcoming), ("the downloads", known.downloads), ("the favourites", known.favourites)]
+        return [("what's being watched", known.watching), ("the downloads", known.downloads), ("Upcoming", known.upcoming), ("the favourites", known.favourites)]
             .first { $0.1.contains { $0.id == id } }?.0
     }
 
