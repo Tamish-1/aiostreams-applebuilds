@@ -774,10 +774,11 @@ struct TitleLookup {
      */
     private func film(ofSeries series: String, called exact: [LibraryTitle]) async throws -> (title: LibraryTitle, watching: Bool)? {
         let found = try await films(ofSeries: series)
-        guard Self.isSeries(series, in: found) else { return nil }
-        let (films, first, unsure) = Self.order(of: series, in: found)
-        guard unsure.isEmpty, let start = first ?? films.first?.film else { return nil }
         let alone = exact.filter { !$0.isShow }
+        let (films, first, unsure) = Self.order(of: series, in: found)
+        // Of several called just that, the server's first is the one most mean.
+        guard Self.isSeries(series, in: found), unsure.isEmpty else { return alone.count > 1 ? (alone[0], false) : nil }
+        guard let start = first ?? films.first?.film else { return nil }
         if !alone.contains(where: { $0.id == start.id }), alone.contains(where: { ($0.year ?? 0) >= (start.year ?? 0) }) { return nil }
         // A lone "Name: Something" doesn't make a series of a name no film has.
         if alone.isEmpty, films.count < 2 { return nil }
@@ -849,18 +850,25 @@ struct TitleLookup {
         var first = alone.filter { film in next.map { film.year <= $0 } ?? true }.max { $0.year < $1.year }
         if second == nil, let next, !alone.isEmpty {
             if alone.count > 1 {
-                // It's the one most of the others soon follow: Avengers is 2012's, not 1998's.
+                // It's the one most of the others soon follow: Avengers is 2012's, not 1998's. Else the server's first.
                 let years = alone.map(\.year).sorted()
                 let followers = { (year: Int) in
                     after.filter { $0.year >= year && $0.year <= year + 12 && $0.year < years.first { $0 > year } ?? .max }.count
                 }
-                first = alone.sorted { $0.year < $1.year }.reduce(nil) { best, film in
-                    best.map { followers(film.year) > followers($0.year) } ?? true ? film : best
+                // A later one goes on with those before it where others came between or it's written another way, as the fourth
+                // Fast & Furious does from 2001's The Fast and the Furious; else it's a remake.
+                let written = { (year: Int) in Set(alone.filter { $0.year == year }.map { plain(withoutThe($0.film.name)) }) }
+                var runs: [(start: Int, last: Int, count: Int)] = []
+                for year in Set(years).sorted() {
+                    if let run = runs.last, year - run.last <= 10, followers(run.last) > 0 || written(year).isDisjoint(with: written(run.last)) {
+                        runs[runs.count - 1] = (run.start, year, run.count + followers(year))
+                    } else {
+                        runs.append((year, year, followers(year)))
+                    }
                 }
-                // And back from there as long as no gap is long: to 2001 for Fast & Furious, whose fourth has the first's name.
-                while let one = first, let before = alone.filter({ $0.year < one.year }).max(by: { $0.year < $1.year }), one.year - before.year <= 10 {
-                    first = before
-                }
+                let most = runs.map(\.count).max() ?? 0, best = runs.filter { $0.count == most }
+                let run = best.count == 1 ? best[0] : best.first { ($0.start...$0.last).contains(alone[0].year) }
+                first = run.flatMap { run in run.count > 0 ? alone.first { $0.year == run.start } : nil } ?? alone.first
             }
             // One long before three that came together isn't theirs: the cartoon called The Lord of the Rings.
             if let one = first, next - one.year > 12, after.filter({ $0.year <= next + 5 }).count > 2 { first = nil }
@@ -902,6 +910,8 @@ struct TitleLookup {
         let romans = ["ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"]
         if let said = rest.first?.lowercased() {
             if let digits = Int(said), digits < 30 { return .number(digits) }
+            // Wonder Woman 1984 and Blade Runner 2049.
+            if Int(said) != nil, rest.count == 1 { return .subtitle }
             if let roman = romans.firstIndex(of: said) { return .number(roman + 2) }
             if let word = EpisodeRequest.words.firstIndex(of: said), rest.count == 1 { return .number(word + 1) }
         }
