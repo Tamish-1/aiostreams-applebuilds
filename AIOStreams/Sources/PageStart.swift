@@ -8,6 +8,8 @@ enum PageStart {
     /// The address the page believes it has, as upstream's Apple app gives it: `.invalid` never resolves, so
     /// nothing leaves for it.
     static let address = "https://ios.aiostreams.invalid/index.html"
+    /// The same with custom CSS off for the visit: the web app reads `?safe` as it starts (`CustomCSS`).
+    static let addressWithoutCSS = address + "?safe"
 
     /// The standalone web app, copied in by scripts/build-web.sh.
     static var folder: URL? {

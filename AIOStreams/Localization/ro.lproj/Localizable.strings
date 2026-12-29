@@ -13,6 +13,15 @@
 "Keep waiting" = "Mai așteaptă";
 "Reset" = "Resetează";
 
+/* The app icon's shortcuts (AppShortcuts), and custom CSS turned off after a crash. */
+"Search" = "Caută";
+"Favorites" = "Favorite";
+"Downloads" = "Descărcări";
+"Reload without custom CSS" = "Reîncarcă fără CSS personalizat";
+"Reload with custom CSS" = "Reîncarcă cu CSS personalizat";
+"Custom CSS is off" = "CSS-ul personalizat este dezactivat";
+"AIOStreams closed last time as it was starting, so custom CSS, if you have any, is off for now. Fix or clear it in Settings, then hold the app's icon and choose Reload with custom CSS." = "Data trecută AIOStreams s-a închis în timp ce pornea, așa că CSS-ul personalizat, dacă ai, este dezactivat deocamdată. Corectează-l sau șterge-l în Setări, apoi ține apăsată pictograma aplicației și alege „Reîncarcă cu CSS personalizat”.";
+
 /* Downloads: the notification when they finish, and iOS's progress card while they run (DownloadStatus). */
 "Downloaded" = "Descărcat";
 "%lld downloads finished" = "%lld descărcări finalizate";

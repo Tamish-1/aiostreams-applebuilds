@@ -79,6 +79,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         for context in connectionOptions.urlContexts {
             root.openLink(context.url)
         }
+        // So does a shortcut's; without custom CSS, the page starts so, as it hasn't yet.
+        if let item = connectionOptions.shortcutItem { _ = take(item) }
         DownloadStatus.shared.openLink = { [weak root] url in root?.openLink(url) }
         noteOpened("launch", activities: connectionOptions.userActivities)
     }
@@ -110,6 +112,26 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         for context in URLContexts {
             root?.openLink(context.url)
         }
+    }
+
+    /// A shortcut from the app's icon, with the app already running.
+    func windowScene(
+        _ windowScene: UIWindowScene,
+        performActionFor shortcutItem: UIApplicationShortcutItem,
+        completionHandler: @escaping (Bool) -> Void
+    ) {
+        completionHandler(take(shortcutItem))
+    }
+
+    private func take(_ item: UIApplicationShortcutItem) -> Bool {
+        guard let root, let shortcut = AppShortcut(rawValue: item.type) else { return false }
+        AppLog.info("app", "shortcut: \(shortcut.rawValue)")
+        if let link = shortcut.link {
+            root.openLink(link)
+        } else {
+            root.reload(customCSS: shortcut == .withCSS)
+        }
+        return true
     }
 
     /// Time iOS gives the app after it leaves the screen, so the page finishes what it's doing,

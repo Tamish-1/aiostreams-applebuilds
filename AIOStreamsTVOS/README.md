@@ -415,7 +415,7 @@ What changed from the WebKit builds, on this branch:
   Up from the top entry, but not a held Up. The keyboard types into the field as it goes (`tvos-keyboard`).
   The keyboard's own presses come on to the app's screen as well, and OK on a key picked the first result: while
   anything is over the page, the page gets no presses (`MainViewController.isCovered`).
-- **Reload without custom CSS** (`App/Web/CustomCSS.swift`): the app menu's, as the official app's: the page is stopped
+- **Reload without custom CSS** (`Shared/CustomCSS.swift`): the app menu's, as the official app's: the page is stopped
   and started again in the running app, at the web app's `?safe` address (`MainViewController.restartPage`), for this
   visit; then it's "Reload with custom CSS". A launch that ends before its page has run 20 s with custom CSS turns it off
   for the next ones, which the first says, until it's reloaded with; leaving the app in that time doesn't count.

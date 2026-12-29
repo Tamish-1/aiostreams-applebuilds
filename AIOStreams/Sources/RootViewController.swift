@@ -42,6 +42,14 @@ final class RootViewController: UIViewController, @preconcurrency RendererViewLi
     private enum Rotation: String { case landscape, free }
     private var linksReady = false
     private var pendingLinks: [String] = []
+    /// The page is without custom CSS (`CustomCSS`), and the app icon's shortcut brings it back.
+    private var cssOff = false {
+        didSet { AppShortcut.offer(cssOff: cssOff) }
+    }
+    /// It's off as the last launch ended while its page started: said once this one is up.
+    private var cssNoticeDue = false
+    /// How many pages this launch has started, to tell one's wait to settle (`CustomCSS`) from the next one's.
+    private var pageStarts = 0
 
     init() {
         do {
@@ -162,7 +170,18 @@ final class RootViewController: UIViewController, @preconcurrency RendererViewLi
             // A started page learns where the status column is again.
             page.applyColumn()
             WebKitStorage.moved()
+            let start = pageStarts
+            DispatchQueue.main.asyncAfter(deadline: .now() + CustomCSS.settles) { [weak self] in
+                if self?.pageStarts == start { CustomCSS.settled() }
+            }
+            sayCSSIsOff()
         }
+        // The screenshots' runs are each stopped as their page starts (`DemoMode`).
+        cssNoticeDue = DemoMode.address == nil && CustomCSS.endedLastLaunch()
+        cssOff = CustomCSS.off
+        // Left first, as from the app switcher: the app ending then isn't the theme's doing.
+        NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil,
+                                               queue: .main) { _ in CustomCSS.settled() }
         Task { [weak self] in
             // Sign-ins and settings the web view had saved go back first, the once.
             let seed = await WebKitStorage.seedScript()
@@ -250,6 +269,9 @@ final class RootViewController: UIViewController, @preconcurrency RendererViewLi
     private func resetWebData() {
         AppLog.warn("app", "clearing the page's saved data")
         stopPage()
+        // The themes go with the rest.
+        CustomCSS.off = false
+        cssOff = false
         if let folder = PageStart.dataFolder { try? FileManager.default.removeItem(at: folder) }
         DispatchQueue.main.async { [weak self] in self?.startPage() }
     }
@@ -511,7 +533,7 @@ final class RootViewController: UIViewController, @preconcurrency RendererViewLi
             "App: AIOStreams iOS \(AppInfo.version)",
             "Device: \(AppInfo.deviceModel), iOS \(UIDevice.current.systemVersion)",
             "Screen: \(view.bounds.size), margins \(view.safeAreaInsets)",
-            "Web: \(web ?? "?")",
+            "Web: \(web ?? "?")\(cssOff ? ", custom CSS off" : "")",
             "Server: \(server ?? "none")",
             "Stream engine: \(EngineHost.version ?? "not in this build")",
             player.diagnostics,
@@ -598,9 +620,11 @@ final class RootViewController: UIViewController, @preconcurrency RendererViewLi
             return rendererDidFail("the web app is missing from the app")
         }
         pageStarted = true
+        pageStarts += 1
+        if !cssOff, DemoMode.address == nil { CustomCSS.starting() }
         page.startFolder(
             folder.path,
-            address: DemoMode.address ?? PageStart.address,
+            address: DemoMode.address ?? (cssOff ? PageStart.addressWithoutCSS : PageStart.address),
             port: Bridge.port,
             startScript: startScript(seed: seed)
         )
@@ -609,6 +633,8 @@ final class RootViewController: UIViewController, @preconcurrency RendererViewLi
     private func stopPage() {
         guard pageStarted else { return }
         pageStarted = false
+        // Stopped on purpose, so the app ending from here on isn't the theme's doing.
+        CustomCSS.settled()
         player?.pageLoading()
         page.stop()
         // The renderer adds its views again with each start.
@@ -620,6 +646,29 @@ final class RootViewController: UIViewController, @preconcurrency RendererViewLi
     private func restartPage() {
         stopPage()
         DispatchQueue.main.async { [weak self] in self?.startPage() }
+    }
+
+    /// The app icon's Reload without custom CSS, for this visit, or with it again, for the next launches too.
+    func reload(customCSS: Bool) {
+        if customCSS {
+            CustomCSS.off = false
+            cssNoticeDue = false
+        }
+        cssOff = !customCSS
+        // As the app launches, the page's own start is still to come.
+        if pageStarted { restartPage() }
+    }
+
+    private func sayCSSIsOff() {
+        guard cssNoticeDue, presentedViewController == nil else { return }
+        cssNoticeDue = false
+        let alert = UIAlertController(
+            title: String(localized: "Custom CSS is off"),
+            message: String(localized: "AIOStreams closed last time as it was starting, so custom CSS, if you have any, is off for now. Fix or clear it in Settings, then hold the app's icon and choose Reload with custom CSS."),
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: String(localized: "OK"), style: .default))
+        present(alert, animated: true)
     }
 
     // MARK: - RendererViewListener

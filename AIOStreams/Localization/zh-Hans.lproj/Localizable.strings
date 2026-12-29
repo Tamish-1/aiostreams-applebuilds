@@ -13,6 +13,15 @@
 "Keep waiting" = "继续等待";
 "Reset" = "重置";
 
+/* The app icon's shortcuts (AppShortcuts), and custom CSS turned off after a crash. */
+"Search" = "搜索";
+"Favorites" = "收藏";
+"Downloads" = "下载";
+"Reload without custom CSS" = "重新加载（不使用自定义 CSS）";
+"Reload with custom CSS" = "重新加载（使用自定义 CSS）";
+"Custom CSS is off" = "自定义 CSS 已关闭";
+"AIOStreams closed last time as it was starting, so custom CSS, if you have any, is off for now. Fix or clear it in Settings, then hold the app's icon and choose Reload with custom CSS." = "AIOStreams 上次在启动时关闭了，因此自定义 CSS（如果有）暂时关闭。请在设置中修复或清除它，然后长按应用图标并选择“重新加载（使用自定义 CSS）”。";
+
 /* Downloads: the notification when they finish, and iOS's progress card while they run (DownloadStatus). */
 "Downloaded" = "已下载";
 "%lld downloads finished" = "%lld 个下载已完成";

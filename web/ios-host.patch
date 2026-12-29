@@ -2811,16 +2811,19 @@ index 000000000..69686f1fd
 +  };
 +}
 diff --git a/packages/web/src/lib/app-links.ts b/packages/web/src/lib/app-links.ts
-index 095edecad..6ef2a0210 100644
+index 095edecad..dddf086ae 100644
 --- a/packages/web/src/lib/app-links.ts
 +++ b/packages/web/src/lib/app-links.ts
-@@ -81,6 +81,9 @@ export function parseAppLink(raw: string): AppLink | null {
+@@ -81,6 +81,12 @@ export function parseAppLink(raw: string): AppLink | null {
      }
      case 'search':
        return { kind: 'route', path: to.search(param(query, 'q') ?? undefined) };
 +    // The downloads list, which the iOS app opens from a download notification (AIOStreams for iOS).
 +    case 'downloads':
 +      return { kind: 'route', path: to.downloads };
++    // The app icon's shortcut (AIOStreams for iOS).
++    case 'favourites':
++      return { kind: 'route', path: to.favourites() };
      case 'open': {
        const url = param(query, 'url');
        const start = Number(param(query, 'start'));

@@ -13,6 +13,15 @@
 "Keep waiting" = "Beklemeye devam et";
 "Reset" = "Sıfırla";
 
+/* The app icon's shortcuts (AppShortcuts), and custom CSS turned off after a crash. */
+"Search" = "Ara";
+"Favorites" = "Favoriler";
+"Downloads" = "İndirilenler";
+"Reload without custom CSS" = "Özel CSS olmadan yeniden yükle";
+"Reload with custom CSS" = "Özel CSS ile yeniden yükle";
+"Custom CSS is off" = "Özel CSS kapalı";
+"AIOStreams closed last time as it was starting, so custom CSS, if you have any, is off for now. Fix or clear it in Settings, then hold the app's icon and choose Reload with custom CSS." = "AIOStreams geçen sefer açılırken kapandı, bu yüzden özel CSS, varsa, şimdilik kapalı. Ayarlar'da düzelt veya temizle, sonra uygulama simgesini basılı tut ve “Özel CSS ile yeniden yükle” seçeneğini seç.";
+
 /* Downloads: the notification when they finish, and iOS's progress card while they run (DownloadStatus). */
 "Downloaded" = "İndirildi";
 "%lld downloads finished" = "%lld indirme tamamlandı";

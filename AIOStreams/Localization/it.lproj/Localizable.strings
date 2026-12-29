@@ -13,6 +13,15 @@
 "Keep waiting" = "Continua ad aspettare";
 "Reset" = "Ripristina";
 
+/* The app icon's shortcuts (AppShortcuts), and custom CSS turned off after a crash. */
+"Search" = "Cerca";
+"Favorites" = "Preferiti";
+"Downloads" = "Download";
+"Reload without custom CSS" = "Ricarica senza CSS personalizzato";
+"Reload with custom CSS" = "Ricarica con CSS personalizzato";
+"Custom CSS is off" = "Il CSS personalizzato è disattivato";
+"AIOStreams closed last time as it was starting, so custom CSS, if you have any, is off for now. Fix or clear it in Settings, then hold the app's icon and choose Reload with custom CSS." = "L’ultima volta AIOStreams si è chiuso durante l’avvio, quindi il CSS personalizzato, se ne hai, per ora è disattivato. Correggilo o cancellalo nelle Impostazioni, poi tieni premuta l’icona dell’app e scegli “Ricarica con CSS personalizzato”.";
+
 /* Downloads: the notification when they finish, and iOS's progress card while they run (DownloadStatus). */
 "Downloaded" = "Scaricato";
 "%lld downloads finished" = "%lld download completati";

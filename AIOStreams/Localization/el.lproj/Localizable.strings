@@ -13,6 +13,15 @@
 "Keep waiting" = "Συνέχεια αναμονής";
 "Reset" = "Επαναφορά";
 
+/* The app icon's shortcuts (AppShortcuts), and custom CSS turned off after a crash. */
+"Search" = "Αναζήτηση";
+"Favorites" = "Αγαπημένα";
+"Downloads" = "Λήψεις";
+"Reload without custom CSS" = "Επαναφόρτωση χωρίς προσαρμοσμένο CSS";
+"Reload with custom CSS" = "Επαναφόρτωση με προσαρμοσμένο CSS";
+"Custom CSS is off" = "Το προσαρμοσμένο CSS είναι ανενεργό";
+"AIOStreams closed last time as it was starting, so custom CSS, if you have any, is off for now. Fix or clear it in Settings, then hold the app's icon and choose Reload with custom CSS." = "Το AIOStreams έκλεισε την τελευταία φορά ενώ ξεκινούσε, οπότε το προσαρμοσμένο CSS, αν έχεις, είναι προς το παρόν ανενεργό. Διόρθωσέ το ή σβήσε το στις Ρυθμίσεις, μετά κράτησε πατημένο το εικονίδιο της εφαρμογής και επίλεξε «Επαναφόρτωση με προσαρμοσμένο CSS».";
+
 /* Downloads: the notification when they finish, and iOS's progress card while they run (DownloadStatus). */
 "Downloaded" = "Λήφθηκε";
 "%lld downloads finished" = "Ολοκληρώθηκαν %lld λήψεις";
