@@ -1053,6 +1053,8 @@ struct TitleLookup {
         var original = films
         if films.count > 1, let start = FilmSeries.named(asked.title)?.films.first, let one = films.first(where: { start.isYear($0.year) }) {
             original = [one]
+        } else if films.count > 1, films[0].year == BetterKnown.year(of: asked.title) {
+            original = [films[0]]
         } else if films.count > 1 {
             let series = try await self.films(ofSeries: asked.title)
             if Self.isSeries(asked.title, in: series), Self.order(of: asked.title, in: series).first?.id == films[0].id { original = [films[0]] }
@@ -1171,13 +1173,22 @@ struct TitleLookup {
         return extras.count * 2 > films.count ? found : found.filter { !extras.contains($0.id) }
     }
 
+    /// Films of one name in the server's order, but for the one that's clearly the best known: Aladdin of 1992, not of 2019. One
+    /// from the last two years that the server has first stays so.
+    private static func bestKnownFirst(_ films: [LibraryTitle], of name: String) -> [LibraryTitle] {
+        guard films.count > 1, let year = BetterKnown.year(of: name),
+              (films[0].year ?? 0) < Calendar(identifier: .gregorian).component(.year, from: Date()) - 2,
+              let at = films.firstIndex(where: { $0.year == year }) ?? films.firstIndex(where: { abs(($0.year ?? 0) - year) == 1 }) else { return films }
+        return [films[at]] + films[..<at] + films[(at + 1)...]
+    }
+
     /**
      * The film a series' name alone means: the one being watched, else its first. Nil where the name isn't a series', or
      * where a later film is called just that and the first isn't, as Barbie and Fast & Furious are. Sure where a number or
      * `FilmSeries` says it's a series.
      */
     private func film(ofSeries series: String, called exact: [LibraryTitle]) async throws -> (title: LibraryTitle, watching: Bool, sure: Bool)? {
-        let alone = exact.filter { !$0.isShow }
+        let alone = Self.bestKnownFirst(exact.filter { !$0.isShow }, of: series)
         let isNew = alone.first.map { ($0.year ?? 0) >= Calendar(identifier: .gregorian).component(.year, from: Date()) - 2 && Self.isOut($0) } ?? false
         // One being watched is `known(named:)`'s.
         if let listed = FilmSeries.named(series), let start = listed.films.first, !(alone.count > 1 && isNew) {
@@ -1275,7 +1286,8 @@ struct TitleLookup {
         let next = second ?? after.map(\.year).min()
         // Of several before a numbered second, the server's first of them: Bad Boys of 1995, not of 1983 or 2003.
         let before = alone.filter { film in next.map { film.year <= $0 } ?? true }
-        var first = second == nil ? before.max { $0.year < $1.year } : before.first
+        let known = bestKnownFirst(before.map(\.film), of: series).first
+        var first = second == nil ? before.max { $0.year < $1.year } : before.first { $0.film.id == known?.id }
         if second == nil, let next, !alone.isEmpty {
             if alone.count > 1 {
                 // It's the one most of the others soon follow: Avengers is 2012's, not 1998's. Else the server's first.
