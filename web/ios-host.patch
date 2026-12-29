@@ -38,7 +38,7 @@ index d50473a8d..9319a8791 100644
    const position = useLatest(() => player.playhead.positionMs);
    React.useEffect(
 diff --git a/packages/web/src/app/live-tv/_components/channel-details.tsx b/packages/web/src/app/live-tv/_components/channel-details.tsx
-index eeaf6ef2b..a02e48433 100644
+index eeaf6ef2b..0dfb2720e 100644
 --- a/packages/web/src/app/live-tv/_components/channel-details.tsx
 +++ b/packages/web/src/app/live-tv/_components/channel-details.tsx
 @@ -25,6 +25,7 @@ import {
@@ -99,6 +99,36 @@ index eeaf6ef2b..a02e48433 100644
  /** The programme the guide is on, which may air later. */
  export function ProgrammeDetails({
    channel,
+@@ -248,7 +292,7 @@ export function ProgrammeDetails({
+     <section
+       data-ui="programme-details"
+       data-airing={airing || undefined}
+-      // Above the guide on a short screen, a line of title and no overview leave room for the buttons.
++      // A line of title and two of overview leave room for the buttons on every iPad (iOS app).
+       className={cn(
+         'flex min-h-0 min-w-0 flex-col gap-2 overflow-hidden [&>*]:flex-none',
+         className
+@@ -263,10 +307,7 @@ export function ProgrammeDetails({
+         )}
+         {channel.Name}
+       </p>
+-      <h2
+-        data-name="programme"
+-        className="line-clamp-2 text-2xl font-bold [@media(max-height:52rem)]:line-clamp-1"
+-      >
++      <h2 data-name="programme" className="line-clamp-1 text-2xl font-bold">
+         {programme?.Name ?? channel.Name}
+       </h2>
+       {programme && (
+@@ -287,7 +328,7 @@ export function ProgrammeDetails({
+       {programme?.Overview && (
+         <p
+           data-name="overview"
+-          className="line-clamp-3 max-w-2xl text-sm text-gray-300 [@media(max-height:52rem)]:hidden"
++          className="line-clamp-2 max-w-2xl text-sm text-gray-300"
+         >
+           {programme.Overview}
+         </p>
 diff --git a/packages/web/src/app/live-tv/_components/guide.tsx b/packages/web/src/app/live-tv/_components/guide.tsx
 index 013983b71..7b4dff6e3 100644
 --- a/packages/web/src/app/live-tv/_components/guide.tsx
@@ -293,7 +323,7 @@ index 013983b71..7b4dff6e3 100644
              </span>
            </>
 diff --git a/packages/web/src/app/live-tv/page.tsx b/packages/web/src/app/live-tv/page.tsx
-index 7b0049d54..365fd673e 100644
+index 7b0049d54..327739fac 100644
 --- a/packages/web/src/app/live-tv/page.tsx
 +++ b/packages/web/src/app/live-tv/page.tsx
 @@ -36,6 +36,7 @@ import { lastVersions } from '@/lib/playback/sources';
@@ -470,7 +500,22 @@ index 7b0049d54..365fd673e 100644
          if (playingRow >= 0) place(playingRow, nowOn(dayOffset));
          rememberView(next);
          navigate(to.live({ group: requested, view: next }), {
-@@ -455,24 +524,30 @@ export function LiveTvPage({
+@@ -420,7 +489,13 @@ export function LiveTvPage({
+       }
+       beside={
+         groupName && (
+-          <span className="text-[--muted]">
++          // Beside a long group's name on an upright iPad it would take a line of its own (iOS app).
++          <span
++            className={cn(
++              'text-[--muted]',
++              guide && !COMPACT_GUIDE && 'max-lg:hidden'
++            )}
++          >
+             <Trans>Live TV</Trans>
+           </span>
+         )
+@@ -455,24 +530,31 @@ export function LiveTvPage({
          ref={root}
          data-ui="live-tv"
          data-view="guide"
@@ -487,7 +532,8 @@ index 7b0049d54..365fd673e 100644
            // Never less than the header and a programme's details with their buttons take.
 -          className="flex h-[max(min(40%,22rem),17rem)] flex-none gap-6"
 +          className={cn(
-+            'flex h-[max(min(40%,22rem),17rem)] flex-none gap-6',
++            // As tall as an iPad's title, description and buttons take, the rest being the guide's (iOS app).
++            'flex min-h-80 flex-none gap-6',
 +            COMPACT_GUIDE && 'hidden'
 +          )}
          >
@@ -505,8 +551,14 @@ index 7b0049d54..365fd673e 100644
                  onWatch={() => watch(shown)}
                  onFromStart={() => programme && fromStart(programme)}
                  reminded={reminders.has(programme?.Id)}
-@@ -488,11 +563,20 @@ export function LiveTvPage({
-             className="h-full w-auto flex-none"
+@@ -485,14 +567,25 @@ export function LiveTvPage({
+             programme={programme}
+             playing={docked}
+             onPress={() => (docked ? expandPlayback() : shown && watch(shown))}
+-            className="h-full w-auto flex-none"
++            // Half the width at most, which upright or in a window left the details a sliver, and no taller
++            // than the strip (iOS app).
++            className="w-[min(50%-1.5rem,35.5rem)] flex-none self-start"
            />
          </div>
 +        {COMPACT_GUIDE && docked && <PhoneNowPlaying />}
@@ -528,7 +580,7 @@ index 7b0049d54..365fd673e 100644
                <Guide
                  className="min-h-0 flex-1"
                  channels={channels}
-@@ -501,9 +585,12 @@ export function LiveTvPage({
+@@ -501,9 +594,12 @@ export function LiveTvPage({
                  dayStart={dayStart}
                  now={now}
                  placed={focusFrom}
@@ -542,7 +594,7 @@ index 7b0049d54..365fd673e 100644
                  onRange={onRange}
                  onLeaveUp={leaveUp}
                  reminded={reminded}
-@@ -525,15 +612,19 @@ export function LiveTvPage({
+@@ -525,15 +621,19 @@ export function LiveTvPage({
      empty || (
        <ChannelList
          className="min-h-0 flex-1"
@@ -563,7 +615,7 @@ index 7b0049d54..365fd673e 100644
          onRange={onRange}
        />
      )
-@@ -544,15 +635,19 @@ export function LiveTvPage({
+@@ -544,15 +644,19 @@ export function LiveTvPage({
        ref={root}
        data-ui="live-tv"
        data-view="list"
@@ -588,7 +640,7 @@ index 7b0049d54..365fd673e 100644
          <div
            data-nav-start
            className="flex min-h-0 min-w-0 flex-1 flex-col lg:max-w-md xl:max-w-xl"
-@@ -581,7 +676,7 @@ export function LiveTvPage({
+@@ -581,7 +685,7 @@ export function LiveTvPage({
                  channel={shown}
                  programmes={shownProgrammes}
                  now={now}
@@ -597,7 +649,7 @@ index 7b0049d54..365fd673e 100644
                  onWatch={() => watch(shown)}
                />
              )}
-@@ -591,3 +686,25 @@ export function LiveTvPage({
+@@ -591,3 +695,25 @@ export function LiveTvPage({
      </div>
    );
  }
