@@ -2861,6 +2861,7 @@ final class AetherPlayer {
             }
             if let decoder = engine.activeVideoDecoder { stats["videoDecoder"] = decoder }
             var route = "\(Self.routeName(engine.videoRoute)), \(Self.formatName(engine.videoFormat))"
+            if let container = engine.sourceContainerFormat { route += ", from \(container)" }
             if let profile = engine.sourceDVProfile { route = "Dolby Vision profile \(profile) as " + route }
             stats["dolbyVisionRoute"] = route
         }
@@ -2882,12 +2883,12 @@ final class AetherPlayer {
             if audio.sampleRate > 0 { stats["sampleRate"] = audio.sampleRate }
             if audio.bitrate > 0 { stats["audioBitrate"] = audio.bitrate }
             let object = engine.liveTelemetry?.objectAudio
-            var decoder = engine.activeAudioDecoder ?? Self.deliveryName(engine.audioDelivery)
+            stats["audioDecoder"] = engine.activeAudioDecoder ?? Self.deliveryName(engine.audioDelivery)
+            // The page's Object audio line, as the iPhone app sends it.
             if let object {
-                decoder += " · \(object.layout.rawValue) bed, \(object.activeObjects) of \(object.objects) objects"
+                stats["objectAudio"] = "\(object.layout.rawValue) bed, \(object.activeObjects) of \(object.objects) objects"
                     + (object.heightChannels > 0 ? ", \(object.heightChannels) height channels" : "")
             }
-            stats["audioDecoder"] = decoder
             if bitstreaming {
                 stats["outputMime"] = Self.audioMime(audio)
                 stats["outputChannels"] = audio.channels
@@ -3082,7 +3083,7 @@ final class AetherPlayer {
         switch route {
         case .remoteBypass: return "AVPlayer on the stream's own HLS"
         case .loopback: return "AVPlayer (FFmpeg remux)"
-        case .software: return "software decode"
+        case .software: return "software player"
         case .audio: return "audio only"
         case .none: return "no route"
         }
