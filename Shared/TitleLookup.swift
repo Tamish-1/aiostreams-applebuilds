@@ -532,8 +532,12 @@ struct TitleLookup {
         }
         // "Dune 1984".
         if let (rest, year) = Self.splitYear(name) {
-            let dated = try await all(named: rest, of: kinds).filter { $0.year == year }
-            if !dated.isEmpty { return dated }
+            let named = try await all(named: rest, of: kinds)
+            // Else a year off, as one a festival showed the year before it came out can be.
+            for off in [[0], [-1, 1]] {
+                let dated = named.filter { film in film.year.map { off.contains($0 - year) } ?? false }
+                if !dated.isEmpty { return dated }
+            }
         }
         let near = Self.near(name, in: found)
         // More than one is still a choice where none is near.
@@ -991,11 +995,21 @@ struct TitleLookup {
         let (films, first, unsure) = Self.order(of: series, in: found)
         // Of several called just that, the server's first is the one most mean.
         guard Self.isSeries(series, in: found), unsure.isEmpty else { return alone.count > 1 ? (alone[0], false) : nil }
+        let watching = known?.server == account.server ? known?.watching ?? [] : []
+        let isWatched = { (film: LibraryTitle) in
+            watching.contains { !$0.isShow && (film.id == $0.id || film.year == $0.year && Self.plain(film.name) == Self.plain($0.name)) }
+        }
+        // Several strangers can share a name with a "Name: Something" of another's, as Obsession's do, so one such doesn't say which
+        // is meant; nor does a film too new for sequels having none. The server's first is then.
+        if alone.count > 1, Self.isOut(alone[0]), !films.contains(where: { isWatched($0.film) }) {
+            let numbered = films.contains { if case .number = $0.part { true } else { false } }
+            let isNew = (alone[0].year ?? 0) >= Calendar(identifier: .gregorian).component(.year, from: Date()) - 2
+            if isNew || !numbered && films.filter({ $0.part != .alone }).count < 2 { return (alone[0], false) }
+        }
         guard let start = first ?? films.first?.film else { return nil }
         if !alone.contains(where: { $0.id == start.id }), alone.contains(where: { ($0.year ?? 0) >= (start.year ?? 0) }) { return nil }
         // A lone "Name: Something" doesn't make a series of a name no film has.
         if alone.isEmpty, films.count < 2 { return nil }
-        let watching = known?.server == account.server ? known?.watching ?? [] : []
         for one in watching where !one.isShow {
             if let film = films.first(where: { $0.film.id == one.id || $0.film.year == one.year && Self.plain($0.film.name) == Self.plain(one.name) }) {
                 if let all = await described(found, ofSeries: series, for: film.film),
