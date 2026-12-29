@@ -623,11 +623,11 @@ struct TitleLookup {
         if let asked = EpisodeRequest(name) {
             // A title or a channel can have those words: Open Season 2, Test Pilot, Sky Cinema Premiere.
             async let title = try? justCalled(name)
-            async let live = asked.sure ? nil : try? channels(named: name).0
+            async let live = asked.sure ? nil : try? channels(named: name)
             async let episodes = episodes(for: asked)
             let called = await title ?? []
             if !called.isEmpty { return Array(called.prefix(Self.most)) }
-            if let channel = await live { return [channel] }
+            if let live = await live, live.surety != .near { return [live.channel] }
             let found = try await episodes
             return Array((found.isEmpty ? try await films(of: asked) : found).prefix(Self.most))
         }
@@ -640,10 +640,12 @@ struct TitleLookup {
         // At once, so a channel list doesn't hold a film up; and a server without one, or a slow one, only has none.
         async let live = try? channels(named: name)
         let named = try await all(named: name, of: [.film, .show])
-        var (channel, sure) = await live ?? (nil, false)
+        let tuned = await live
+        var channel = tuned?.channel
+        let sure = tuned?.surety == .asked
         let exact = Self.called(name, in: named)
-        // One that plays a title round the clock, as lists have for many, isn't what the title's name asks for.
-        if !sure, !exact.isEmpty, let found = channel, Self.isLoop(found) { channel = nil }
+        // One that plays a title round the clock, as lists have for many, isn't what the title's name asks for, nor one whose name only starts with it.
+        if !sure, !exact.isEmpty, let found = channel, Self.isLoop(found) || tuned?.surety == .near { channel = nil }
         if channel == nil || !sure && !Self.isNetwork(name), named.count > 1 {
             let kind = Self.splitKind(name)
             let series = exact.isEmpty && kind?.kind == .film ? kind?.rest ?? name : name
@@ -819,24 +821,43 @@ struct TitleLookup {
         return subtitle ? .subtitle : .words
     }
 
-    /// The channel of that name or number, and whether a channel was asked for in so many words.
-    func channels(named said: String) async throws -> (LibraryTitle?, sure: Bool) {
+    /// How sure a channel is what was meant.
+    enum Surety {
+        /// A channel was asked for in so many words.
+        case asked
+        /// It's called that.
+        case named
+        /// Its name only starts with that.
+        case near
+    }
+
+    /// The channel of that name or number: a favourite one first.
+    func channels(named said: String) async throws -> (channel: LibraryTitle, surety: Surety)? {
         // "The Channel 5 channel" is Channel 5.
         let name = said.replacingOccurrences(
             of: "^((?:the\\s+)?channel\\s.*\\S)\\s+channel$", with: "$1", options: [.regularExpression, .caseInsensitive])
         let asked = ChannelRequest(name)
+        // Their own list, as a search leaves out all but one of a number and most of a long list.
+        async let mine = (try? items("/LiveTv/Channels", ["IsFavorite": "true", "AddCurrentProgram": "false", "Limit": "200"], within: 5)) ?? []
         // One that is called that comes first: Channel 4, Disney Channel. Without "the", which a server would look for too.
         async let byName = search(Self.withoutThe(name), [.channel])
         let other = asked == nil ? [] : try await search(asked!.channel, [.channel]).filter(\.isChannel)
-        let found = try await byName.filter(\.isChannel)
-        if let one = Self.best(of: found.filter { Self.isChannel($0, called: name) }) { return (one, asked != nil) }
-        if let one = Self.best(of: await otherwise(Self.withoutThe(name), [.channel]).filter(\.isChannel)) { return (one, asked != nil) }
-        if let bare = ChannelRequest.withoutLive(name) { return (try await channels(named: bare).0, asked != nil) }
-        guard let asked else { return (nil, false) }
-        let meant = asked.isNumber
-            ? other.filter { $0.channelNumber == asked.channel }
-            : other.filter { Self.isChannel($0, called: asked.channel) }
-        return (Self.best(of: meant), true)
+        let found = try await byName.filter(\.isChannel), favourites = await mine.filter(\.isChannel)
+        let surety = asked == nil ? Surety.named : .asked
+        let bare = asked?.channel ?? ChannelRequest.withoutLive(name) ?? name
+        let isNumber = asked?.isNumber ?? false
+        if let one = favourites.first(where: { Self.isChannel($0, called: name) })
+            ?? favourites.first(where: { isNumber ? $0.channelNumber == bare : Self.isChannel($0, called: bare) }) { return (one, surety) }
+        // Those that only start with it, where that leaves one: "ABC 7 New York" for ABC.
+        let near = isNumber ? [] : favourites.filter { Self.isChannel($0, startingWith: bare) }
+        let stations = near.filter { Self.isStation($0, of: bare) }
+        if stations.count == 1 { return (stations[0], surety) }
+        if let one = Self.best(of: found.filter { Self.isChannel($0, called: name) }) { return (one, surety) }
+        if let one = Self.best(of: await otherwise(Self.withoutThe(name), [.channel]).filter(\.isChannel)) { return (one, surety) }
+        if let live = ChannelRequest.withoutLive(name), let one = try await channels(named: live) { return (one.channel, asked == nil ? one.surety : .asked) }
+        let meant = isNumber ? other.filter { $0.channelNumber == bare } : other.filter { asked != nil && Self.isChannel($0, called: bare) }
+        if let one = Self.best(of: meant) { return (one, surety) }
+        return near.count == 1 ? (near[0], asked == nil ? .near : .asked) : nil
     }
 
     /// Of the same channel listed more than once, as in HD and 4K: a favourite, else the first.
@@ -849,13 +870,32 @@ struct TitleLookup {
         let wanted = plain(withoutThe(name))
         guard !wanted.isEmpty else { return false }
         if plain(withoutThe(channel.name)) == wanted { return true }
-        var bare = channel.name.replacingOccurrences(
+        let bare = withoutThe(unwrapped(channel.name))
+        return plain(bare) == wanted || numbered(bare) == numbered(withoutThe(name))
+    }
+
+    private static func isChannel(_ channel: LibraryTitle, startingWith name: String) -> Bool {
+        let wanted = words(withoutThe(name)), own = words(withoutThe(unwrapped(channel.name)))
+        return !wanted.isEmpty && own.count > wanted.count && own.starts(with: wanted) && !isLoop(channel)
+    }
+
+    /// Whether it's a local station of the network: "ABC 7 New York", "Fox WNYW", but not "Fox Sports 1".
+    private static func isStation(_ channel: LibraryTitle, of network: String) -> Bool {
+        guard ["abc", "nbc", "cbs", "fox", "pbs", "cw", "telemundo", "univision"].contains(plain(withoutThe(network))) else { return false }
+        let rest = words(withoutThe(unwrapped(channel.name))).dropFirst()
+        let others: Set<String> = ["news", "sports", "sport", "business", "weather", "soccer", "deportes", "movies", "kids", "family", "live", "golf"]
+        return others.isDisjoint(with: rest) && rest.contains { word in
+            Int(word).map { $0 < 100 } ?? (word.range(of: "^[kw][a-z]{2,3}$", options: .regularExpression) != nil)
+        }
+    }
+
+    private static func unwrapped(_ name: String) -> String {
+        var bare = name.replacingOccurrences(
             of: "^\\s*(?:[\\[(|]\\s*[A-Za-z]{2,3}\\s*[\\])|]|[A-Za-z]{2,3}\\s*[:|]|[A-Z]{2,3}\\s+[-–]\\s)\\s*", with: "", options: .regularExpression)
         bare = bare.replacingOccurrences(
             of: "(?i)[\\[(]?\\b(?:fhd|uhd|hd|sd|4k|8k|hevc|h\\.?26[45]|raw|1080[pi]|720p|2160p|50 ?fps|60 ?fps)\\b[\\])]?", with: " ",
             options: .regularExpression)
-        bare = bare.replacingOccurrences(of: loop, with: " ", options: .regularExpression)
-        return plain(withoutThe(bare.trimmingCharacters(in: .whitespaces))) == wanted || numbered(withoutThe(bare)) == numbered(withoutThe(name))
+        return bare.replacingOccurrences(of: loop, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
     }
 
     private static let loop = "\\b24\\s*[/x-]\\s*7\\b"
