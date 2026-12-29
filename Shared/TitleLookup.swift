@@ -396,6 +396,34 @@ struct SequelRequest: Equatable {
     }
 }
 
+/// "The original Dune movie", "the Cinderella reboot" and "the remake of RoboCop": one of several of a name, taken apart.
+struct VersionRequest: Equatable {
+    let title: String
+    let kind: TitleLookup.Kind?
+    /// The first made, else one made again.
+    let isOriginal: Bool
+
+    init?(_ said: String) {
+        let again = "(?:reboot|remake|re-make|new\\s+version|newer\\s+version)", kinds = "(?:\\s+(?:movie|film|(?:tv\\s+)?(?:show|series)))?"
+        for (pattern, isOriginal) in [
+            ("^(?:the\\s+)?original(?:\\s+version\\s+of)?\\s+(\\S.*)$", true),
+            ("^(?:the\\s+|an?\\s+)?\(again)\\s+of\\s+(\\S.*)$", false),
+            ("^(?:the\\s+)?(\\S.*?\\s+)\(again)(\(kinds))$", false),
+        ] {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
+                  let match = regex.firstMatch(in: said, range: NSRange(said.startIndex..., in: said)) else { continue }
+            let name = (1..<match.numberOfRanges).compactMap { Range(match.range(at: $0), in: said).map { String(said[$0]).trimmingCharacters(in: .whitespaces) } }
+                .filter { !$0.isEmpty }.joined(separator: " ")
+            // "The original movie in the Scream series" is its first, and "the original movie" names nothing.
+            guard name.range(of: "^(?:movie|film|show|series)(?:\\s+(?:of|in|from)\\s.*)?$", options: [.regularExpression, .caseInsensitive]) == nil else { return nil }
+            let of = TitleLookup.splitKind(name)
+            (title, kind, self.isOriginal) = (of?.rest ?? name, of?.kind, isOriginal)
+            return
+        }
+        return nil
+    }
+}
+
 /// "The Date Night playlist", "my playlist called Date Night" and "shuffle my Date Night playlist", taken apart.
 struct PlaylistRequest: Equatable {
     /// Empty where only "my playlist" was said.
@@ -764,6 +792,16 @@ struct TitleLookup {
             let found = try await episodes
             return Array((found.isEmpty ? try await films(of: asked) : found).prefix(Self.most))
         }
+        if let asked = VersionRequest(name) {
+            // A title can have the word: Jay and Silent Bob Reboot, The Original Kings of Comedy.
+            async let title = try? justCalled(name)
+            let versions = try await versions(for: asked)
+            if let called = await title, !called.isEmpty { return Array(called.prefix(Self.most)) }
+            // One with none of its name is a series': the original Harry Potter movie.
+            if !versions.isEmpty || !asked.isOriginal { return versions }
+            if asked.kind != .show { return await sequels(for: SequelRequest(series: asked.title, pick: .number(1)), in: try await films(ofSeries: asked.title)) }
+            return []
+        }
         if let asked = SequelRequest(name) {
             let found = try await films(for: asked, said: name)
             if !found.isEmpty { return Array(found.prefix(Self.most)) }
@@ -847,6 +885,34 @@ struct TitleLookup {
         guard let known, known.server == account.server, let id = found.first.map({ $0.showId ?? $0.id }) else { return nil }
         return [("what's being watched", known.watching), ("the downloads", known.downloads), ("Upcoming", known.upcoming), ("the favourites", known.favourites)]
             .first { $0.1.contains { $0.id == id } }?.0
+    }
+
+    /**
+     * The first made of a name, or those made since. The oldest show is the original, but the oldest film can be a stranger, as
+     * the Scream of 1981 is, so it's the original only where it's a series' first too, or the only one; else they're a choice.
+     */
+    private func versions(for asked: VersionRequest) async throws -> [LibraryTitle] {
+        // Servers tell shows of a name apart in it: The Office (US), Battlestar Galactica (2003).
+        let bare = { (name: String) in
+            Self.plain(Self.withoutThe(name.replacingOccurrences(of: "\\s*\\((?:\\d{4}|[A-Z]{2})\\)$", with: "", options: .regularExpression)))
+        }
+        let wanted = bare(asked.title)
+        let found = try await search(asked.title, asked.kind.map { [$0] } ?? [.film, .show])
+            .filter { bare($0.name) == wanted && $0.year != nil && Self.isOut($0) && !$0.isExtra }
+            .sorted { ($0.year ?? 0) < ($1.year ?? 0) }
+        let films = found.filter { !$0.isShow }, shows = found.filter(\.isShow)
+        guard asked.isOriginal else {
+            var again = (films.dropFirst() + shows.dropFirst()).sorted { ($0.year ?? 0) < ($1.year ?? 0) }
+            // A show made of a film, or a film of a show: the Fargo reboot.
+            if again.isEmpty, let first = found.first { again = found.filter { $0.year != first.year } }
+            return Array(again.suffix(Self.most))
+        }
+        var original = films
+        if films.count > 1 {
+            let series = try await self.films(ofSeries: asked.title)
+            if Self.isSeries(asked.title, in: series), Self.order(of: asked.title, in: series).first?.id == films[0].id { original = [films[0]] }
+        }
+        return Array((shows.prefix(1) + original).prefix(Self.most))
     }
 
     /// The film asked for in a series. More than one where it isn't sure, for the person to pick.
@@ -1171,7 +1237,7 @@ struct TitleLookup {
         var manner: [String] = []
         if let asked = PlaylistRequest(words) { return asked.shuffled ? "a playlist, shuffled" : "a playlist" }
         if let asked = EpisodeRequest(words) { manner.append(asked.manner) }
-        if let asked = SequelRequest(words) {
+        if let asked = VersionRequest(words) { manner.append(asked.isOriginal ? "the original" : "a remake") } else if let asked = SequelRequest(words) {
             let which = switch asked.pick {
             case .number(let number): "number \(number) of a series"
             case .last(let back): back == 1 ? "the latest of a series" : "the latest of a series but \(back - 1)"
@@ -1191,6 +1257,7 @@ struct TitleLookup {
         let words = said.trimmingCharacters(in: .whitespacesAndNewlines)
         if !called(words, in: found).isEmpty { return words }
         if let asked = EpisodeRequest(words) { return asked.show }
+        if let asked = VersionRequest(words) { return asked.title }
         if let asked = SequelRequest(words) { return asked.series }
         return splitKind(words)?.rest ?? words
     }
