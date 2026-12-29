@@ -62,11 +62,14 @@ enum AppLog {
         return formatter
     }()
 
+    /// The time as this log's lines have it, for the video engine's to be read beside them.
+    static var now: String { formatter.string(from: Date()) }
+
     static func info(_ tag: String, _ message: String) { write("I", tag, message) }
     static func warn(_ tag: String, _ message: String) { write("W", tag, message) }
 
     private static func write(_ level: String, _ tag: String, _ message: String) {
-        let line = "\(formatter.string(from: Date())) \(level) \(tag): \(message)"
+        let line = "\(now) \(level) \(tag): \(message)"
         NSLog("%@", line)
         lock.lock()
         lines.append(line)

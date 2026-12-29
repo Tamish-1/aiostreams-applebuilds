@@ -505,7 +505,7 @@ final class RootViewController: UIViewController, @preconcurrency RendererViewLi
         bridge.send(message)
     }
 
-    /// The app, the device and its screen, the player's state and the recent log, for a problem report.
+    /// The app, the device and its screen, the player's state and the recent logs, for a problem report.
     private func diagnostics(web: String?, server: String?) -> String {
         [
             "App: AIOStreams iOS \(AppInfo.version)",
@@ -517,6 +517,8 @@ final class RootViewController: UIViewController, @preconcurrency RendererViewLi
             player.diagnostics,
             "",
             AppLog.recent,
+            "",
+            VideoEngineLog.report,
             "",
             "Stream engine log:",
             EngineHost.recentLog.joined(separator: "\n"),

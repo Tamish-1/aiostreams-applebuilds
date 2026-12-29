@@ -20,6 +20,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         AppLog.info("app", "started \(AppInfo.version) on \(AppInfo.deviceModel) iOS \(UIDevice.current.systemVersion)")
         // The last run's crash, before the page starts and the renderer's log moves on.
         Crashes.start()
+        // The video engine's log, from its first line.
+        VideoEngineLog.start()
         // The subtitle font file kept at an earlier launch, which iOS forgot as the app quit.
         SubtitleFont.shared.restore()
         // Set before launch ends, so a tap that launched the app reaches it too.

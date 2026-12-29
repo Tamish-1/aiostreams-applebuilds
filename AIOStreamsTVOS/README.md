@@ -271,7 +271,8 @@ in the app menu. The last 10 stalls across videos are also listed apart from the
 log, with the time and the video, so its audio and loading lines can't push them out. Once a video
 stops, ends or fails, the report keeps it as **Last video**: its name, how it ended and where, its
 tracks, route, playback health and stalls as they stood then. It shows while nothing plays, and stays
-until another video stops or the app quits. The engine's log itself keeps only its last 20 audio and loading lines. The source is read over one held connection by default (AetherEngine's
+until another video stops or the app quits. The engine's log itself keeps only its last 20 audio and loading lines. Which of its lines are
+kept is in `Shared/EngineLines.swift`, for the iPhone and iPad app's problem report too. The source is read over one held connection by default (AetherEngine's
 `heldSourceConnection`, HTTP/1.1 only), rather than ranged requests that start again at least
 every 128 MB, every dozen seconds of a remux. Either way, a connection that runs below the video's
 average rate for 8 seconds while the player waits on it is replaced by a new one (three in a row,

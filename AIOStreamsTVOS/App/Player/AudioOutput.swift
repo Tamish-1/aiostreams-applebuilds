@@ -288,31 +288,8 @@ enum EngineLogBook {
     private static let lock = NSLock()
     private static var audio: [String] = []
     private static let kept = 20
-    /// `passthrough` keeps the engine's `[Passthrough]` lines (the MAT detour, the eight-channel check, `output ready`
-    /// with the rate and channels it got), which name no other word here.
-    private static let audioWords = ["atmos", "eac3", "e-ac-3", "joc", "truehd", "audio", "mat ", "apac", "bridge", "spatial",
-                                     "passthrough"]
-    /// DTS, the audio format (`dts`, `dts-hd`, `dts:x`), but not a packet's decode time (`dts: 48247200`,
-    /// `dts=41040000`): FFmpeg's muxer warnings, one a second on some channels, filled the audio and
-    /// loading lines with it, and pushed the player's out.
-    private static let dtsFormat = try! NSRegularExpression(pattern: #"dts(?!\s*[:=]?\s*-?[0-9])"#)
-    private static func isAudioLine(_ lower: String) -> Bool {
-        audioWords.contains(where: { lower.contains($0) })
-            || dtsFormat.firstMatch(in: lower, range: NSRange(lower.startIndex..., in: lower)) != nil
-    }
-    /// The lines that say which way a video went and why it failed: the probe, the HLS reroutes
-    /// (AE#154 and AE#246 to AVPlayer, AE#363 and AE#678 to the engine's live reader) and AVPlayer giving up.
-    /// Also an added subtitle that failed: the engine's sidecar fetch and decode (AE#984's whole-body GET
-    /// since engine 7.59) says why only here, and the app's own `[subtitles]` lines say what was added.
-    private static let loadWords = ["probe failed", "ae#154", "ae#246", "ae#363", "ae#678", "failedtoplaytoend",
-                                    "hls playlist body", "[player]", "[subtitles]", "sidecar decode failed", "ae#984",
-                                    Self.producerSlowWords]
-    /// The engine's AE#850 line only: "pump qos: utility produced at 0.42x real time, below 1.00x, staying
-    /// userInitiated for this session". Its everyday `pump qos -> utility` and `-> userInitiated` lines are
-    /// the producer relaxing once it's far ahead, a sign it keeps up, and must not count.
-    private static let producerSlowWords = "staying userinitiated for this session"
     /// When the engine last said its segment producer ran below real time at its lower priority
-    /// (`producerSlowWords`, AE#850): a session too heavy for the Apple TV, such as a 4K
+    /// (`EngineLines`, AE#850): a session too heavy for the Apple TV, such as a 4K
     /// remux with its Atmos objects rendered, which the stall verdict names.
     private static var producerSlowAt: Date?
 
@@ -330,8 +307,6 @@ enum EngineLogBook {
      * started, re-anchored, holding, yielded, failed), each drain outcome (`#357 subtitle-delivery`:
      * packets found, cues, held), how far the track is read (`#250 subtitle-resolution`), and the pick.
      */
-    private static let subtitleWords = ["#151 forward prefetch", "#357 subtitle-delivery", "#250 subtitle-resolution",
-                                        "packet-store drainer", "subtitle drain", "#416", "#100 ", "[subtitles]"]
     private static var subtitles: [String] = []
     private static let keptSubtitles = 30
 
@@ -340,33 +315,22 @@ enum EngineLogBook {
      * taken:` / `not taken (...)`), its timing per stage against the frame budget, and a dropped super resolution
      * or a disable. They said nothing in the audio and loading lines, which the memprobe fills every 30 s.
      */
-    private static let upscaleWords = ["[upscale]", "[player] upscaling"]
     private static var upscaling: [String] = []
     private static let keptUpscaling = 40
-
-    /// Every 30 s, so they'd fill the audio lines on their own; they say nothing a stall needs.
-    private static let noiseWords = ["bed levels"]
 
     /// The engine calls the handler from its own threads, so this keeps no main-thread state.
     static func install() {
         EngineLog.handler = { line in
             NSLog("[aether] %@", line)
-            let lower = line.lowercased()
-            if lower.contains(producerSlowWords) {
+            let about = EngineLines.about(line)
+            if about.slowProducer {
                 lock.lock()
                 producerSlowAt = Date()
                 lock.unlock()
             }
-            if upscaleWords.contains(where: { lower.contains($0) }) { keepUpscaling(line) }
-            if subtitleWords.contains(where: { lower.contains($0) }) {
-                keepSubtitle(line)
-            } else if lower.contains("memprobe"), let tail = line.range(of: "subCues=") {
-                // The subtitle half of the memprobe (cues, the video reader's window and the forward
-                // reader's, `pref…` and `prefetch=`), which the 400 characters kept below cut off.
-                keepSubtitle("[AetherEngine] memprobe " + line[tail.lowerBound...])
-            }
-            guard !noiseWords.contains(where: { lower.contains($0) }),
-                  isAudioLine(lower) || loadWords.contains(where: { lower.contains($0) }) else { return }
+            if about.upscaling { keepUpscaling(line) }
+            if let subtitle = about.subtitle { keepSubtitle(subtitle) }
+            guard about.audioOrLoading else { return }
             RunLog.write(line)
             keep(line)
         }

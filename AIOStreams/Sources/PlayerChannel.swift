@@ -434,7 +434,8 @@ final class PlayerChannel {
                 if buffering, self.hasMedia, self.engine.hasFirstFrameReadyForDisplay, !self.engine.isSeeking,
                    self.engine.state == .playing || self.engine.state == .paused {
                     self.health.stalled(position: self.engine.currentTime + self.archiveOffset,
-                                        softwareRoute: self.engine.videoRoute == .software, producerSlow: false,
+                                        softwareRoute: self.engine.videoRoute == .software,
+                                        producerSlow: VideoEngineLog.producerSlow(since: self.health.startedAt),
                                         objectAudio: self.engine.liveTelemetry?.objectAudio != nil)
                 }
             }
