@@ -379,6 +379,9 @@ final class DownloadQueue: NSObject {
         !saved.wifiOnly || saved.cellular.contains(id)
     }
 
+    /// Mobile data, a hotspot or Low Data Mode, or not known yet: the player reads less ahead there.
+    var sparesData: Bool { !networkKnown || expensive }
+
     private func networkChanged(expensive costly: Bool, metered: Bool) {
         let first = !networkKnown
         networkKnown = true
