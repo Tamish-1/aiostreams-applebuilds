@@ -21,48 +21,40 @@ private func lookup() throws -> TitleLookup {
     return TitleLookup(account: account)
 }
 
-private func find(_ said: String, _ kinds: [TitleLookup.Kind]) async throws -> [LibraryTitle] {
-    let titles = try await lookup().titles(named: said, of: kinds)
-    // Not what was asked for, which is the person's own.
-    AppLog.info("siri", "looked for \(kinds.map(\.rawValue).joined(separator: " and ")): \(titles.count) found")
-    return titles
-}
-
-#if os(tvOS)
 /**
- * One answer for each thing said, or none. With several, tvOS 27.3's Siri shows them in a row of its own, whose Play opens
- * Apple's TV app on "bad request" rather than run `PlayInAppIntent`; so where there are several, Siri gets one that opens
- * the app's Search on them. Each kind's query asks, all at once, so an answer is kept for a moment.
+ * What each thing said can mean. Siri asks each kind's query, all at once, and each gives its own, so an answer is kept
+ * for a moment.
+ *
+ * The Apple TV gives one answer or none. With several, tvOS 27.3's Siri shows them in a row of its own, whose Play opens
+ * Apple's TV app on "bad request" rather than run `PlayInAppIntent`; so there Siri gets one that opens the app's Search.
  */
-private actor Choices {
-    static let shared = Choices()
+private actor Answers {
+    static let shared = Answers()
     private var said = ""
     private var asked = Date.distantPast
-    private var task: Task<TitleLookup.Choice, Error>?
+    private var task: Task<[LibraryTitle], Error>?
 
-    func choice(for words: String) async throws -> TitleLookup.Choice {
+    func all(for words: String) async throws -> [LibraryTitle] {
         if let task, said == words, Date().timeIntervalSince(asked) < 20 { return try await task.value }
         let new = Task {
-            let choice = try await lookup().choice(for: words)
+            let found = try await lookup().matches(for: words)
             // Not what was asked for, which is the person's own.
-            switch choice {
-            case .title(let title): AppLog.info("siri", "found the \(title.isEpisode ? "episode" : title.isShow ? "show" : "film")")
-            case .search: AppLog.info("siri", "several found: the app's Search has them")
-            case .nothing: AppLog.info("siri", "0 found")
-            }
-            return choice
+            let kinds = found.map { $0.isChannel ? "channel" : $0.isEpisode ? "episode" : $0.isShow ? "show" : "film" }
+            AppLog.info("siri", "\(found.count) found\(kinds.isEmpty ? "" : ": " + kinds.joined(separator: ", "))")
+            return found
         }
         (said, asked, task) = (words, Date(), new)
         return try await new.value
     }
 }
-#endif
 
-private func findEpisodes(_ said: String) async throws -> [LibraryTitle] {
-    guard let asked = EpisodeRequest(said) else { return [] }
-    let found = try await lookup().episodes(for: asked)
-    AppLog.info("siri", "looked for \(asked.episode == nil ? "a season" : "an episode"): \(found.count) found")
-    return found
+@available(iOS 27.3, tvOS 27.3, *)
+private func answers(_ said: String) async throws -> [SiriVideo] {
+    let found = try await Answers.shared.all(for: said)
+    #if os(tvOS)
+    if found.count > 1 { return [.movie(SiriMovie(search: TitleLookup.searchWords(for: said, found: found)))] }
+    #endif
+    return found.map { $0.isEpisode ? .episode(SiriEpisode($0)) : $0.isShow ? .show(SiriShow($0)) : .movie(SiriMovie($0)) }
 }
 
 // MARK: - What the schemas are made of
@@ -150,7 +142,8 @@ struct SiriMovie {
     static let defaultQuery = SiriMovieQuery()
 
     let id: String
-    let year: Int?
+    /// Its year; for a live channel, which the schemas have nothing for, its number.
+    let detail: String?
 
     var title: String
     var description: String?
@@ -164,14 +157,14 @@ struct SiriMovie {
 
     var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(
-            title: "\(title)", subtitle: year.map { "\(String($0))" }, image: images.first.map { .init(url: $0.url) }
+            title: "\(title)", subtitle: detail.map { "\($0)" }, image: images.first.map { .init(url: $0.url) }
         )
     }
 
     /// Stands for the app's Search with these words (`TitleLookup.searchLink`).
     init(search words: String) {
         id = TitleLookup.searchId(words)
-        year = nil
+        detail = nil
         title = words
         description = nil
         genres = []
@@ -185,7 +178,7 @@ struct SiriMovie {
 
     init(_ found: LibraryTitle) {
         id = found.id
-        year = found.year
+        detail = found.isChannel ? found.channelNumber.map { "Live TV \($0)" } ?? "Live TV" : found.year.map(String.init)
         title = found.name
         description = found.overview
         genres = found.genres
@@ -207,15 +200,7 @@ struct SiriMovieQuery: EntityStringQuery {
     }
 
     func entities(matching string: String) async throws -> [SiriMovie] {
-        #if os(tvOS)
-        switch try await Choices.shared.choice(for: string) {
-        case .title(let title) where !title.isShow && !title.isEpisode: return [SiriMovie(title)]
-        case .search(let words): return [SiriMovie(search: words)]
-        default: return []
-        }
-        #else
-        return try await find(string, [.film]).map(SiriMovie.init)
-        #endif
+        try await answers(string).compactMap { if case .movie(let movie) = $0 { movie } else { nil } }
     }
 }
 
@@ -283,12 +268,7 @@ struct SiriShowQuery: EntityStringQuery {
     }
 
     func entities(matching string: String) async throws -> [SiriShow] {
-        #if os(tvOS)
-        if case .title(let title) = try await Choices.shared.choice(for: string), title.isShow { return [SiriShow(title)] }
-        return []
-        #else
-        return try await find(string, [.show]).map(SiriShow.init)
-        #endif
+        try await answers(string).compactMap { if case .show(let show) = $0 { show } else { nil } }
     }
 }
 
@@ -347,13 +327,8 @@ struct SiriSeasonQuery: EntityStringQuery {
     }
 
     func entities(matching string: String) async throws -> [SiriSeason] {
-        #if os(tvOS)
-        // The episode to go on with there, from `SiriEpisodeQuery`.
-        return []
-        #else
-        guard let asked = EpisodeRequest(string), asked.episode == nil, let number = asked.season else { return [] }
-        return try await lookup().shows(named: asked.show).map { SiriSeason(show: SiriShow($0), number: number) }
-        #endif
+        // A season said is the episode to go on with, from `SiriEpisodeQuery`.
+        []
     }
 }
 
@@ -407,13 +382,7 @@ struct SiriEpisodeQuery: EntityStringQuery {
     }
 
     func entities(matching string: String) async throws -> [SiriEpisode] {
-        #if os(tvOS)
-        if case .title(let title) = try await Choices.shared.choice(for: string), title.isEpisode { return [SiriEpisode(title)] }
-        return []
-        #else
-        guard EpisodeRequest(string)?.episode != nil else { return [] }
-        return try await findEpisodes(string).map(SiriEpisode.init)
-        #endif
+        try await answers(string).compactMap { if case .episode(let episode) = $0 { episode } else { nil } }
     }
 }
 
@@ -433,19 +402,7 @@ enum SiriVideo {
 struct SiriVideoQuery: IntentValueQuery {
     func values(for input: VideoSearch) async throws -> [SiriVideo] {
         guard case .searchQuery(let said) = input.criteria else { return [] }
-        #if os(tvOS)
-        switch try await Choices.shared.choice(for: said) {
-        case .title(let title) where title.isEpisode: return [.episode(SiriEpisode(title))]
-        case .title(let title): return [title.isShow ? .show(SiriShow(title)) : .movie(SiriMovie(title))]
-        case .search(let words): return [.movie(SiriMovie(search: words))]
-        case .nothing: return []
-        }
-        #else
-        // A season is the episode to go on with, as `PlayInAppIntent` plays it.
-        let episodes = try await findEpisodes(said)
-        if !episodes.isEmpty { return episodes.map { .episode(SiriEpisode($0)) } }
-        return try await find(said, [.film, .show]).map { $0.isShow ? .show(SiriShow($0)) : .movie(SiriMovie($0)) }
-        #endif
+        return try await answers(said)
     }
 }
 

@@ -720,6 +720,44 @@ index 4d0a415c4..b8fb0c4cc 100644
          <React.Fragment key={i}>
            <dt className="text-white/60">{label}</dt>
            <dd>{value}</dd>
+diff --git a/packages/web/src/app/search/page.tsx b/packages/web/src/app/search/page.tsx
+index ef4929360..6d97125ee 100644
+--- a/packages/web/src/app/search/page.tsx
++++ b/packages/web/src/app/search/page.tsx
+@@ -62,6 +62,15 @@ function nameWords(text: string): string[] {
+   );
+ }
+ 
++/** "Channel 7", "channel ABC" and "ABC channel" find what the channels are listed as: 7 and ABC (AIOStreams for iOS). */
++const channelTerm = (query: string) =>
++  /^channel\s+(?:number\s+)?(\S.*)$/i.exec(query)?.[1] ??
++  /^(.*\S)\s+channel$/i.exec(query)?.[1] ??
++  query;
++
++/** A channel's number, where nothing else is searched for by one character. */
++const isDigit = (query: string) => /^\d$/.test(query);
++
+ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+   const { client, user } = useSession();
+   const [term, setTerm] = React.useState(initialTerm);
+@@ -83,7 +92,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+   const shows = useSearch(query, 'Series', !combine);
+   const people = useSearch(query, 'Person');
+   const live = useLiveTvShown();
+-  const channels = useSearch(query, 'TvChannel', live);
++  const channels = useSearch(channelTerm(query), 'TvChannel', live);
+   // A server's own library also finds these, where catalogs list none.
+   const { stock } = useServerInfo();
+   const collections = useSearch(query, 'BoxSet', stock);
+@@ -124,7 +133,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+       ? (suggestions.data?.SearchHints ?? [])
+       : [];
+   useKeyboardCompletions(hints.map((h) => h.Name ?? '').filter(Boolean));
+-  const searching = query.length >= 2;
++  const searching = query.length >= 2 || isDigit(query);
+   // The kinds answer at different speeds, so a row never shows the last term.
+   const movieItems = movies.isPlaceholderData ? [] : (movies.data?.Items ?? []);
+   const showItems = shows.isPlaceholderData ? [] : (shows.data?.Items ?? []);
 diff --git a/packages/web/src/app/settings/about.tsx b/packages/web/src/app/settings/about.tsx
 index dbf77ce29..800f3c0c0 100644
 --- a/packages/web/src/app/settings/about.tsx
@@ -3916,6 +3954,22 @@ index 0bdb08c47..0afef3806 100644
      frameRate: video.frameRate.read(),
      tunneling: video.tunneling.read(),
      gpuSubtitles: video.gpuSubtitles.read(),
+diff --git a/packages/web/src/lib/jellyfin/queries.ts b/packages/web/src/lib/jellyfin/queries.ts
+index d8f1faa32..05eb2036d 100644
+--- a/packages/web/src/lib/jellyfin/queries.ts
++++ b/packages/web/src/lib/jellyfin/queries.ts
+@@ -375,7 +375,10 @@ export function useSearch(
+         IncludeItemTypes: types,
+         Limit: 48,
+       }),
+-    enabled: enabled && term.length >= 2,
++    enabled:
++      enabled &&
++      // A channel's number can be one digit (AIOStreams for iOS).
++      (term.length >= 2 || (types === 'TvChannel' && /^\d$/.test(term))),
+     placeholderData: keepPreviousData,
+   });
+ }
 diff --git a/packages/web/src/lib/party/playback.ts b/packages/web/src/lib/party/playback.ts
 index a44eb5108..6cfe8d108 100644
 --- a/packages/web/src/lib/party/playback.ts

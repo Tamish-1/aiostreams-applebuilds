@@ -27,6 +27,7 @@ struct LibraryTitle: Equatable {
     let name: String
     let isShow: Bool
     let isEpisode: Bool
+    let isChannel: Bool
     let year: Int?
     let overview: String?
     let genres: [String]
@@ -42,6 +43,9 @@ struct LibraryTitle: Equatable {
     let episode: Int?
     let showId: String?
     let showName: String?
+    /// A live channel's, as its list numbers it.
+    let channelNumber: String?
+    let favourite: Bool
 
     init?(_ item: [String: Any], server: String) {
         guard let id = item["Id"] as? String, !id.isEmpty, let name = item["Name"] as? String, !name.isEmpty else { return nil }
@@ -49,6 +53,9 @@ struct LibraryTitle: Equatable {
         self.name = name
         isShow = item["Type"] as? String == "Series"
         isEpisode = item["Type"] as? String == "Episode"
+        isChannel = item["Type"] as? String == "TvChannel"
+        channelNumber = item["ChannelNumber"] as? String
+        favourite = ((item["UserData"] as? [String: Any])?["IsFavorite"] as? NSNumber)?.boolValue ?? false
         year = (item["ProductionYear"] as? NSNumber)?.intValue
         overview = (item["Overview"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         genres = item["Genres"] as? [String] ?? []
@@ -86,7 +93,7 @@ struct EpisodeRequest: Equatable {
     /// Nil for a whole season.
     let episode: Int?
 
-    private static let words = [
+    static let words = [
         "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen",
         "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
     ]
@@ -131,9 +138,34 @@ struct EpisodeRequest: Equatable {
     }
 }
 
+/// "Channel 7", "channel ABC" and "ABC channel", taken apart.
+struct ChannelRequest: Equatable {
+    /// A number or a name.
+    let channel: String
+    let isNumber: Bool
+
+    init?(_ said: String) {
+        let words = said.split(separator: " ").map(String.init).filter { !$0.isEmpty }
+        let lower = words.map { $0.lowercased() }
+        let from = lower.first == "the" ? 1 : 0
+        guard words.count - from >= 2 else { return nil }
+        let rest: [String]
+        if lower[from] == "channel" {
+            rest = Array(words[(from + (lower[from + 1] == "number" ? 2 : 1))...])
+        } else if lower.last == "channel" {
+            rest = Array(words[from..<(words.count - 1)])
+        } else { return nil }
+        guard !rest.isEmpty else { return nil }
+        let name = rest.joined(separator: " ")
+        let number = rest.count == 1 ? EpisodeRequest.words.firstIndex(of: name.lowercased()).map { String($0 + 1) } ?? name : name
+        isNumber = number.range(of: "^\\d+([.-]\\d+)?$", options: .regularExpression) != nil
+        channel = isNumber ? number : name
+    }
+}
+
 /// Finds titles on the signed-in server for Siri, as the page's Search does.
 struct TitleLookup {
-    enum Kind: String { case film = "Movie", show = "Series" }
+    enum Kind: String { case film = "Movie", show = "Series", channel = "TvChannel" }
 
     /// Siri gives up on more, which it takes in one at a time with their posters.
     static let most = 4
@@ -216,25 +248,75 @@ struct TitleLookup {
         season.first { !$0.watched } ?? season.first
     }
 
-    /// What was said, as the one thing it names or the words to search the app for.
-    enum Choice {
-        case title(LibraryTitle)
-        case search(String)
-        case nothing
+    /// Everything that what was said can mean, a few at most: a film, a show, an episode or a live channel.
+    func matches(for said: String) async throws -> [LibraryTitle] {
+        let name = said.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let asked = EpisodeRequest(name) {
+            let found = try await episodes(for: asked)
+            return found.isEmpty ? try await titles(named: name, of: [.film]) : Array(found.prefix(Self.most))
+        }
+        // At once, so a channel list doesn't hold a film up; and a server without one, or a slow one, only has none.
+        async let live = try? channels(named: name)
+        let named = try await all(named: name, of: [.film, .show])
+        let (channel, sure) = await live ?? (nil, false)
+        let exact = Self.called(name, in: named)
+        guard let channel else {
+            // A channel that isn't there isn't whatever else the server finds, but may be a title: Channel Zero.
+            return Array((ChannelRequest(name) == nil ? named : exact).prefix(Self.most))
+        }
+        // "Channel 7", and a network's name: films are called ABC and Fox too, though not many ask for those.
+        if sure || (exact.isEmpty && Self.splitKind(name) == nil) || Self.isNetwork(name) { return [channel] }
+        return exact.isEmpty ? Array(named.prefix(Self.most)) : Array((exact + [channel]).prefix(Self.most))
     }
 
-    /// For the Apple TV, whose Siri can't play what's picked from several: the app's Search has them instead.
-    func choice(for said: String) async throws -> Choice {
-        if let asked = EpisodeRequest(said) {
-            let found = try await episodes(for: asked)
-            if !found.isEmpty { return found.count == 1 ? .title(found[0]) : .search(asked.show) }
-        }
-        let found = try await titles(named: said, of: [.film, .show])
-        if found.isEmpty { return .nothing }
-        if found.count == 1 { return .title(found[0]) }
-        // Search takes a title alone, without "the movie".
+    /// The channel of that name or number, and whether a channel was asked for in so many words.
+    func channels(named name: String) async throws -> (LibraryTitle?, sure: Bool) {
+        let asked = ChannelRequest(name)
+        // One that is called that comes first: Channel 4, Disney Channel.
+        async let byName = search(name, [.channel])
+        let other = asked == nil ? [] : try await search(asked!.channel, [.channel])
+        let found = try await byName
+        if let one = Self.best(of: found.filter { Self.isChannel($0, called: name) }) { return (one, asked != nil) }
+        guard let asked else { return (nil, false) }
+        let meant = asked.isNumber
+            ? other.filter { $0.channelNumber == asked.channel }
+            : other.filter { Self.isChannel($0, called: asked.channel) }
+        return (Self.best(of: meant), true)
+    }
+
+    /// Of the same channel listed more than once, as in HD and 4K: a favourite, else the first.
+    private static func best(of channels: [LibraryTitle]) -> LibraryTitle? {
+        channels.first { $0.favourite } ?? channels.first
+    }
+
+    /// As it's listed, or without what lists put around a name: "US: ABC HD" is ABC.
+    static func isChannel(_ channel: LibraryTitle, called name: String) -> Bool {
+        let wanted = plain(name)
+        guard !wanted.isEmpty else { return false }
+        if plain(channel.name) == wanted { return true }
+        var bare = channel.name.replacingOccurrences(
+            of: "^\\s*(?:[\\[(|]\\s*[A-Za-z]{2,3}\\s*[\\])|]|[A-Za-z]{2,3}\\s*[:|]|[A-Z]{2,3}\\s+[-–]\\s)\\s*", with: "", options: .regularExpression)
+        bare = bare.replacingOccurrences(
+            of: "(?i)[\\[(]?\\b(?:fhd|uhd|hd|sd|4k|8k|hevc|h\\.?26[45]|raw|1080[pi]|720p|2160p|50 ?fps|60 ?fps)\\b[\\])]?", with: " ",
+            options: .regularExpression)
+        return plain(bare) == wanted
+    }
+
+    private static let networks: Set<String> = [
+        "abc", "nbc", "cbs", "fox", "pbs", "cw", "cnn", "msnbc", "cnbc", "espn", "tnt", "tbs", "hbo", "amc", "usa", "fx", "tlc", "mtv",
+        "bet", "bravo", "syfy", "showtime", "starz", "bbc", "itv", "sky", "dazn", "cbc", "ctv", "tsn", "tf1", "rtl", "zdf", "ard", "rai",
+    ]
+
+    /// By its first word, as "ESPN 2" and "Fox News"; it's asked only of a name some channel has.
+    private static func isNetwork(_ name: String) -> Bool {
+        withoutThe(name).lowercased().split(separator: " ").first.map { networks.contains(String($0)) } ?? false
+    }
+
+    /// The words to search the app for where several are meant: a title alone, without "the movie".
+    static func searchWords(for said: String, found: [LibraryTitle]) -> String {
         let words = said.trimmingCharacters(in: .whitespacesAndNewlines)
-        return .search(Self.called(words, in: found).isEmpty ? Self.splitKind(words)?.rest ?? words : words)
+        if let asked = EpisodeRequest(words) { return asked.show }
+        return called(words, in: found).isEmpty ? splitKind(words)?.rest ?? words : words
     }
 
     /// The id of what stands for those words, as Siri asks for one.
@@ -268,7 +350,7 @@ struct TitleLookup {
     private func search(_ name: String, _ kinds: [Kind]) async throws -> [LibraryTitle] {
         try await items("/Items", [
             "SearchTerm": name, "Recursive": "true", "IncludeItemTypes": kinds.map(\.rawValue).joined(separator: ","),
-            "Limit": "24", "Fields": Self.fields,
+            "Limit": kinds == [.channel] ? "100" : "24", "Fields": Self.fields,
         ])
     }
 

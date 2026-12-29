@@ -791,12 +791,15 @@ again.
 ### Siri
 
 "Play Dune in AIOStreams", to the Siri Remote, plays a film from where it stopped, a show's next episode, or the season or
-episode asked for, from tvOS 27.3 with Siri AI on. It's Apple's video schemas (`Shared/SiriPlay.swift` in the repository's
+episode asked for, or a live channel by its name or number, from tvOS 27.3 with Siri AI on. It's Apple's video schemas (`Shared/SiriPlay.swift` in the repository's
 root, which the iPhone and iPad app has too). The app looks titles up on the signed-in server itself
 (`Shared/TitleLookup.swift`), with the account the page gives it (`patches/web/0208`), kept in the keychain, and opens
 what's found as a link, as a Top Shelf title does. Where several titles fit, the app's Search opens on them: Siri's own row of
 them on tvOS 27.3 opens Apple's TV app on "bad request" instead of playing the one picked. It's built with Xcode 27.3 or later; the app builds without it on an
 earlier one (`scripts/siri-play.sh`).
+
+"Search AIOStreams for ABC" opens the app's Search on the words, where Siri gives them to it (`SearchInAppIntent`), and Search
+takes "channel 7" for the channel of that number (`patches/web/0209`).
 
 ### Memory
 
