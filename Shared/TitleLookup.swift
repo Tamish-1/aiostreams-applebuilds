@@ -984,7 +984,9 @@ struct TitleLookup {
     /// What a film's name has after its series'; nil for one of another name.
     static func part(of film: String, in series: String) -> SeriesPart? {
         let words = { (text: String) in
+            // A dash on its own is a colon: Mission: Impossible - Fallout.
             text.replacingOccurrences(of: "&", with: " and ").replacingOccurrences(of: ":", with: " : ")
+                .replacingOccurrences(of: "\\s[-–—]\\s", with: " : ", options: .regularExpression)
                 .split { $0.isWhitespace || $0 == "-" || $0 == "–" }.map(String.init)
                 .filter { $0.lowercased() != "the" && ($0 == ":" || !plain($0).isEmpty) }
         }
