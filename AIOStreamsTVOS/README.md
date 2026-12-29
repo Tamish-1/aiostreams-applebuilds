@@ -360,6 +360,8 @@ What changed from the WebKit builds, on this branch:
   played from its start shows its channel and times there too.
 - **The player's top bar shows a logo** (`patches/web/0203-tvos-the-player-shows-the-logo.patch`), the film's, show's or
   channel's, in place of the title, which stays where there's no logo or it doesn't load.
+- **The statistics start below the logo** (`patches/web/0207-tvos-the-statistics-start-below-the-logo.patch`) or title,
+  whatever size it or custom CSS makes it, so it never covers their first lines.
 - **An info button in the player** (`patches/web/0204-tvos-an-info-button-shows-the-pause-screen.patch`) shows what the
   pause screen does as the video plays on, for a channel the programme on screen, behind live too. It stays until Back,
   or until a key brings the controls up. Words a theme adds to the pause screen, as "Paused", are left out meanwhile

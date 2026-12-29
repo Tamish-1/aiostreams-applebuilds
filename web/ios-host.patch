@@ -676,10 +676,18 @@ index 7b0049d54..327739fac 100644
 +  );
 +}
 diff --git a/packages/web/src/app/player/page.tsx b/packages/web/src/app/player/page.tsx
-index 4d0a415c4..dd6837a45 100644
+index 4d0a415c4..b8fb0c4cc 100644
 --- a/packages/web/src/app/player/page.tsx
 +++ b/packages/web/src/app/player/page.tsx
-@@ -1016,7 +1016,9 @@ function Player({
+@@ -55,6 +55,7 @@ import {
+   usePlayerFullscreen,
+ } from '@/lib/playback/fullscreen';
+ import { usePlayer } from '@/lib/playback/use-player';
++import { useBelowTitle } from '@/features/player/below-title';
+ import type { EngineFactory, StatsRow } from '@/lib/playback/engine';
+ import { videoEngine } from '@/lib/playback/video';
+ import { playsWithWebGpu } from '@/lib/playback/player-choice';
+@@ -1016,7 +1017,9 @@ function Player({
      onLiveFailed: playlistItemId ? undefined : nextLiveVersion,
      onFailover: playlistItemId ? undefined : nextVersion,
      stream: engine?.stream,
@@ -690,6 +698,28 @@ index 4d0a415c4..dd6837a45 100644
      prefs,
      subtitleStyle,
      launched,
+@@ -1396,12 +1399,20 @@ function PageSubtitle({
+ function PlayerStats({ rows }: { rows: Live<StatsRow[] | undefined> }) {
+   const shown = useLive(rows);
+   if (!shown?.length) return null;
++  return <StatsPanel rows={shown} />;
++}
++
++function StatsPanel({ rows }: { rows: StatsRow[] }) {
++  const panel = React.useRef<HTMLDListElement>(null);
++  const down = useBelowTitle(panel);
+   return (
+     <dl
++      ref={panel}
+       data-ui="player-stats"
++      style={{ marginTop: down || undefined }}
+       className="pointer-events-none fixed start-[calc(1rem+env(safe-area-inset-left))] top-[calc(4.5rem+env(safe-area-inset-top))] grid max-w-[calc(100vw-2rem)] grid-cols-[auto_1fr] gap-x-3 rounded-lg bg-black/60 px-3 py-2 font-mono text-xs leading-relaxed text-white/90"
+     >
+-      {shown.map(({ label, value }, i) => (
++      {rows.map(({ label, value }, i) => (
+         <React.Fragment key={i}>
+           <dt className="text-white/60">{label}</dt>
+           <dd>{value}</dd>
 diff --git a/packages/web/src/app/settings/about.tsx b/packages/web/src/app/settings/about.tsx
 index dbf77ce29..800f3c0c0 100644
 --- a/packages/web/src/app/settings/about.tsx
@@ -1621,6 +1651,54 @@ index d2c708fc6..aa635b0b9 100644
  /** The days the server's guide covers, back as far as channels keep programmes. */
  export function useGuideRange() {
    const { client } = useSession();
+diff --git a/packages/web/src/features/player/below-title.ts b/packages/web/src/features/player/below-title.ts
+new file mode 100644
+index 000000000..2f0c779fe
+--- /dev/null
++++ b/packages/web/src/features/player/below-title.ts
+@@ -0,0 +1,42 @@
++import React from 'react';
++
++/** Between the title and what is moved below it, in pixels. */
++const GAP = 8;
++
++/**
++ * How far the statistics move down for the player's title, or its logo, not to cover them. It's
++ * measured, as a logo and custom CSS make the title any size, and holds while the controls are
++ * hidden, so the statistics stay where they are as those come and go (iOS app).
++ */
++export function useBelowTitle(panel: React.RefObject<HTMLElement | null>) {
++  const [down, setDown] = React.useState(0);
++  const measure = React.useCallback(() => {
++    const own = panel.current?.getBoundingClientRect();
++    if (!own?.width) return;
++    setDown((moved) => {
++      const top = own.top - (parseFloat(panel.current!.style.marginTop) || 0);
++      let bottom = top;
++      for (const part of document.querySelectorAll(
++        "[data-ui='player-title'] [data-name]"
++      )) {
++        const at = part.getBoundingClientRect();
++        // One moved elsewhere isn't over their first lines; the line under a tall logo would be.
++        if (!at.height || at.top > bottom) continue;
++        if (at.right <= own.left || at.left >= own.right) continue;
++        bottom = Math.max(bottom, at.bottom + GAP);
++      }
++      const next = Math.ceil(bottom - top);
++      return next === moved ? moved : next;
++    });
++  }, [panel]);
++  // With each new set of numbers, and as soon as the title changes size, as when its logo loads.
++  React.useLayoutEffect(measure);
++  React.useEffect(() => {
++    const title = document.querySelector("[data-ui='player-title']");
++    if (!title) return;
++    const observer = new ResizeObserver(measure);
++    observer.observe(title);
++    return () => observer.disconnect();
++  }, [measure]);
++  return down;
++}
 diff --git a/packages/web/src/features/player/controls.tsx b/packages/web/src/features/player/controls.tsx
 index 3c56c974a..054100747 100644
 --- a/packages/web/src/features/player/controls.tsx
