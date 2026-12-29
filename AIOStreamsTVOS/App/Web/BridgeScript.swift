@@ -948,7 +948,9 @@ enum BridgeScript {
     'keydown',
     function (event) {
       var el = document.activeElement;
-      if (!isTextField(el) || !listField(el)) return;
+      if (!isTextField(el)) return;
+      // The Search page has its own keys for its field; they already stand for them.
+      if (!listField(el) && el === findSearchField()) return;
       if (event.key === 'Enter' && (editing || performance.now() - editedAt < 300)) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -957,8 +959,10 @@ enum BridgeScript {
       var now = Date.now();
       var quick = event.repeat || now - lastListKey < 150;
       lastListKey = now;
-      var opens =
-        (event.key === 'Enter' && !highlightedEntry(el)) || (event.key === 'ArrowUp' && !quick && atTop(el));
+      // A plain field (the sign-in form, a settings field): Enter opens the app's keyboard too.
+      var opens = listField(el)
+        ? (event.key === 'Enter' && !highlightedEntry(el)) || (event.key === 'ArrowUp' && !quick && atTop(el))
+        : event.key === 'Enter';
       if (!opens) return;
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -967,7 +971,8 @@ enum BridgeScript {
       post({
         type: 'tvos-keyboard',
         value: el.value || '',
-        label: el.getAttribute('aria-label') || el.placeholder || '',
+        label: el.getAttribute('aria-label') || el.placeholder || el.getAttribute('name') || '',
+        secure: el.type === 'password',
       });
     },
     true
@@ -1741,7 +1746,7 @@ enum BridgeScript {
           sweep(TRIM_SCREENS);
         });
       },
-      /** Each change on the app's keyboard: into a searchable list's field, or the Search page's. */
+      /** Each change on the app's keyboard: the field it opened for — a list's, or a plain one — or the Search page's. */
       input: function (value) {
         if (editing && editing.isConnected) return setValue(editing, value);
         var el = searchScreen;

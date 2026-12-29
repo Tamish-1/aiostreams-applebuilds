@@ -1635,16 +1635,18 @@ final class MainViewController: UIViewController, PressWatcher {
     }
 
     /**
-     * A searchable list's field (a picker's search box): tvOS's full-screen keyboard, typing into the field as it goes,
-     * as tvOS's full-screen keyboard can't be opened from the page there (`tvos-keyboard`).
+     * Any field the page can't open tvOS's own keyboard for (`tvos-keyboard`): a searchable list's
+     * field, or a plain one (the sign-in form, a settings field). tvOS's full-screen keyboard, typing into
+     * the field as it goes.
      */
     private func showListKeyboard(_ message: Message) {
         guard presentedViewController == nil else { return }
+        let secure = message.flag("secure") == true
         let field = FieldKeyboard(
             text: message.text("value") ?? "",
             prompt: message.text("label") ?? "",
             keyboardType: .default,
-            secure: false,
+            secure: secure,
             onChange: { [weak self] text in
                 guard let self else { return }
                 self.callTV("input(\(self.jsString(text)))")
