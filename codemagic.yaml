@@ -10,19 +10,21 @@ workflows:
     # Apple silicon Mac. mac_mini_m2 fits the free plan; mac_mini_m4 is faster but needs billing.
     instance_type: mac_mini_m2
     max_build_duration: 120
+    # Cache of the engine's build (~/.cargo, native/engine/target) and of the web checkout, so
+    # later builds skip recompiling Rust and re-cloning. Applied from the second build on.
+    cache:
+      cache_paths:
+        - ~/.cargo/registry
+        - ~/.cargo/git
+        - native/engine/target
+        - native/engine/vendor
+        - AIOStreamsTVOS/.build
+        - AIOStreamsTVOS/build/SourcePackages
     environment:
       # tvOS needs Xcode 27 (AetherEngine builds with Swift 6.4). `latest` is as new as Codemagic's
       # images; if that isn't 27 or newer, pin the newest 27.x here (e.g. xcode: 27.1).
       xcode: latest
       node: 22
-      cache:
-        cache_paths:
-          - ~/.cargo/registry
-          - ~/.cargo/git
-          - native/engine/target
-          - native/engine/vendor
-          - AIOStreamsTVOS/.build
-          - AIOStreamsTVOS/build/SourcePackages
     scripts:
       # The version comes from the git tags and the build number from the commit count, so the
       # build needs the full history. Codemagic clones shallow in some setups; fetch all of it.
