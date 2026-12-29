@@ -1043,7 +1043,10 @@ struct TitleLookup {
         let near = isNumber ? [] : favourites.filter { Self.isChannel($0, startingWith: bare) }
         let stations = near.filter { Self.isStation($0, of: bare) }
         if stations.count == 1 { return (stations[0], surety) }
-        if let one = Self.best(of: found.filter { Self.isChannel($0, called: name) }) { return (one, surety) }
+        let called = found.filter { Self.isChannel($0, called: name) }
+        // Beside one that plays the title round the clock, another of the name does too: "CM: Game of Thrones FHD".
+        if asked == nil, !Self.isNetwork(name), !called.contains(where: \.favourite), let loop = called.first(where: Self.isLoop) { return (loop, surety) }
+        if let one = Self.best(of: called) { return (one, surety) }
         if let one = Self.best(of: await otherwise(Self.withoutThe(name), [.channel]).filter(\.isChannel)) { return (one, surety) }
         if let live = ChannelRequest.withoutLive(name), let one = try await channels(named: live) { return (one.channel, asked == nil ? one.surety : .asked) }
         let meant = isNumber ? other.filter { $0.channelNumber == bare } : other.filter { asked != nil && Self.isChannel($0, called: bare) }
