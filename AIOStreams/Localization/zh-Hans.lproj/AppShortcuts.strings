@@ -5,6 +5,12 @@
 "Search ${applicationName}" = "搜索${applicationName}";
 "Search in ${applicationName}" = "在${applicationName}中搜索";
 "Open Live TV in ${applicationName}" = "在${applicationName}中打开电视直播";
+"Show Live TV in ${applicationName}" = "在${applicationName}中显示电视直播";
+"Go to Live TV in ${applicationName}" = "在${applicationName}中前往电视直播";
 "Open favorites in ${applicationName}" = "在${applicationName}中打开收藏";
+"Show favorites in ${applicationName}" = "在${applicationName}中显示收藏";
+"Go to favorites in ${applicationName}" = "在${applicationName}中前往收藏";
 "Open downloads in ${applicationName}" = "在${applicationName}中打开下载";
+"Show downloads in ${applicationName}" = "在${applicationName}中显示下载";
+"Go to downloads in ${applicationName}" = "在${applicationName}中前往下载";
 "Reload ${applicationName} without custom CSS" = "重新加载${applicationName}且不使用自定义 CSS";

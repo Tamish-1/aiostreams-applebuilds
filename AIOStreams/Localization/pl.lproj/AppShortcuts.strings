@@ -5,6 +5,12 @@
 "Search ${applicationName}" = "Szukaj ${applicationName}";
 "Search in ${applicationName}" = "Szukaj w ${applicationName}";
 "Open Live TV in ${applicationName}" = "Otwórz telewizję na żywo w ${applicationName}";
+"Show Live TV in ${applicationName}" = "Pokaż telewizję na żywo w ${applicationName}";
+"Go to Live TV in ${applicationName}" = "Przejdź do telewizji na żywo w ${applicationName}";
 "Open favorites in ${applicationName}" = "Otwórz ulubione w ${applicationName}";
+"Show favorites in ${applicationName}" = "Pokaż ulubione w ${applicationName}";
+"Go to favorites in ${applicationName}" = "Przejdź do ulubionych w ${applicationName}";
 "Open downloads in ${applicationName}" = "Otwórz pobrane w ${applicationName}";
+"Show downloads in ${applicationName}" = "Pokaż pobrane w ${applicationName}";
+"Go to downloads in ${applicationName}" = "Przejdź do pobranych w ${applicationName}";
 "Reload ${applicationName} without custom CSS" = "Załaduj ponownie ${applicationName} bez własnego CSS";

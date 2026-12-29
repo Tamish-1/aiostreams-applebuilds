@@ -5,6 +5,12 @@
 "Search ${applicationName}" = "Cari ${applicationName}";
 "Search in ${applicationName}" = "Cari di ${applicationName}";
 "Open Live TV in ${applicationName}" = "Buka siaran TV langsung di ${applicationName}";
+"Show Live TV in ${applicationName}" = "Tampilkan siaran TV langsung di ${applicationName}";
+"Go to Live TV in ${applicationName}" = "Buka halaman siaran TV langsung di ${applicationName}";
 "Open favorites in ${applicationName}" = "Buka favorit di ${applicationName}";
+"Show favorites in ${applicationName}" = "Tampilkan favorit di ${applicationName}";
+"Go to favorites in ${applicationName}" = "Buka halaman favorit di ${applicationName}";
 "Open downloads in ${applicationName}" = "Buka unduhan di ${applicationName}";
+"Show downloads in ${applicationName}" = "Tampilkan unduhan di ${applicationName}";
+"Go to downloads in ${applicationName}" = "Buka halaman unduhan di ${applicationName}";
 "Reload ${applicationName} without custom CSS" = "Muat ulang ${applicationName} tanpa CSS khusus";

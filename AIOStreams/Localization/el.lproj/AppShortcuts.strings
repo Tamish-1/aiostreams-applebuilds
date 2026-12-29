@@ -5,6 +5,12 @@
 "Search ${applicationName}" = "Αναζήτηση ${applicationName}";
 "Search in ${applicationName}" = "Αναζήτηση στο ${applicationName}";
 "Open Live TV in ${applicationName}" = "Άνοιξε τη ζωντανή τηλεόραση στο ${applicationName}";
+"Show Live TV in ${applicationName}" = "Δείξε τη ζωντανή τηλεόραση στο ${applicationName}";
+"Go to Live TV in ${applicationName}" = "Πήγαινε στη ζωντανή τηλεόραση στο ${applicationName}";
 "Open favorites in ${applicationName}" = "Άνοιξε τα αγαπημένα στο ${applicationName}";
+"Show favorites in ${applicationName}" = "Δείξε τα αγαπημένα στο ${applicationName}";
+"Go to favorites in ${applicationName}" = "Πήγαινε στα αγαπημένα στο ${applicationName}";
 "Open downloads in ${applicationName}" = "Άνοιξε τις λήψεις στο ${applicationName}";
+"Show downloads in ${applicationName}" = "Δείξε τις λήψεις στο ${applicationName}";
+"Go to downloads in ${applicationName}" = "Πήγαινε στις λήψεις στο ${applicationName}";
 "Reload ${applicationName} without custom CSS" = "Επαναφόρτωσε το ${applicationName} χωρίς προσαρμοσμένο CSS";

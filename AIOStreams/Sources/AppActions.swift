@@ -29,6 +29,18 @@ enum AppActions {
         if let link = URL(string: "\(PageStart.linkScheme)://\(place)") { run(.link(link)) }
     }
 
+    /// The page's own place of that name: Siri gives Search what no other action takes, "favorites" among it.
+    nonisolated static func place(named said: String) -> String? {
+        var name = said.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        for start in ["my ", "the "] where name.hasPrefix(start) { name = String(name.dropFirst(start.count)) }
+        switch name {
+        case "favorites", "favourites", "favorite", "favourite": return "favourites"
+        case "downloads": return "downloads"
+        case "live tv", "live television", "live": return "live"
+        default: return nil
+        }
+    }
+
     /// Search's link with the words in it, encoded whole: the page decodes them once.
     nonisolated static func searchPlace(_ term: String) -> String {
         let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
@@ -88,7 +100,7 @@ struct SearchInAppIntent: ShowInAppSearchResultsIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        AppActions.open(AppActions.searchPlace(criteria.term))
+        AppActions.open(AppActions.place(named: criteria.term) ?? AppActions.searchPlace(criteria.term))
         return .result()
     }
 }
@@ -140,7 +152,8 @@ struct ReloadWithoutCSSIntent: AppIntent {
 }
 
 /// Ready in Siri, Spotlight and the Shortcuts app without being set up. The phrases' translations are in each language's
-/// AppShortcuts.strings; what else Siri hears the app's name as is in project.yml (`INAlternativeAppNames`).
+/// AppShortcuts.strings. Siri AI takes "Open favorites in AIOStreams" for opening the app, so there are phrases without
+/// Open. What else Siri hears the app's name as is in project.yml (`INAlternativeAppNames`).
 struct SiriShortcuts: AppShortcutsProvider {
     /// Spotlight shows only the first few beside the app.
     static var appShortcuts: [AppShortcut] {
@@ -152,13 +165,19 @@ struct SiriShortcuts: AppShortcutsProvider {
         )
         AppShortcut(
             intent: OpenFavoritesIntent(),
-            phrases: ["Open favorites in \(.applicationName)"],
+            phrases: [
+                "Open favorites in \(.applicationName)", "Show favorites in \(.applicationName)",
+                "Go to favorites in \(.applicationName)",
+            ],
             shortTitle: "Favorites",
             systemImageName: "heart"
         )
         AppShortcut(
             intent: OpenDownloadsIntent(),
-            phrases: ["Open downloads in \(.applicationName)"],
+            phrases: [
+                "Open downloads in \(.applicationName)", "Show downloads in \(.applicationName)",
+                "Go to downloads in \(.applicationName)",
+            ],
             shortTitle: "Downloads",
             systemImageName: "arrow.down.circle"
         )
@@ -170,7 +189,10 @@ struct SiriShortcuts: AppShortcutsProvider {
         )
         AppShortcut(
             intent: OpenLiveTVIntent(),
-            phrases: ["Open Live TV in \(.applicationName)"],
+            phrases: [
+                "Open Live TV in \(.applicationName)", "Show Live TV in \(.applicationName)",
+                "Go to Live TV in \(.applicationName)",
+            ],
             shortTitle: "Live TV",
             systemImageName: "tv"
         )

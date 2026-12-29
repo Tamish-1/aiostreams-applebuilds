@@ -5,6 +5,12 @@
 "Search ${applicationName}" = "ابحث ${applicationName}";
 "Search in ${applicationName}" = "ابحث في ${applicationName}";
 "Open Live TV in ${applicationName}" = "افتح البث المباشر في ${applicationName}";
+"Show Live TV in ${applicationName}" = "أظهر البث المباشر في ${applicationName}";
+"Go to Live TV in ${applicationName}" = "انتقل إلى البث المباشر في ${applicationName}";
 "Open favorites in ${applicationName}" = "افتح المفضلة في ${applicationName}";
+"Show favorites in ${applicationName}" = "أظهر المفضلة في ${applicationName}";
+"Go to favorites in ${applicationName}" = "انتقل إلى المفضلة في ${applicationName}";
 "Open downloads in ${applicationName}" = "افتح التنزيلات في ${applicationName}";
+"Show downloads in ${applicationName}" = "أظهر التنزيلات في ${applicationName}";
+"Go to downloads in ${applicationName}" = "انتقل إلى التنزيلات في ${applicationName}";
 "Reload ${applicationName} without custom CSS" = "أعد تحميل ${applicationName} بدون CSS مخصص";
