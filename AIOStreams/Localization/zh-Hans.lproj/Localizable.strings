@@ -24,9 +24,7 @@
 
 /* The app's actions in Siri, Spotlight and the Shortcuts app (AppActions). */
 "Continue Watching" = "继续观看";
-"Open Live TV" = "打开电视直播";
-"Open Favorites" = "打开收藏";
-"Open Downloads" = "打开下载";
+"Live TV" = "电视直播";
 "Search for" = "搜索内容";
 "Search for ${term}" = "搜索${term}";
 "What do you want to search for?" = "你想搜索什么？";

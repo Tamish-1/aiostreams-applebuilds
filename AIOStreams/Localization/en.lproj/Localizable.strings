@@ -24,9 +24,7 @@
 
 /* The app's actions in Siri, Spotlight and the Shortcuts app (AppActions). */
 "Continue Watching" = "Continue Watching";
-"Open Live TV" = "Open Live TV";
-"Open Favorites" = "Open Favorites";
-"Open Downloads" = "Open Downloads";
+"Live TV" = "Live TV";
 "Search for" = "Search for";
 "Search for ${term}" = "Search for ${term}";
 "What do you want to search for?" = "What do you want to search for?";

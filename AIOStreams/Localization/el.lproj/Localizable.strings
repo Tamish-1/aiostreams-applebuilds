@@ -24,9 +24,7 @@
 
 /* The app's actions in Siri, Spotlight and the Shortcuts app (AppActions). */
 "Continue Watching" = "Συνέχεια παρακολούθησης";
-"Open Live TV" = "Άνοιγμα ζωντανής τηλεόρασης";
-"Open Favorites" = "Άνοιγμα αγαπημένων";
-"Open Downloads" = "Άνοιγμα λήψεων";
+"Live TV" = "Ζωντανή τηλεόραση";
 "Search for" = "Αναζήτηση για";
 "Search for ${term}" = "Αναζήτηση για ${term}";
 "What do you want to search for?" = "Τι θέλεις να αναζητήσεις;";

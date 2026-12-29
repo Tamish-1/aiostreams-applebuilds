@@ -75,7 +75,7 @@ struct SearchIntent: AppIntent {
 }
 
 struct OpenLiveTVIntent: AppIntent {
-    static let title: LocalizedStringResource = "Open Live TV"
+    static let title: LocalizedStringResource = "Live TV"
     static let openAppWhenRun = true
 
     @MainActor
@@ -86,7 +86,7 @@ struct OpenLiveTVIntent: AppIntent {
 }
 
 struct OpenFavoritesIntent: AppIntent {
-    static let title: LocalizedStringResource = "Open Favorites"
+    static let title: LocalizedStringResource = "Favorites"
     static let openAppWhenRun = true
 
     @MainActor
@@ -97,7 +97,7 @@ struct OpenFavoritesIntent: AppIntent {
 }
 
 struct OpenDownloadsIntent: AppIntent {
-    static let title: LocalizedStringResource = "Open Downloads"
+    static let title: LocalizedStringResource = "Downloads"
     static let openAppWhenRun = true
 
     @MainActor
@@ -133,13 +133,13 @@ struct SiriShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: OpenFavoritesIntent(),
             phrases: ["Open favorites in \(.applicationName)"],
-            shortTitle: "Open Favorites",
+            shortTitle: "Favorites",
             systemImageName: "heart"
         )
         AppShortcut(
             intent: OpenDownloadsIntent(),
             phrases: ["Open downloads in \(.applicationName)"],
-            shortTitle: "Open Downloads",
+            shortTitle: "Downloads",
             systemImageName: "arrow.down.circle"
         )
         AppShortcut(
@@ -151,7 +151,7 @@ struct SiriShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: OpenLiveTVIntent(),
             phrases: ["Open Live TV in \(.applicationName)"],
-            shortTitle: "Open Live TV",
+            shortTitle: "Live TV",
             systemImageName: "tv"
         )
         AppShortcut(
