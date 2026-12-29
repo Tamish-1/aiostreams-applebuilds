@@ -26,6 +26,9 @@ struct FilmSeries {
         films.contains { film in film.isYear(year) && film.names.contains { Self.key($0) == Self.key(name) } }
     }
 
+    /// Whether the series is called what its first film is, as Scream is. Hannibal isn't, whose name alone may as well be a show's.
+    func isNamed(_ name: String) -> Bool { films.first?.names.contains { Self.key($0) == Self.key(name) } ?? false }
+
     private static func key(_ name: String) -> String {
         let words = TitleLookup.words(name)
         return (words.first == "the" ? Array(words.dropFirst()) : words).joined(separator: " ")
@@ -68,6 +71,7 @@ struct FilmSeries {
     Final Destination = Final Destination (2000); Final Destination 2 (2003); Final Destination 3 (2006); The Final Destination (2009); Final Destination 5 (2011); Final Destination Bloodlines / Final Destination: Bloodlines (2025)
     Finding Nemo = Finding Nemo (2003); Finding Dory (2016)
     Halloween = Halloween (1978); Halloween II (1981); Halloween III: Season of the Witch (1982); Halloween 4: The Return of Michael Myers (1988); Halloween 5: The Revenge of Michael Myers / Halloween 5 (1989); Halloween: The Curse of Michael Myers (1995); Halloween H20: 20 Years Later (1998); Halloween: Resurrection (2002); Halloween (2007); Halloween II (2009); Halloween (2018); Halloween Kills (2021); Halloween Ends (2022)
+    Hannibal, Hannibal Lecter = The Silence of the Lambs (1991); Hannibal (2001); Red Dragon (2002); Hannibal Rising (2007)
     Has Fallen, Olympus Has Fallen = Olympus Has Fallen (2013); London Has Fallen (2016); Angel Has Fallen (2019)
     Indiana Jones = Raiders of the Lost Ark (1981); Indiana Jones and the Temple of Doom (1984); Indiana Jones and the Last Crusade (1989); Indiana Jones and the Kingdom of the Crystal Skull (2008); Indiana Jones and the Dial of Destiny (2023)
     Iron Man = Iron Man (2008); Iron Man 2 (2010); Iron Man 3 (2013)

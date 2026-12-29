@@ -862,7 +862,8 @@ struct TitleLookup {
             let kind = Self.splitKind(name)
             let series = exact.isEmpty && kind?.kind == .film ? kind?.rest ?? name : name
             let called = Self.called(series, in: named)
-            // A show of that name doesn't matter where the films are a series, as Scream's; one film and a show are a choice.
+            // A show of that name doesn't matter where the films are surely a series, as Scream's. Else it and the film are a choice,
+            // however many others have the name: Hannibal of 2001 or the show, for all there's one of 1959.
             // Nor one where no film has the name, as Harry Potter's, unless it's out and none of the films is being watched.
             let shows = called.filter { $0.isShow && Self.isOut($0) }
             // One whose name the first film's goes on from, as Percy Jackson and the Olympians, is as likely meant.
@@ -871,7 +872,10 @@ struct TitleLookup {
             }
             if called.contains(where: { !$0.isShow }) || (kind == nil || kind?.kind == .film) && Self.splitYear(name) == nil,
                 let film = try await film(ofSeries: series, called: called),
-                film.watching || (shows.isEmpty && !isShows(film.title)) || called.contains(where: { !$0.isShow }) { return [film.title] }
+                film.watching || (shows.isEmpty && !isShows(film.title)) || called.contains(where: { !$0.isShow }) {
+                if film.watching || film.sure || shows.isEmpty { return [film.title] }
+                return Array(([film.title] + shows).prefix(Self.most))
+            }
         }
         if channel == nil, exact.isEmpty, let asked = SequelRequest(numbered: name) {
             if let series = FilmSeries.named(asked.series) {
@@ -967,7 +971,9 @@ struct TitleLookup {
     private func versions(bare asked: SequelRequest) async throws -> [LibraryTitle] {
         let split = Self.splitKind(asked.series), title = split?.kind == .show ? split?.rest ?? asked.series : asked.series
         let isShow = split?.kind == .show
-        if !isShow, FilmSeries.named(title) != nil, let one = await listed(for: asked) { return [one] }
+        let series = isShow ? nil : FilmSeries.named(title)
+        let ofSeries = series == nil ? nil : await listed(for: asked)
+        if let ofSeries, series?.isNamed(title) == true { return [ofSeries] }
         let dated = try await self.shows(dated: title)
         let shows = dated.isEmpty ? try await all(called: title, of: [.show]) : dated
         let watching = known?.server == account.server ? known?.watching.filter(\.isShow).map(\.id) ?? [] : []
@@ -989,6 +995,7 @@ struct TitleLookup {
             } else { found = [show] }
             if watching.contains(show.id) { return found }
         }
+        if let ofSeries { return found + [ofSeries] }
         let films = try await films(ofSeries: title)
         guard shows.isEmpty ? Self.isSeries(title, in: films) || !Self.called(title, in: films).isEmpty : Self.isSeries(title, in: films) else { return found }
         return await found + sequels(for: SequelRequest(series: title, pick: asked.pick), in: films)
@@ -1130,31 +1137,32 @@ struct TitleLookup {
 
     /**
      * The film a series' name alone means: the one being watched, else its first. Nil where the name isn't a series', or
-     * where a later film is called just that and the first isn't, as Barbie and Fast & Furious are.
+     * where a later film is called just that and the first isn't, as Barbie and Fast & Furious are. Sure where a number or
+     * `FilmSeries` says it's a series.
      */
-    private func film(ofSeries series: String, called exact: [LibraryTitle]) async throws -> (title: LibraryTitle, watching: Bool)? {
+    private func film(ofSeries series: String, called exact: [LibraryTitle]) async throws -> (title: LibraryTitle, watching: Bool, sure: Bool)? {
         let alone = exact.filter { !$0.isShow }
         let isNew = alone.first.map { ($0.year ?? 0) >= Calendar(identifier: .gregorian).component(.year, from: Date()) - 2 && Self.isOut($0) } ?? false
         // One being watched is `known(named:)`'s.
         if let listed = FilmSeries.named(series), let start = listed.films.first, !(alone.count > 1 && isNew) {
             // Rambo is a film of the series itself; the Captain America of 1944 isn't.
             let own = alone.filter { listed.has($0.name, year: $0.year) }
-            if let one = own.first(where: { start.isYear($0.year) }) ?? own.first { return (one, false) }
-            if let one = await self.listed(start) { return (one, false) }
+            if let one = own.first(where: { start.isYear($0.year) }) ?? own.first { return (one, false, listed.isNamed(series)) }
+            if let one = await self.listed(start) { return (one, false, alone.isEmpty || listed.isNamed(series)) }
         }
         let found = try await films(ofSeries: series)
         let (films, first, unsure) = Self.order(of: series, in: found)
         // Of several called just that, the server's first is the one most mean.
-        guard Self.isSeries(series, in: found), unsure.isEmpty else { return alone.count > 1 ? (alone[0], false) : nil }
+        guard Self.isSeries(series, in: found), unsure.isEmpty else { return alone.count > 1 ? (alone[0], false, false) : nil }
         let watching = known?.server == account.server ? known?.watching ?? [] : []
         let isWatched = { (film: LibraryTitle) in
             watching.contains { !$0.isShow && (film.id == $0.id || film.year == $0.year && Self.plain(film.name) == Self.plain($0.name)) }
         }
         // Strangers can share a name, and so can the "Name: Something" of others, as Obsession's do: only a numbered film says which
         // of them is meant, as Scream 2 does, and not of one too new for sequels. Else it's the server's first.
+        let numbered = films.contains { if case .number = $0.part { true } else { false } }
         if alone.count > 1, Self.isOut(alone[0]), !films.contains(where: { isWatched($0.film) }) {
-            let numbered = films.contains { if case .number = $0.part { true } else { false } }
-            if isNew || !numbered { return (alone[0], false) }
+            if isNew || !numbered { return (alone[0], false, numbered) }
         }
         guard let start = first ?? films.first?.film else { return nil }
         if !alone.contains(where: { $0.id == start.id }), alone.contains(where: { ($0.year ?? 0) >= (start.year ?? 0) }) { return nil }
@@ -1164,10 +1172,10 @@ struct TitleLookup {
             if let film = films.first(where: { $0.film.id == one.id || $0.film.year == one.year && Self.plain($0.film.name) == Self.plain(one.name) }) {
                 if let all = await described(found, ofSeries: series, for: film.film),
                    !Self.withoutExtras(series, all).contains(where: { $0.id == film.film.id }) { continue }
-                return (film.film, true)
+                return (film.film, true, true)
             }
         }
-        return (start, false)
+        return (start, false, numbered)
     }
 
     /// "A random movie" and "the last episode", which name nothing.
