@@ -1677,10 +1677,10 @@ final class PlayerChannel {
             }
         }
         // Ten minutes ahead on disk for a video, read by the native route's segment cache and the software player's
-        // packet cache alike. Not on mobile data, a hotspot or in Low Data Mode, where a video left early has all of it
-        // paid for: those keep the engine's own 40 s, about the least that plays through. Nor for a downloaded file,
-        // which is here already, or live, which can't be read ahead of the broadcast. The engine sizes it as a video
-        // loads, so one started on Wi-Fi keeps its ten minutes as the phone leaves it.
+        // packet cache alike. Not in Low Data Mode, nor on mobile data or a hotspot with the page's Mobile data saver on,
+        // where a video left early has all of it paid for: those keep the engine's own 40 s, about the least that plays
+        // through. Nor for a downloaded file, which is here already, or live, which can't be read ahead of the broadcast.
+        // The engine sizes it as a video loads, so one started on Wi-Fi keeps its ten minutes as the phone leaves it.
         if !options.isLive, !url.isFileURL {
             let sparing = DownloadQueue.shared.sparesData
             if !sparing {

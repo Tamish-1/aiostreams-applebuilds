@@ -1114,7 +1114,7 @@ index 574d11f96..7ebe43529 100644
          holds,
          Content: AppSettingsSection,
 diff --git a/packages/web/src/app/settings/player.tsx b/packages/web/src/app/settings/player.tsx
-index 20e6a1cf9..4118695f9 100644
+index 20e6a1cf9..e9fc2cc75 100644
 --- a/packages/web/src/app/settings/player.tsx
 +++ b/packages/web/src/app/settings/player.tsx
 @@ -46,7 +46,10 @@ import {
@@ -1136,17 +1136,18 @@ index 20e6a1cf9..4118695f9 100644
        {options.includes('mpv-folder') && (
          <SettingsCard name="mpv" title="mpv">
            <SettingsRow
-@@ -173,6 +177,9 @@ function PlayerCard() {
+@@ -173,6 +177,10 @@ function PlayerCard() {
    const [engine, setEngine] = useSetting(settings.player.engine);
    const browserEngine = engine === 'browser' ? engine : 'webgpu';
    const [cacheSize, setCacheSize] = useSetting(settings.player.cacheSize);
 +  const [softwareCache, setSoftwareCache] = useSetting(
 +    settings.player.softwareCache
 +  );
++  const [dataSaver, setDataSaver] = useSetting(settings.app.dataSaver);
    const [back, setBack] = useSetting(settings.player.back);
    const [pipWindow, setPipWindow] = useSetting(
      settings.player.pictureInPicture
-@@ -313,6 +320,20 @@ function PlayerCard() {
+@@ -313,6 +321,29 @@ function PlayerCard() {
            onValueChange={(v) => setCacheSize(v as CacheSize)}
          />
        )}
@@ -1164,10 +1165,19 @@ index 20e6a1cf9..4118695f9 100644
 +          onValueChange={(v) => setSoftwareCache(v as SoftwareCache)}
 +        />
 +      )}
++      {currentHost().name === 'ios-app' && own && (
++        <Switch
++          side="right"
++          label={t`Mobile data saver`}
++          help={t`On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data.`}
++          value={dataSaver}
++          onValueChange={setDataSaver}
++        />
++      )}
        {canMinimise() && own && (
          <Select
            label={t`Back in the player`}
-@@ -369,6 +390,31 @@ function LeavingCard() {
+@@ -369,6 +400,31 @@ function LeavingCard() {
    );
  }
  
@@ -1199,7 +1209,7 @@ index 20e6a1cf9..4118695f9 100644
  function ControlsCard() {
    const [seekStep, setSeekStep] = useSetting(settings.controls.seekStep);
    const [volumeStep, setVolumeStep] = useSetting(settings.controls.volumeStep);
-@@ -410,6 +456,7 @@ function ControlsCard() {
+@@ -410,6 +466,7 @@ function ControlsCard() {
          onValueChange={(v) => setHoldRate(Number(v))}
        />
        {!currentHost().tv && <GestureSettings />}
@@ -1207,7 +1217,7 @@ index 20e6a1cf9..4118695f9 100644
        <Switch
          side="right"
          label={t`Show the time`}
-@@ -428,6 +475,36 @@ function ControlsCard() {
+@@ -428,6 +485,36 @@ function ControlsCard() {
    );
  }
  
@@ -1244,7 +1254,7 @@ index 20e6a1cf9..4118695f9 100644
  function VideoCard() {
    const host = currentHost();
    const shell = !!shellHost();
-@@ -439,6 +516,9 @@ function VideoCard() {
+@@ -439,6 +526,9 @@ function VideoCard() {
      settings.video.hardwareDecoding
    );
    const [dolbyVision, setDolbyVision] = useSetting(settings.video.dolbyVision);
@@ -1254,7 +1264,7 @@ index 20e6a1cf9..4118695f9 100644
    const [upscaling, setUpscaling] = useSetting(settings.video.upscaling);
    const [superResolution, setSuperResolution] = useSetting(
      settings.video.superResolution
-@@ -478,6 +558,15 @@ function VideoCard() {
+@@ -478,6 +568,15 @@ function VideoCard() {
            onValueChange={setDolbyVision}
          />
        )}
@@ -1270,7 +1280,7 @@ index 20e6a1cf9..4118695f9 100644
        {(shell ? canUpscale() : webGpu) && (
          <Switch
            side="right"
-@@ -487,6 +576,7 @@ function VideoCard() {
+@@ -487,6 +586,7 @@ function VideoCard() {
            onValueChange={setUpscaling}
          />
        )}
@@ -1278,7 +1288,7 @@ index 20e6a1cf9..4118695f9 100644
        {info?.superResolution && (
          <Switch
            side="right"
-@@ -649,3 +739,30 @@ function MpvConfigCard() {
+@@ -649,3 +749,30 @@ function MpvConfigCard() {
      </SettingsCard>
    );
  }
@@ -3510,10 +3520,10 @@ index 8ec8e3c3a..7e428ac22 100644
        return tizenAppHost;
      case 'webos':
 diff --git a/packages/web/src/lib/hosts/shell/ios.ts b/packages/web/src/lib/hosts/shell/ios.ts
-index db494a560..681b6f743 100644
+index db494a560..36ea7b526 100644
 --- a/packages/web/src/lib/hosts/shell/ios.ts
 +++ b/packages/web/src/lib/hosts/shell/ios.ts
-@@ -1,78 +1,137 @@
+@@ -1,78 +1,148 @@
  import { t } from '@lingui/core/macro';
 -import type { StatusColumn } from '..';
 -import { youTubeResolver } from '@/lib/hosts/youtube';
@@ -3579,6 +3589,16 @@ index db494a560..681b6f743 100644
 +  };
 +  sendUpdateNotice();
 +  const stopUpdateNotice = onSettingsChange(sendUpdateNotice);
++  // Settings > Player > Mobile data saver, which the app goes by as it loads the next video.
++  let dataSaver: boolean | undefined;
++  const sendDataSaver = () => {
++    const on = settings.app.dataSaver.read();
++    if (on === dataSaver) return;
++    dataSaver = on;
++    appBridge()?.send({ type: 'data-saver', on });
++  };
++  sendDataSaver();
++  const stopDataSaver = onSettingsChange(sendDataSaver);
    const unsubscribe = appBridge()?.subscribe((m) => {
 -    if (m.type === 'status-column')
 -      statusColumn.set(m.side ? { side: m.side, width: m.width ?? 0 } : null);
@@ -3595,6 +3615,7 @@ index db494a560..681b6f743 100644
      unsubscribe?.();
 +    stopHaptics();
 +    stopUpdateNotice();
++    stopDataSaver();
    };
  }
  
@@ -4501,7 +4522,7 @@ index de74af2ea..72c9a379c 100644
    };
  }
 diff --git a/packages/web/src/lib/settings/index.ts b/packages/web/src/lib/settings/index.ts
-index 0fe303bff..59627491d 100644
+index 0fe303bff..f933a39c1 100644
 --- a/packages/web/src/lib/settings/index.ts
 +++ b/packages/web/src/lib/settings/index.ts
 @@ -280,6 +280,14 @@ export const PARTY_REACTIONS = ['👍', '😂', '😮', '😢', '❤️', '🔥'
@@ -4624,12 +4645,14 @@ index 0fe303bff..59627491d 100644
    },
    subtitle: {
      ...subtitleLook,
-@@ -908,6 +972,8 @@ export const settings = {
+@@ -908,6 +972,10 @@ export const settings = {
          ['aiostreams-desktop-update-channel']
        )
      ),
 +    /** The iOS app's notice of a newer release as it opens. */
 +    updateNotice: device<boolean>('aiostreams-web-app-update-notice', true),
++    /** The iOS app loads less of a video ahead on mobile data. */
++    dataSaver: device<boolean>('aiostreams-web-app-data-saver', true),
      pip: device<boolean>('aiostreams-web-app-pip', true, undefined, [
        'aiostreams-android-pip',
      ]),
@@ -4664,10 +4687,10 @@ index 6a1c43c67..dfc30f394 100644
      this.last = found;
      if (!found?.confident) {
 diff --git a/packages/web/src/locales/ar.po b/packages/web/src/locales/ar.po
-index 849d3c936..846e19e26 100644
+index 849d3c936..d3b86f324 100644
 --- a/packages/web/src/locales/ar.po
 +++ b/packages/web/src/locales/ar.po
-@@ -6694,3 +6694,167 @@ msgstr "سجل مشاهدتك وإجمالياتها."
+@@ -6694,3 +6694,175 @@ msgstr "سجل مشاهدتك وإجمالياتها."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4756,6 +4779,14 @@ index 849d3c936..846e19e26 100644
 +msgid "Disk"
 +msgstr "القرص"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "توفير بيانات الهاتف"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "عند استخدام بيانات الهاتف أو نقطة اتصال، يُحمَّل الفيديو مسبقًا لنحو 40 ثانية بدلًا من 10 دقائق، فيقل هدر البيانات إذا توقفت مبكرًا. يسري بدءًا من الفيديو التالي. ويوفر نمط البيانات المنخفضة البيانات دائمًا."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "إشعارات التحديث"
@@ -4836,10 +4867,25 @@ index 849d3c936..846e19e26 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "إشعارات التحديث، والتشخيصات لتقرير عن مشكلة"
 diff --git a/packages/web/src/locales/ca.po b/packages/web/src/locales/ca.po
-index efafa6a75..656f20425 100644
+index efafa6a75..30d5b1cb2 100644
 --- a/packages/web/src/locales/ca.po
 +++ b/packages/web/src/locales/ca.po
-@@ -6584,3 +6584,31 @@ msgstr "El teu historial de visualitzacions i totals."
+@@ -252,6 +252,14 @@ msgstr "{own}, més {packs}"
+ msgid "{packs} and {own}"
+ msgstr "{packs} i {own}"
+ 
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Estalvi de dades mòbils"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Amb dades mòbils o un punt d'accés, els vídeos es carreguen uns 40 segons per endavant en lloc de 10 minuts, i es malgasten menys dades si pares aviat. S'aplica a partir del vídeo següent. El mode de dades reduïdes sempre estalvia dades."
++
+ #: src/app/settings/player.tsx
+ msgid "{r}×"
+ msgstr "{r}×"
+@@ -6584,3 +6592,31 @@ msgstr "El teu historial de visualitzacions i totals."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Vídeo de Youtube"
@@ -4872,10 +4918,10 @@ index efafa6a75..656f20425 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Avisos d'actualització i diagnòstics per a un informe de problema"
 diff --git a/packages/web/src/locales/de.po b/packages/web/src/locales/de.po
-index 2c8142d1e..410403566 100644
+index 2c8142d1e..fdb058fb5 100644
 --- a/packages/web/src/locales/de.po
 +++ b/packages/web/src/locales/de.po
-@@ -6677,3 +6677,167 @@ msgstr "Dein Wiedergabeverlauf und deine Gesamtstatistiken."
+@@ -6677,3 +6677,175 @@ msgstr "Dein Wiedergabeverlauf und deine Gesamtstatistiken."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4964,6 +5010,14 @@ index 2c8142d1e..410403566 100644
 +msgid "Disk"
 +msgstr "Datenträger"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Mobile Daten sparen"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Über mobile Daten oder einen Hotspot werden Videos etwa 40 Sekunden statt 10 Minuten im Voraus geladen, damit weniger Daten verschwendet werden, wenn du früh aufhörst. Gilt ab dem nächsten Video. Der Datensparmodus spart immer Daten."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Update-Hinweise"
@@ -5044,10 +5098,10 @@ index 2c8142d1e..410403566 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Update-Hinweise und Diagnosedaten für einen Problembericht"
 diff --git a/packages/web/src/locales/el.po b/packages/web/src/locales/el.po
-index 8e6312628..bbb004090 100644
+index 8e6312628..b77fe8450 100644
 --- a/packages/web/src/locales/el.po
 +++ b/packages/web/src/locales/el.po
-@@ -6605,3 +6605,167 @@ msgstr "Το ιστορικό παρακολούθησης και τα συνο
+@@ -6605,3 +6605,175 @@ msgstr "Το ιστορικό παρακολούθησης και τα συνο
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Βίντεο YouTube"
@@ -5136,6 +5190,14 @@ index 8e6312628..bbb004090 100644
 +msgid "Disk"
 +msgstr "Δίσκος"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Εξοικονόμηση δεδομένων κινητής"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Με δεδομένα κινητής ή σημείο πρόσβασης, τα βίντεο φορτώνουν περίπου 40 δευτερόλεπτα μπροστά αντί για 10 λεπτά, ώστε να σπαταλώνται λιγότερα δεδομένα αν σταματήσετε νωρίς. Ισχύει από το επόμενο βίντεο. Η λειτουργία χαμηλών δεδομένων εξοικονομεί πάντα δεδομένα."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Ειδοποιήσεις ενημερώσεων"
@@ -5216,10 +5278,10 @@ index 8e6312628..bbb004090 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Ειδοποιήσεις ενημερώσεων και διαγνωστικά για αναφορά προβλήματος"
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 06ab76f55..9c4d5da52 100644
+index 06ab76f55..3640f1160 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
-@@ -6823,3 +6823,167 @@ msgstr "Your watch history and totals."
+@@ -6823,3 +6823,175 @@ msgstr "Your watch history and totals."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "YouTube video"
@@ -5308,6 +5370,14 @@ index 06ab76f55..9c4d5da52 100644
 +msgid "Disk"
 +msgstr "Disk"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Mobile data saver"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Update notices"
@@ -5388,10 +5458,25 @@ index 06ab76f55..9c4d5da52 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Update notices, and diagnostics for a problem report"
 diff --git a/packages/web/src/locales/en.po b/packages/web/src/locales/en.po
-index a5fc3591a..c16796371 100644
+index a5fc3591a..76366f415 100644
 --- a/packages/web/src/locales/en.po
 +++ b/packages/web/src/locales/en.po
-@@ -6667,3 +6667,31 @@ msgstr "Your watch history and totals."
+@@ -261,6 +261,14 @@ msgstr ""
+ msgid "{packs} and {own}"
+ msgstr "{packs} and {own}"
+ 
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Cellular data saver"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "On cellular data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++
+ #: src/app/settings/player.tsx
+ msgid "{r}×"
+ msgstr "{r}×"
+@@ -6667,3 +6675,31 @@ msgstr "Your watch history and totals."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5424,10 +5509,10 @@ index a5fc3591a..c16796371 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Update notices, and diagnostics for a problem report"
 diff --git a/packages/web/src/locales/es.po b/packages/web/src/locales/es.po
-index b6c555950..822bd24ec 100644
+index b6c555950..ed4a4ba3b 100644
 --- a/packages/web/src/locales/es.po
 +++ b/packages/web/src/locales/es.po
-@@ -6649,3 +6649,167 @@ msgstr "Tu historial de visualizaciones y totales."
+@@ -6649,3 +6649,175 @@ msgstr "Tu historial de visualizaciones y totales."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video de Youtube"
@@ -5516,6 +5601,14 @@ index b6c555950..822bd24ec 100644
 +msgid "Disk"
 +msgstr "Disco"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Ahorro de datos móviles"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Con datos móviles o un punto de acceso, los vídeos se cargan unos 40 segundos por adelantado en lugar de 10 minutos, así se desperdician menos datos si paras pronto. Se aplica a partir del siguiente vídeo. El modo de datos reducidos siempre ahorra datos."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Avisos de actualización"
@@ -5596,10 +5689,25 @@ index b6c555950..822bd24ec 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Avisos de actualización y diagnósticos para un informe de problema"
 diff --git a/packages/web/src/locales/fi.po b/packages/web/src/locales/fi.po
-index 18e3b0e97..53c46cca7 100644
+index 18e3b0e97..5bfc8fd67 100644
 --- a/packages/web/src/locales/fi.po
 +++ b/packages/web/src/locales/fi.po
-@@ -6579,3 +6579,31 @@ msgstr ""
+@@ -252,6 +252,14 @@ msgstr ""
+ msgid "{packs} and {own}"
+ msgstr ""
+ 
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Mobiilidatan säästö"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Mobiilidatalla tai yhteyspisteessä videoita ladataan noin 40 sekuntia etukäteen 10 minuutin sijaan, joten dataa menee vähemmän hukkaan, jos lopetat aikaisin. Tulee voimaan seuraavasta videosta. Vähäisen datan tila säästää dataa aina."
++
+ #: src/app/settings/player.tsx
+ msgid "{r}×"
+ msgstr ""
+@@ -6579,3 +6587,31 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5632,10 +5740,10 @@ index 18e3b0e97..53c46cca7 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Päivitysilmoitukset ja vianmääritystiedot ongelmaraporttia varten"
 diff --git a/packages/web/src/locales/fr.po b/packages/web/src/locales/fr.po
-index b7418631c..5ce01d393 100644
+index b7418631c..82b2e002f 100644
 --- a/packages/web/src/locales/fr.po
 +++ b/packages/web/src/locales/fr.po
-@@ -6750,3 +6750,167 @@ msgstr "Votre historique de visionnage et totaux."
+@@ -6750,3 +6750,175 @@ msgstr "Votre historique de visionnage et totaux."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5724,6 +5832,14 @@ index b7418631c..5ce01d393 100644
 +msgid "Disk"
 +msgstr "Disque"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Économiseur de données mobiles"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "En données mobiles ou via un partage de connexion, les vidéos se chargent environ 40 secondes à l'avance au lieu de 10 minutes, pour gaspiller moins de données si vous arrêtez tôt. S'applique dès la prochaine vidéo. Le mode données réduites économise toujours les données."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Avis de mise à jour"
@@ -5804,10 +5920,25 @@ index b7418631c..5ce01d393 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Avis de mise à jour et diagnostics pour signaler un problème"
 diff --git a/packages/web/src/locales/he.po b/packages/web/src/locales/he.po
-index 3efabbb62..ea7081c53 100644
+index 3efabbb62..8b4584ce5 100644
 --- a/packages/web/src/locales/he.po
 +++ b/packages/web/src/locales/he.po
-@@ -6579,3 +6579,31 @@ msgstr "היסטוריית הצפייה והסיכומים שלך."
+@@ -252,6 +252,14 @@ msgstr "{own}, ובנוסף {packs}"
+ msgid "{packs} and {own}"
+ msgstr "{packs} ו-{own}"
+ 
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "חיסכון בנתונים סלולריים"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "בנתונים סלולריים או בנקודה חמה, סרטונים נטענים כ-40 שניות מראש במקום 10 דקות, כך שפחות נתונים מתבזבזים אם עוצרים מוקדם. חל מהסרטון הבא. מצב נתונים מופחתים תמיד חוסך בנתונים."
++
+ #: src/app/settings/player.tsx
+ msgid "{r}×"
+ msgstr "{r}×"
+@@ -6579,3 +6587,31 @@ msgstr "היסטוריית הצפייה והסיכומים שלך."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "סרטון YouTube"
@@ -5840,10 +5971,10 @@ index 3efabbb62..ea7081c53 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "התראות עדכון, ואבחון לדיווח על בעיה"
 diff --git a/packages/web/src/locales/id.po b/packages/web/src/locales/id.po
-index e18a1559f..de0bfc98e 100644
+index e18a1559f..9193bc27e 100644
 --- a/packages/web/src/locales/id.po
 +++ b/packages/web/src/locales/id.po
-@@ -6717,3 +6717,167 @@ msgstr "Riwayat tontonan dan total aktivitas menonton Anda."
+@@ -6717,3 +6717,175 @@ msgstr "Riwayat tontonan dan total aktivitas menonton Anda."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5932,6 +6063,14 @@ index e18a1559f..de0bfc98e 100644
 +msgid "Disk"
 +msgstr "Disk"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Penghemat data seluler"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Dengan data seluler atau hotspot, video dimuat sekitar 40 detik di depan, bukan 10 menit, sehingga lebih sedikit data terbuang jika Anda berhenti lebih awal. Berlaku mulai video berikutnya. Mode Data Rendah selalu menghemat data."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Pemberitahuan pembaruan"
@@ -6012,10 +6151,10 @@ index e18a1559f..de0bfc98e 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Pemberitahuan pembaruan, dan diagnostik untuk laporan masalah"
 diff --git a/packages/web/src/locales/it.po b/packages/web/src/locales/it.po
-index 31f80b6a2..81c8feb8a 100644
+index 31f80b6a2..4f00d5883 100644
 --- a/packages/web/src/locales/it.po
 +++ b/packages/web/src/locales/it.po
-@@ -6600,3 +6600,167 @@ msgstr "Cronologia di visione e totali."
+@@ -6600,3 +6600,175 @@ msgstr "Cronologia di visione e totali."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video YouTube"
@@ -6104,6 +6243,14 @@ index 31f80b6a2..81c8feb8a 100644
 +msgid "Disk"
 +msgstr "Disco"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Risparmio dati mobili"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Con i dati mobili o un hotspot, i video si caricano circa 40 secondi in anticipo invece di 10 minuti, così si sprecano meno dati se smetti presto. Vale dal prossimo video. La modalità dati ridotti risparmia sempre dati."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Avvisi di aggiornamento"
@@ -6184,10 +6331,10 @@ index 31f80b6a2..81c8feb8a 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Avvisi di aggiornamento e diagnostica per segnalare un problema"
 diff --git a/packages/web/src/locales/ms.po b/packages/web/src/locales/ms.po
-index 247ebdaaf..146d910c9 100644
+index 247ebdaaf..e311f050d 100644
 --- a/packages/web/src/locales/ms.po
 +++ b/packages/web/src/locales/ms.po
-@@ -6592,3 +6592,167 @@ msgstr "Sejarah tontonan dan jumlah anda."
+@@ -6592,3 +6592,175 @@ msgstr "Sejarah tontonan dan jumlah anda."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video YouTube"
@@ -6276,6 +6423,14 @@ index 247ebdaaf..146d910c9 100644
 +msgid "Disk"
 +msgstr "Cakera"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Penjimat data mudah alih"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Dengan data mudah alih atau hotspot, video dimuatkan kira-kira 40 saat ke hadapan dan bukannya 10 minit, jadi kurang data dibazirkan jika anda berhenti awal. Terpakai mulai video seterusnya. Mod Data Rendah sentiasa menjimatkan data."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Notis kemas kini"
@@ -6356,10 +6511,25 @@ index 247ebdaaf..146d910c9 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Notis kemas kini, dan diagnostik untuk laporan masalah"
 diff --git a/packages/web/src/locales/nb.po b/packages/web/src/locales/nb.po
-index 0eb536d3b..bf31a72ab 100644
+index 0eb536d3b..ea8f60949 100644
 --- a/packages/web/src/locales/nb.po
 +++ b/packages/web/src/locales/nb.po
-@@ -6668,3 +6668,31 @@ msgstr "Seerhistorikken og totalene dine."
+@@ -261,6 +261,14 @@ msgstr ""
+ msgid "{packs} and {own}"
+ msgstr "{packs} og {own}"
+ 
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Mobildatasparing"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "På mobildata eller en delt forbindelse lastes videoer omtrent 40 sekunder i forveien i stedet for 10 minutter, så mindre data går til spille hvis du stopper tidlig. Gjelder fra neste video. Lavdatamodus sparer alltid data."
++
+ #: src/app/settings/player.tsx
+ msgid "{r}×"
+ msgstr "{r}×"
+@@ -6668,3 +6676,31 @@ msgstr "Seerhistorikken og totalene dine."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -6392,10 +6562,25 @@ index 0eb536d3b..bf31a72ab 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Oppdateringsvarsler og diagnostikk for en problemrapport"
 diff --git a/packages/web/src/locales/nl.po b/packages/web/src/locales/nl.po
-index 0135564a9..ffa1b4802 100644
+index 0135564a9..be25c3966 100644
 --- a/packages/web/src/locales/nl.po
 +++ b/packages/web/src/locales/nl.po
-@@ -6587,3 +6587,31 @@ msgstr ""
+@@ -258,6 +258,14 @@ msgstr ""
+ msgid "{packs} and {own}"
+ msgstr ""
+ 
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Mobiele data besparen"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Met mobiele data of een hotspot worden video's ongeveer 40 seconden vooruit geladen in plaats van 10 minuten, zodat er minder data wordt verspild als je vroeg stopt. Geldt vanaf de volgende video. De lagedatamodus bespaart altijd data."
++
+ #: src/app/settings/player.tsx
+ msgid "{r}×"
+ msgstr ""
+@@ -6587,3 +6595,31 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -6428,10 +6613,10 @@ index 0135564a9..ffa1b4802 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Updatemeldingen en diagnostiek voor een probleemrapport"
 diff --git a/packages/web/src/locales/pl.po b/packages/web/src/locales/pl.po
-index c22342fac..0dc724220 100644
+index c22342fac..2018100b4 100644
 --- a/packages/web/src/locales/pl.po
 +++ b/packages/web/src/locales/pl.po
-@@ -6594,3 +6594,167 @@ msgstr "Twoja historia oglądania i podsumowania."
+@@ -6594,3 +6594,175 @@ msgstr "Twoja historia oglądania i podsumowania."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Wideo z YouTube"
@@ -6520,6 +6705,14 @@ index c22342fac..0dc724220 100644
 +msgid "Disk"
 +msgstr "Dysk"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Oszczędzanie danych komórkowych"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Przy danych komórkowych lub hotspocie filmy wczytują się około 40 sekund naprzód zamiast 10 minut, więc mniej danych się marnuje, gdy przerwiesz wcześnie. Działa od następnego filmu. Tryb niskiego zużycia danych zawsze oszczędza dane."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Powiadomienia o aktualizacjach"
@@ -6600,10 +6793,10 @@ index c22342fac..0dc724220 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Powiadomienia o aktualizacjach i diagnostyka do zgłoszenia problemu"
 diff --git a/packages/web/src/locales/pt-BR.po b/packages/web/src/locales/pt-BR.po
-index 05786a4cd..2a0eb19b4 100644
+index 05786a4cd..c5aeefcb5 100644
 --- a/packages/web/src/locales/pt-BR.po
 +++ b/packages/web/src/locales/pt-BR.po
-@@ -6600,3 +6600,167 @@ msgstr "Seu histórico de exibição e totais."
+@@ -6600,3 +6600,175 @@ msgstr "Seu histórico de exibição e totais."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Vídeo do YouTube"
@@ -6692,6 +6885,14 @@ index 05786a4cd..2a0eb19b4 100644
 +msgid "Disk"
 +msgstr "Disco"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Economia de dados móveis"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Com dados móveis ou um ponto de acesso, os vídeos carregam cerca de 40 segundos à frente em vez de 10 minutos, desperdiçando menos dados se você parar cedo. Vale a partir do próximo vídeo. O modo de dados reduzidos sempre economiza dados."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Avisos de atualização"
@@ -6772,10 +6973,10 @@ index 05786a4cd..2a0eb19b4 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Avisos de atualização e diagnósticos para um relatório de problema"
 diff --git a/packages/web/src/locales/pt.po b/packages/web/src/locales/pt.po
-index adf16bc3a..78a397fbc 100644
+index adf16bc3a..f51b33571 100644
 --- a/packages/web/src/locales/pt.po
 +++ b/packages/web/src/locales/pt.po
-@@ -6597,3 +6597,167 @@ msgstr "O seu histórico e totais."
+@@ -6597,3 +6597,175 @@ msgstr "O seu histórico e totais."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Vídeo do YouTube"
@@ -6864,6 +7065,14 @@ index adf16bc3a..78a397fbc 100644
 +msgid "Disk"
 +msgstr "Disco"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Poupança de dados móveis"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Com dados móveis ou um hotspot, os vídeos carregam cerca de 40 segundos à frente em vez de 10 minutos, desperdiçando menos dados se parar cedo. Aplica-se a partir do próximo vídeo. O modo de dados reduzidos poupa sempre dados."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Avisos de atualização"
@@ -6944,10 +7153,10 @@ index adf16bc3a..78a397fbc 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Avisos de atualização e diagnósticos para um relatório de problema"
 diff --git a/packages/web/src/locales/ro.po b/packages/web/src/locales/ro.po
-index 15ed8d11b..fd74ff0fa 100644
+index 15ed8d11b..5fee05f87 100644
 --- a/packages/web/src/locales/ro.po
 +++ b/packages/web/src/locales/ro.po
-@@ -6694,3 +6694,167 @@ msgstr "Istoricul tău de vizionare și totalurile."
+@@ -6694,3 +6694,175 @@ msgstr "Istoricul tău de vizionare și totalurile."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -7036,6 +7245,14 @@ index 15ed8d11b..fd74ff0fa 100644
 +msgid "Disk"
 +msgstr "Disc"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Economisire date mobile"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Pe date mobile sau hotspot, videoclipurile se încarcă cu aproximativ 40 de secunde înainte în loc de 10 minute, astfel încât se irosesc mai puține date dacă te oprești devreme. Se aplică de la următorul videoclip. Modul consum redus de date economisește mereu date."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Notificări de actualizare"
@@ -7116,10 +7333,25 @@ index 15ed8d11b..fd74ff0fa 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Notificări de actualizare și diagnosticare pentru un raport de problemă"
 diff --git a/packages/web/src/locales/ru.po b/packages/web/src/locales/ru.po
-index b813ce6ff..bc495c1e3 100644
+index b813ce6ff..78a446d16 100644
 --- a/packages/web/src/locales/ru.po
 +++ b/packages/web/src/locales/ru.po
-@@ -6585,3 +6585,31 @@ msgstr ""
+@@ -258,6 +258,14 @@ msgstr ""
+ msgid "{packs} and {own}"
+ msgstr ""
+ 
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Экономия мобильных данных"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "По мобильной сети или через точку доступа видео загружается примерно на 40 секунд вперёд вместо 10 минут, чтобы меньше данных тратилось впустую, если вы остановитесь рано. Действует со следующего видео. Режим экономии данных экономит всегда."
++
+ #: src/app/settings/player.tsx
+ msgid "{r}×"
+ msgstr ""
+@@ -6585,3 +6593,31 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -7152,10 +7384,25 @@ index b813ce6ff..bc495c1e3 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Уведомления об обновлениях и диагностика для отчёта о проблеме"
 diff --git a/packages/web/src/locales/sl.po b/packages/web/src/locales/sl.po
-index d24356fb2..311110671 100644
+index d24356fb2..79f53013c 100644
 --- a/packages/web/src/locales/sl.po
 +++ b/packages/web/src/locales/sl.po
-@@ -6578,3 +6578,31 @@ msgstr ""
+@@ -251,6 +251,14 @@ msgstr ""
+ msgid "{packs} and {own}"
+ msgstr ""
+ 
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Varčevanje z mobilnimi podatki"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Pri mobilnih podatkih ali dostopni točki se videi naložijo približno 40 sekund vnaprej namesto 10 minut, zato se manj podatkov zapravi, če končate prej. Velja od naslednjega videa. Način z manj podatki vedno varčuje s podatki."
++
+ #: src/app/settings/player.tsx
+ msgid "{r}×"
+ msgstr ""
+@@ -6578,3 +6586,31 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -7188,10 +7435,25 @@ index d24356fb2..311110671 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Obvestila o posodobitvah in diagnostika za poročilo o težavi"
 diff --git a/packages/web/src/locales/sv.po b/packages/web/src/locales/sv.po
-index 4d8bc60a5..6b299887c 100644
+index 4d8bc60a5..e341e4b4c 100644
 --- a/packages/web/src/locales/sv.po
 +++ b/packages/web/src/locales/sv.po
-@@ -6592,3 +6592,31 @@ msgstr "Din visningshistorik och statistik."
+@@ -255,6 +255,14 @@ msgstr "{own} och {packs}"
+ msgid "{packs} and {own}"
+ msgstr "{packs} och {own}"
+ 
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Mobildatasparare"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Med mobildata eller en internetdelning laddas videor ungefär 40 sekunder i förväg i stället för 10 minuter, så mindre data slösas om du slutar tidigt. Gäller från nästa video. Lågdataläget sparar alltid data."
++
+ #: src/app/settings/player.tsx
+ msgid "{r}×"
+ msgstr "{r}×"
+@@ -6592,3 +6600,31 @@ msgstr "Din visningshistorik och statistik."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "YouTube-video"
@@ -7224,10 +7486,10 @@ index 4d8bc60a5..6b299887c 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Uppdateringsaviseringar och diagnostik för en problemrapport"
 diff --git a/packages/web/src/locales/tr.po b/packages/web/src/locales/tr.po
-index ad67b68a8..a5cfd29e3 100644
+index ad67b68a8..ac6cd99a9 100644
 --- a/packages/web/src/locales/tr.po
 +++ b/packages/web/src/locales/tr.po
-@@ -6746,3 +6746,167 @@ msgstr "İzleme geçmişin ve toplamların."
+@@ -6746,3 +6746,175 @@ msgstr "İzleme geçmişin ve toplamların."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -7316,6 +7578,14 @@ index ad67b68a8..a5cfd29e3 100644
 +msgid "Disk"
 +msgstr "Disk"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Mobil veri tasarrufu"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Mobil veride veya kişisel erişim noktasında videolar 10 dakika yerine yaklaşık 40 saniye önceden yüklenir, böylece erken durdurursanız daha az veri boşa gider. Sonraki videodan itibaren geçerlidir. Düşük Veri Modu her zaman veri tasarrufu yapar."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Güncelleme bildirimleri"
@@ -7396,10 +7666,25 @@ index ad67b68a8..a5cfd29e3 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Güncelleme bildirimleri ve sorun bildirimi için tanılama"
 diff --git a/packages/web/src/locales/vi.po b/packages/web/src/locales/vi.po
-index 5f251ad5e..e79d16983 100644
+index 5f251ad5e..318ecb4e5 100644
 --- a/packages/web/src/locales/vi.po
 +++ b/packages/web/src/locales/vi.po
-@@ -6617,3 +6617,31 @@ msgstr ""
+@@ -263,6 +263,14 @@ msgstr "{own}, cộng với {packs}"
+ msgid "{packs} and {own}"
+ msgstr "{packs} và {own}"
+ 
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Tiết kiệm dữ liệu di động"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Khi dùng dữ liệu di động hoặc điểm truy cập, video tải trước khoảng 40 giây thay vì 10 phút, nên ít lãng phí dữ liệu hơn nếu bạn dừng sớm. Áp dụng từ video tiếp theo. Chế độ dữ liệu thấp luôn tiết kiệm dữ liệu."
++
+ #: src/app/settings/player.tsx
+ #, fuzzy
+ msgid "{r}×"
+@@ -6617,3 +6625,31 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -7432,10 +7717,10 @@ index 5f251ad5e..e79d16983 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Thông báo cập nhật và chẩn đoán để báo cáo sự cố"
 diff --git a/packages/web/src/locales/zh-Hans.po b/packages/web/src/locales/zh-Hans.po
-index cb3e6894f..434425376 100644
+index cb3e6894f..770e4095f 100644
 --- a/packages/web/src/locales/zh-Hans.po
 +++ b/packages/web/src/locales/zh-Hans.po
-@@ -6755,3 +6755,167 @@ msgstr "你的观看历史和统计数据。"
+@@ -6755,3 +6755,175 @@ msgstr "你的观看历史和统计数据。"
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -7523,6 +7808,14 @@ index cb3e6894f..434425376 100644
 +#: src/app/settings/player.tsx
 +msgid "Disk"
 +msgstr "磁盘"
++
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "移动数据节省"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "使用移动数据或热点时，视频只预先加载约 40 秒，而不是 10 分钟，提前停止观看时可减少流量浪费。从下一个视频开始生效。低数据模式始终节省流量。"
 +
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"

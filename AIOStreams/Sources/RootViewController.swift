@@ -374,6 +374,9 @@ final class RootViewController: UIViewController, @preconcurrency RendererViewLi
         case "update-notice":
             // Settings > iPhone app > Update notices, kept for the next launch, which offers a newer release.
             if let on = JSON.flag(message["on"]) { UserDefaults.standard.set(on, forKey: "update.notice") }
+        case "data-saver":
+            // Settings > Player > Mobile data saver, which the next video goes by.
+            if let on = JSON.flag(message["on"]) { DownloadQueue.shared.dataSaver = on }
         case "app-info":
             bridge.send([
                 "type": "app-info",
