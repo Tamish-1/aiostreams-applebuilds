@@ -31,7 +31,7 @@ It follows the design of the official Android and desktop apps, which are a web 
 - Torrents and usenet releases download through the engine inside the app, so only while the app runs: on screen, or off it under iOS's progress card (iOS 26 and later). Otherwise they wait, and go on from where they were once the app is back. Stop on the card pauses one rather than cancelling it, as iOS doesn't tell Stop from its own ending of a card.
 - A download that fails in a way that may pass, as a server's error or a dropped connection, is tried again by itself after 2, 5, 15, 30 and 60 seconds before it shows as failed.
 - The engine leaves subtitle drawing to the app. A native layer between the video and the page draws them, in the style chosen in the page's subtitle settings.
-- The player's top bar shows the logo of the film, show or channel in place of its title, which stays where there's no logo or it doesn't load. A dark one gets a soft light patch behind it.
+- The player's top bar shows the logo of the film, show or channel in place of its title, which stays where there's no logo or it doesn't load.
 - A tap on that logo or title, or on the info button (not on a phone held upright, which has no room for it), shows what's playing as the pause screen does, over the video as it plays on. Another tap closes it.
 - Behind live, the player's controls name the programme on screen, with its times, rather than the one on now, and **From the start** plays that one.
 - Settings → Subtitles → **Font file** takes a .ttf or .otf from Files. The app keeps it in its own storage and registers it for itself alone, and subtitles draw in it, in Picture in Picture too. ASS subtitles keep their own fonts unless **Override styled** is on.
