@@ -116,3 +116,6 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
         ENABLE_USER_SCRIPT_SANDBOXING: NO
+        # "Play Dune in AIOStreams" (SiriPlay.swift): scripts/make-ipa.sh fills these in with iOS 27.3's SDK or later.
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited)
+        OTHER_LDFLAGS: $(inherited)

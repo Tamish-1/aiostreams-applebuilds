@@ -37,7 +37,10 @@ final class Spotlight {
         let items = message["items"] as? [[String: Any]]
         UserDefaults.standard.set(items?.first?["link"] as? String, forKey: Self.continueKey)
         titles.set(.watching, SpotlightTitles.titles(from: items))
-        if JSON.strings(message["rows"]).isEmpty { titles.set(.favourites, []) }
+        if JSON.strings(message["rows"]).isEmpty {
+            titles.set(.favourites, [])
+            LibraryAccountStore.keep(nil)
+        }
         changed()
     }
 

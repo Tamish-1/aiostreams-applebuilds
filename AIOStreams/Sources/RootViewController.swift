@@ -445,6 +445,9 @@ final class RootViewController: UIViewController, @preconcurrency RendererViewLi
             Spotlight.shared.watchNext(message)
         case "favourites":
             Spotlight.shared.favourites(message)
+        case "library-account":
+            // Not the demo server's (`DemoMode`).
+            if DemoMode.address == nil { LibraryAccountStore.keep(LibraryAccount(message)) }
         case "links-ready":
             linksReady = true
             for link in pendingLinks { bridge.send(["type": "link", "url": link]) }

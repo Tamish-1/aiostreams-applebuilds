@@ -29,6 +29,7 @@
 "Search for ${term}" = "搜索${term}";
 "What do you want to search for?" = "你想搜索什么？";
 "There's nothing to continue watching." = "没有可继续观看的内容。";
+"Open AIOStreams and sign in first." = "请先打开 AIOStreams 并登录。";
 "Plays the last film or show you were watching, from where you stopped." = "从上次停止的位置播放你最近观看的影片或剧集。";
 "Searches for a film, a show or a person." = "搜索影片、剧集或人物。";
 "Starts the app's page again with every theme off, for this visit." = "在本次访问中不使用任何主题重新启动应用页面。";

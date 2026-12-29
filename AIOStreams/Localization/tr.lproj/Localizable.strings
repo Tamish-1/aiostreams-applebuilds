@@ -29,6 +29,7 @@
 "Search for ${term}" = "${term} ara";
 "What do you want to search for?" = "Ne aramak istiyorsun?";
 "There's nothing to continue watching." = "İzlemeye devam edilecek bir şey yok.";
+"Open AIOStreams and sign in first." = "Önce AIOStreams'i açıp oturum açın.";
 "Plays the last film or show you were watching, from where you stopped." = "İzlediğin son filmi veya diziyi kaldığın yerden oynatır.";
 "Searches for a film, a show or a person." = "Bir film, dizi veya kişi arar.";
 "Starts the app's page again with every theme off, for this visit." = "Uygulamanın sayfasını bu ziyaret için temasız olarak yeniden başlatır.";

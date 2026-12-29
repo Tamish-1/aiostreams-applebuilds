@@ -29,6 +29,7 @@
 "Search for ${term}" = "البحث عن ${term}";
 "What do you want to search for?" = "ما الذي تريد البحث عنه؟";
 "There's nothing to continue watching." = "لا يوجد ما تتابع مشاهدته.";
+"Open AIOStreams and sign in first." = "افتح AIOStreams وسجّل الدخول أولاً.";
 "Plays the last film or show you were watching, from where you stopped." = "يشغّل آخر فيلم أو مسلسل كنت تشاهده من حيث توقفت.";
 "Searches for a film, a show or a person." = "يبحث عن فيلم أو مسلسل أو شخص.";
 "Starts the app's page again with every theme off, for this visit." = "يعيد تشغيل صفحة التطبيق مع إيقاف كل السمات لهذه الزيارة.";

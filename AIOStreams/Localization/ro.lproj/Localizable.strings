@@ -29,6 +29,7 @@
 "Search for ${term}" = "Caută ${term}";
 "What do you want to search for?" = "Ce vrei să cauți?";
 "There's nothing to continue watching." = "Nu ai nimic de continuat.";
+"Open AIOStreams and sign in first." = "Mai întâi deschide AIOStreams și autentifică-te.";
 "Plays the last film or show you were watching, from where you stopped." = "Redă ultimul film sau serial pe care îl urmăreai, de unde ai rămas.";
 "Searches for a film, a show or a person." = "Caută un film, un serial sau o persoană.";
 "Starts the app's page again with every theme off, for this visit." = "Repornește pagina aplicației fără nicio temă, pentru această vizită.";

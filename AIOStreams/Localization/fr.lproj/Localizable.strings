@@ -29,6 +29,7 @@
 "Search for ${term}" = "Rechercher ${term}";
 "What do you want to search for?" = "Que voulez-vous rechercher ?";
 "There's nothing to continue watching." = "Il n’y a rien à reprendre.";
+"Open AIOStreams and sign in first." = "Ouvrez d’abord AIOStreams et connectez-vous.";
 "Plays the last film or show you were watching, from where you stopped." = "Lit le dernier film ou la dernière série que vous regardiez, là où vous vous étiez arrêté.";
 "Searches for a film, a show or a person." = "Recherche un film, une série ou une personne.";
 "Starts the app's page again with every theme off, for this visit." = "Redémarre la page de l’app sans aucun thème, pour cette visite.";

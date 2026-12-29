@@ -1329,6 +1329,31 @@ index 167424aad..5283c0be9 100644
        {playable && !channel && (
          <ContextMenuItem
            data-name="add-to-playlist"
+diff --git a/packages/web/src/components/shell/account-sync.tsx b/packages/web/src/components/shell/account-sync.tsx
+new file mode 100644
+index 000000000..385cd1b38
+--- /dev/null
++++ b/packages/web/src/components/shell/account-sync.tsx
+@@ -0,0 +1,19 @@
++import React from 'react';
++import { currentHost } from '@/lib/hosts';
++import { readCredentials } from '@/lib/jellyfin/credentials';
++import { useSession } from '@/lib/jellyfin/session';
++
++/** Tells the app whose library Siri looks titles up in (AIOStreams for iOS). */
++export function AccountSync() {
++  const { client, user } = useSession();
++  React.useEffect(() => {
++    // Signed out, the page can draw once more as it fades out.
++    if (readCredentials(client.base)?.userId !== user.Id) return;
++    currentHost().libraryAccount?.({
++      server: client.base,
++      user: user.Id!,
++      authorization: client.authorization,
++    });
++  }, [client, user]);
++  return null;
++}
 diff --git a/packages/web/src/components/shell/crash-report.tsx b/packages/web/src/components/shell/crash-report.tsx
 index 40f3e3632..36f1ba7ff 100644
 --- a/packages/web/src/components/shell/crash-report.tsx
@@ -1416,22 +1441,24 @@ index 000000000..7cb9f89c1
 +  return null;
 +}
 diff --git a/packages/web/src/components/shell/layout.tsx b/packages/web/src/components/shell/layout.tsx
-index b9b3c3f21..d47a5c2c6 100644
+index b9b3c3f21..7306239b0 100644
 --- a/packages/web/src/components/shell/layout.tsx
 +++ b/packages/web/src/components/shell/layout.tsx
-@@ -53,6 +53,7 @@ import { VersionPickerProvider } from '@/features/versions/version-picker';
+@@ -53,6 +53,8 @@ import { VersionPickerProvider } from '@/features/versions/version-picker';
  import { RemoteTarget } from '@/features/remote/remote-target';
  import { RemoteSheet } from '@/features/remote/remote-sheet';
  import { WatchNextSync } from './watch-next';
 +import { FavouritesSync } from './favourites-sync';
++import { AccountSync } from './account-sync';
  import { ReminderHost } from '@/features/live-tv/live-reminders';
  import { RandomPick } from '@/components/media/random-pick';
  import { ItemMenuHost } from '@/components/media/item-menu';
-@@ -408,6 +409,7 @@ export function WebLayout() {
+@@ -408,6 +410,8 @@ export function WebLayout() {
                    <RandomPick />
                    <PlaylistsHost />
                    {currentHost().watchNext && <WatchNextSync />}
 +                  {currentHost().showFavourites && <FavouritesSync />}
++                  {currentHost().libraryAccount && <AccountSync />}
                    <ItemMenuHost>
                      <GlideLayers name="page">
                        <PageStack className={page} covered={playing} />
@@ -3177,7 +3204,7 @@ index 7480bdfc8..323b571ca 100644
  /** An app that fetches files for the page and keeps them on the device. */
  export interface DownloadsHost {
 diff --git a/packages/web/src/lib/hosts/index.ts b/packages/web/src/lib/hosts/index.ts
-index f6fbb4a37..4bc62fe02 100644
+index f6fbb4a37..fe5803166 100644
 --- a/packages/web/src/lib/hosts/index.ts
 +++ b/packages/web/src/lib/hosts/index.ts
 @@ -39,6 +39,8 @@ export interface WatchNextItem {
@@ -3219,12 +3246,19 @@ index f6fbb4a37..4bc62fe02 100644
    /** The device's media volume and screen brightness, 0 to 1, which swipes on the video set. */
    levels?: {
      read(): Promise<{ volume: number; brightness: number }>;
-@@ -280,6 +296,8 @@ export interface Host {
+@@ -280,6 +296,15 @@ export interface Host {
      hasRows: boolean;
      show(next: WatchNext): void;
    };
 +  /** The favourites, for the iPhone's own search (AIOStreams for iOS). */
 +  showFavourites?(items: FavouriteTitle[]): void;
++  /** Who is signed in, for the app to look titles up for Siri itself (AIOStreams for iOS). */
++  libraryAccount?(account: {
++    server: string;
++    user: string;
++    /** The `Authorization` header its requests carry. */
++    authorization: string;
++  }): void;
    /** The app's player keeps its own copy of the font file subtitles draw in; null drops it. */
    subtitleFont?(
      file: { name: string; data: ArrayBuffer } | null
@@ -3334,10 +3368,10 @@ index 8ec8e3c3a..7e428ac22 100644
        return tizenAppHost;
      case 'webos':
 diff --git a/packages/web/src/lib/hosts/shell/ios.ts b/packages/web/src/lib/hosts/shell/ios.ts
-index db494a560..1dbf65604 100644
+index db494a560..a463654ad 100644
 --- a/packages/web/src/lib/hosts/shell/ios.ts
 +++ b/packages/web/src/lib/hosts/shell/ios.ts
-@@ -1,78 +1,134 @@
+@@ -1,78 +1,136 @@
  import { t } from '@lingui/core/macro';
 -import type { StatusColumn } from '..';
 -import { youTubeResolver } from '@/lib/hosts/youtube';
@@ -3462,6 +3496,8 @@ index db494a560..1dbf65604 100644
 +  // For the iPhone's search and Siri's Continue Watching, which the app keeps.
 +  watchNext: appWatchNext({ imageWidth: 400, hasRows: false }),
 +  showFavourites: (items) => appBridge()?.send({ type: 'favourites', items }),
++  libraryAccount: (account) =>
++    appBridge()?.send({ type: 'library-account', ...account }),
 +  // The app keeps a crash's report for the next launch, as the other apps do.
 +  crashReports: shellCrashReports,
 +  // Where the app has a speech recogniser (`voice` in its facts).
