@@ -1,0 +1,350 @@
+diff --git a/packages/web/src/components/media/fade-in.ts b/packages/web/src/components/media/fade-in.ts
+index c24ff026..96b8c2e3 100644
+--- a/packages/web/src/components/media/fade-in.ts
++++ b/packages/web/src/components/media/fade-in.ts
+@@ -1,4 +1,5 @@
+ import { onScreenSoon } from '@/hooks/use-in-view';
++import { appleTv } from '@/lib/hosts/shell/bridge';
+ 
+ const reducedMotion =
+   typeof matchMedia === 'function'
+@@ -24,7 +25,12 @@ const CARD_IN = Array.from(
+   }
+ );
+ 
+-/** Cards fade in a little after one another, a page at a time. */
++/**
++ * Cards fade in a little after one another, a page at a time. Not on an Apple TV: each card
++ * fading in was a layer of its own over the pictures, a row or a grid's page of them at once as
++ * items came in, which pressed WebKit's page process for memory (AIOStreamsTVOS).
++ */
+ export function fadeIn(index: number) {
++  if (appleTv()) return {};
+   return { ref: CARD_IN[index % 20] };
+ }
+diff --git a/packages/web/src/components/media/near-cell.tsx b/packages/web/src/components/media/near-cell.tsx
+index bbe4cc51..e8370c5d 100644
+--- a/packages/web/src/components/media/near-cell.tsx
++++ b/packages/web/src/components/media/near-cell.tsx
+@@ -1,9 +1,14 @@
+ import React from 'react';
+ import { cn } from '@aiostreams/ui/core/styling';
+ import { ScrollRoot, watch } from '@/hooks/use-in-view';
++import { currentHost } from '@/lib/hosts';
+ 
+-/** Sideways too, as a preview opening in a row pushes its last cards past the edge. */
+-const DRAWN_MARGIN = '100%';
++/**
++ * How far past the screen cells are drawn, sideways too, as a preview opening in a row pushes its
++ * last cards past the edge. A TV draws less: a held key's scroll still mounts a row before it's in
++ * sight, and the page's process there has little memory to spare (AIOStreamsTVOS).
++ */
++const drawnMargin = () => (currentHost().tv ? '60%' : '100%');
+ 
+ /**
+  * A cell of a long list or grid, drawing what it holds only near the screen,
+@@ -43,7 +48,7 @@ export function NearCell({
+   React.useEffect(() => {
+     const el = box.current;
+     if (!el) return;
+-    return watch(el, root, DRAWN_MARGIN, (entry) => {
++    return watch(el, root, drawnMargin(), (entry) => {
+       // Measured only while it holds its content, not an estimate.
+       const h = entry.boundingClientRect.height;
+       if (drawn.current && h > 0) height.current = h;
+diff --git a/packages/web/src/components/shell/nav/top-tabs.tsx b/packages/web/src/components/shell/nav/top-tabs.tsx
+index e431db3d..0db74ecc 100644
+--- a/packages/web/src/components/shell/nav/top-tabs.tsx
++++ b/packages/web/src/components/shell/nav/top-tabs.tsx
+@@ -283,6 +283,9 @@ export function TopTabs({
+       data-away={away || undefined}
+       data-nav-enter={ENTER_CURRENT}
+       data-nav-back="up"
++      // On a TV, Down goes to the page's start (`data-nav-start`), past the header's pickers and
++      // buttons, which Up reaches from there (AIOStreamsTVOS).
++      data-nav-down={tv ? 'start' : undefined}
+       onFocus={show}
+       className={cn(
+         'inset-x-0 top-0 z-40 transition-transform duration-200 ease-out will-change-transform',
+diff --git a/packages/web/src/components/shell/page-stack.tsx b/packages/web/src/components/shell/page-stack.tsx
+index 1c296e40..074e06ce 100644
+--- a/packages/web/src/components/shell/page-stack.tsx
++++ b/packages/web/src/components/shell/page-stack.tsx
+@@ -8,6 +8,7 @@ import {
+ } from '@tanstack/react-router';
+ import { cn } from '@aiostreams/ui/core/styling';
+ import { currentWash } from '@/lib/artwork/background';
++import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { pageOpening } from '@/lib/page-open';
+ import { PageSearch, PageShown } from '@/lib/page-shown';
+ import { PageScroll } from './page-scroll';
+@@ -84,9 +85,20 @@ function settle(
+       ];
+   }
+   const open = next.at(-1)!;
+-  const home = next.filter((e) => e.pathname === '/' && e !== open).at(-1);
++  // On an Apple TV, Home opened over another keeps no Home behind it: the two drew every row and
++  // picture twice, which took WebKit's page process past its memory limit. Back to that Home
++  // draws it again (AIOStreamsTVOS).
++  const home =
++    appleTv() && open.pathname === '/'
++      ? undefined
++      : next.filter((e) => e.pathname === '/' && e !== open).at(-1);
++  // On an Apple TV one page stays behind the open one, besides Home: focus kept on the same
++  // control after a pick, and Back to the page as it was left, need it. Not four, as each page
++  // kept holds its layers and DOM in WebKit's process, which tvOS ends for memory long before
++  // the app runs short (AIOStreamsTVOS).
++  const kept = appleTv() ? 1 : KEPT;
+   next = next.filter(
+-    (e) => e === open || e === home || e.index >= open.index - KEPT
++    (e) => e === open || e === home || e.index >= open.index - kept
+   );
+   for (const k of leftAt.keys())
+     if (!next.some((e) => e.key === k)) leftAt.delete(k);
+@@ -95,6 +107,34 @@ function settle(
+ 
+ const pageName = (pathname: string) => pathname.split('/')[1] || 'home';
+ 
++/** How long a page waits, once the page left is gone, before it's drawn. */
++const STAGE_AFTER_MS = 100;
++
++/**
++ * The open page's id once it may be drawn. On an Apple TV, a page opened or gone back to waits
++ * until the page it replaces has been taken down and a frame drawn without it, so WebKit can let
++ * go of that page before the next one's pictures and layers are made: both at once ended the
++ * page's process (AIOStreamsTVOS). A page pushed over the same one (`still`) shows at once.
++ */
++function useStagedOpen(open: Entry | undefined): number | undefined {
++  const staged = appleTv();
++  const id = open?.id;
++  const now = !staged || !!open?.still;
++  const [shown, setShown] = React.useState(id);
++  React.useEffect(() => {
++    if (now) return;
++    let timer = 0;
++    const frame = requestAnimationFrame(() => {
++      timer = window.setTimeout(() => setShown(id), STAGE_AFTER_MS);
++    });
++    return () => {
++      cancelAnimationFrame(frame);
++      clearTimeout(timer);
++    };
++  }, [id, now]);
++  return now || shown === id ? id : undefined;
++}
++
+ const StackPage = React.memo(function StackPage({
+   entry,
+   open,
+@@ -167,18 +207,29 @@ export function PageStack({
+     [router]
+   );
+   const open = stack.at(-1);
++  const ready = useStagedOpen(open);
++  // Pages already made, which wait hidden rather than unmade while the open one is staged.
++  const drawn = React.useRef(new Set<number>());
++  if (ready !== undefined) drawn.current.add(ready);
++  for (const id of drawn.current)
++    if (!stack.some((e) => e.id === id)) drawn.current.delete(id);
+   const back = stack.find((e) => e.index === (open?.index ?? 0) - 1);
+   React.useLayoutEffect(() => {
+     below = back?.pathname;
+   });
+-  return stack.map((entry) => (
+-    <StackPage
+-      key={entry.id}
+-      entry={entry}
+-      open={entry === open}
+-      shown={!covered}
+-      backTo={entry === back}
+-      className={className}
+-    />
+-  ));
++  return stack.map((entry) => {
++    const waiting = entry === open && ready !== entry.id;
++    // A new page isn't made until it may be drawn (AIOStreamsTVOS).
++    if (waiting && !drawn.current.has(entry.id)) return null;
++    return (
++      <StackPage
++        key={entry.id}
++        entry={entry}
++        open={entry === open && !waiting}
++        shown={!covered}
++        backTo={entry === back}
++        className={className}
++      />
++    );
++  });
+ }
+diff --git a/packages/web/src/lib/artwork/urls.ts b/packages/web/src/lib/artwork/urls.ts
+index d5088464..189ceef4 100644
+--- a/packages/web/src/lib/artwork/urls.ts
++++ b/packages/web/src/lib/artwork/urls.ts
+@@ -25,6 +25,12 @@ function deviceWidth(css: number): number {
+ const RESOLUTIONS = [1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4];
+ /** As decoding bigger artwork stutters a TV. */
+ const TV_MAX_RATIO = 2;
++/**
++ * The widest picture a TV asks for, in device pixels. A full-screen backdrop
++ * at a 4K TV's 3840 decodes to 32 MB, and the Apple TV's web process is ended
++ * for memory with a few of them held; at 1920 it's 8 MB (AIOStreamsTVOS).
++ */
++const TV_MAX_PX = 1920;
+ 
+ /** Amazon's WebView reports twice its ratio, which CSS resolution gets right. */
+ function resolution(reported: number): number {
+@@ -59,7 +65,10 @@ function drawn() {
+       ratio: tvLayout()
+         ? Math.min(TV_MAX_RATIO, (screen.width * dppx) / innerWidth || dppx)
+         : dppx,
+-      screenPx: Math.max(screen.width, screen.height) * dppx || Infinity,
++      screenPx: Math.min(
++        Math.max(screen.width, screen.height) * dppx || Infinity,
++        currentHost().tv ? TV_MAX_PX : Infinity
++      ),
+     };
+   }
+   return measured;
+diff --git a/packages/web/src/lib/input/focus.ts b/packages/web/src/lib/input/focus.ts
+index 04292bf0..f1c1a1c8 100644
+--- a/packages/web/src/lib/input/focus.ts
++++ b/packages/web/src/lib/input/focus.ts
+@@ -1083,6 +1083,18 @@ export function move(dir: Direction): boolean {
+     !skippedDown(lastMove.from, from, dir)
+       ? lastMove.from
+       : null;
++  // Down from a box marked `data-nav-down=start`, as the top bar, the page's start, past what
++  // lies between (AIOStreamsTVOS).
++  const downBox =
++    dir === 'down' && !exit
++      ? from.closest<HTMLElement>('[data-nav-down=start]')
++      : null;
++  const pageStart =
++    downBox && startOf(downBox.closest('[data-page]') ?? document);
++  if (downBox && pageStart && !downBox.contains(pageStart)) {
++    moveTo(pageStart, dir);
++    return true;
++  }
+   bars = new Map();
+   noteDrifts(from);
+   // Any other way stays in such a box, as what it covers lies beside it.
+diff --git a/packages/web/src/lib/input/return.ts b/packages/web/src/lib/input/return.ts
+index 8af99e64..bfb0e934 100644
+--- a/packages/web/src/lib/input/return.ts
++++ b/packages/web/src/lib/input/return.ts
+@@ -1,7 +1,7 @@
+ import type { AnyRouter, ParsedLocation } from '@tanstack/react-router';
+ import { appleTv } from '@/lib/hosts/shell/bridge';
+ import { usingKeys } from './dispatch';
+-import { firstOf, focusOn, inOverlay, startOf } from './focus';
++import { firstOf, focusOn, inOverlay, nearestTo, startOf } from './focus';
+ 
+ interface Spot {
+   row: string | null;
+@@ -130,11 +130,61 @@ export function returnFocus(router: AnyRouter): () => void {
+   let frame = 0;
+   // A menu or dialog the page opened can be what navigates, so the page's own element is kept.
+   let onPage: HTMLElement | null = null;
++  /*
++   * The focused element, where it was and what it was in (its dialog, else its page), so focus
++   * lost with it, as a page its button was in gives way to another of them, goes to what is now
++   * nearest that place rather than to nothing, which the next key took to the page's start
++   * (AIOStreamsTVOS). Measured as it was focused and again as each key goes, with how far the
++   * page had scrolled, so the place stays right after the page moves.
++   */
++  let held: { el: HTMLElement; at: DOMRect; scrolled: number; within: Element } | null =
++    null;
++  const scrolledNow = () => document.scrollingElement?.scrollTop ?? 0;
++  const hold = (el: HTMLElement) => {
++    const within = el.closest('[role=dialog]') ?? el.closest('[data-page]');
++    held = within
++      ? { el, at: el.getBoundingClientRect(), scrolled: scrolledNow(), within }
++      : null;
++  };
+   const track = (e: FocusEvent) => {
+-    if (e.target instanceof HTMLElement && !inOverlay(e.target))
+-      onPage = e.target;
++    if (!(e.target instanceof HTMLElement)) return;
++    if (!inOverlay(e.target)) onPage = e.target;
++    hold(e.target);
+   };
+   document.addEventListener('focusin', track);
++  const remeasure = () => {
++    if (held?.el.isConnected) hold(held.el);
++  };
++  document.addEventListener('keydown', remeasure, true);
++  let lostTimer = 0;
++  const restore = () => {
++    const was = held;
++    if (!was || was.el.isConnected) return;
++    // Looked at once: whatever is decided, later changes to the page don't look again for it.
++    held = null;
++    if (!usingKeys()) return;
++    const active = document.activeElement;
++    // Something took focus meanwhile, as a dialog giving it back to what opened it.
++    if (active && active !== document.body && active !== was.within) return;
++    // Gone with its dialog or page (a closed dialog gives focus back itself, a new page has its start).
++    if (!was.within.isConnected || was.within.closest('[inert]')) return;
++    // The player's controls go as they hide, and come back on what had focus (patch 0022).
++    if (was.within.closest('[data-page=player]')) return;
++    const dy = scrolledNow() - was.scrolled;
++    const at = new DOMRect(was.at.x, was.at.y - dy, was.at.width, was.at.height);
++    const el = nearestTo(at, was.within);
++    if (el) focusOn(el);
++  };
++  // Cheap: it looks only when the focused element has left the page.
++  const watcher = new MutationObserver(() => {
++    if (!held || held.el.isConnected || lostTimer) return;
++    // After the turn React and the dialogs finish theirs in, so what they focus comes first.
++    lostTimer = window.setTimeout(() => {
++      lostTimer = 0;
++      requestAnimationFrame(restore);
++    });
++  });
++  watcher.observe(document.body, { childList: true, subtree: true });
+   // Whether the move being made leaves from a link, which a redirect's own move keeps.
+   let byLink = false;
+   const leave = router.subscribe('onBeforeNavigate', ({ fromLocation }) => {
+@@ -219,6 +269,9 @@ export function returnFocus(router: AnyRouter): () => void {
+   );
+   return () => {
+     document.removeEventListener('focusin', track);
++    document.removeEventListener('keydown', remeasure, true);
++    watcher.disconnect();
++    clearTimeout(lostTimer);
+     leave();
+     arrive();
+     cancelAnimationFrame(frame);
+diff --git a/packages/web/src/main.tsx b/packages/web/src/main.tsx
+index ac880557..8f3c33a0 100644
+--- a/packages/web/src/main.tsx
++++ b/packages/web/src/main.tsx
+@@ -35,6 +35,11 @@ const queryClient = new QueryClient({
+   },
+ });
+ 
++// Loading placeholders hold still on an Apple TV (styles.css): each pulsing one was a layer of its
++// own over the page, eight to a row and twelve to a grid as items loaded (AIOStreamsTVOS).
++if (appleTv())
++  document.documentElement.toggleAttribute('data-still-loading', true);
++
+ /*
+  * On an Apple TV, a catalog nothing shows keeps only its first pages: catalogs scrolled far held
+  * thousands of items between them, for as long as the app ran (AIOStreamsTVOS).
+diff --git a/packages/web/src/styles.css b/packages/web/src/styles.css
+index 7ca387c5..728b4a75 100644
+--- a/packages/web/src/styles.css
++++ b/packages/web/src/styles.css
+@@ -680,3 +680,12 @@ html[data-blur-spoilers]:not([data-tv])
+     opacity: 0;
+   }
+ }
++
++/*
++ * The Apple TV app's loading placeholders hold still (main.tsx's `data-still-loading`): each
++ * pulsing one was a layer of its own over the page, eight to a row and twelve to a grid as
++ * items loaded (AIOStreamsTVOS).
++ */
++html[data-still-loading] .UI-Skeleton__root {
++  animation: none;
++}
