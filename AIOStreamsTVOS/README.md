@@ -788,6 +788,15 @@ again.
   builds then all had the same build number, and each now has its own. If an update fails that way,
   move the app out of the top row, update, and move it back.
 
+### Siri
+
+"Play Dune in AIOStreams", to the Siri Remote, plays a film from where it stopped, a show's next episode, or the season or
+episode asked for, from tvOS 27.3 with Siri AI on. It's Apple's video schemas (`Shared/SiriPlay.swift` in the repository's
+root, which the iPhone and iPad app has too). The app looks titles up on the signed-in server itself
+(`Shared/TitleLookup.swift`), with the account the page gives it (`patches/web/0208`), kept in the keychain, and opens
+what's picked as a link, as a Top Shelf title does. It's built with Xcode 27.3 or later; the app builds without it on an
+earlier one (`scripts/siri-play.sh`).
+
 ### Memory
 
 The renderer runs in the app's process, so the app's own footprint holds the page too. The app menu's

@@ -54,6 +54,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         for context in connectionOptions.urlContexts {
             main.receiveLink(context.url.absoluteString)
         }
+        AppActions.perform = { [weak self] action in
+            switch action {
+            case .link(let url): self?.main.receiveLink(url.absoluteString)
+            }
+        }
     }
 
     /// `aiostreams://` links, such as an external player handing back where it stopped, or a Top Shelf title.

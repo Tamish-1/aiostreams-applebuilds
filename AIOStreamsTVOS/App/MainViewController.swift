@@ -719,6 +719,11 @@ final class MainViewController: UIViewController, PressWatcher {
         case "watch-next":
             // Continue Watching and Next Up, for the Top Shelf.
             TopShelf.publish(message)
+            // No rows at all once signed out.
+            if (message["rows"] as? [Any])?.isEmpty == true { LibraryAccountStore.keep(nil) }
+        case "library-account":
+            // Whose library Siri looks titles up in (patches/web/0208).
+            LibraryAccountStore.keep(LibraryAccount(message))
         case "tvos-language":
             // The page's language, which the app's own screens follow (LinkScreen).
             if let language = message.text("language"), !language.isEmpty {

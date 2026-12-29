@@ -62,11 +62,17 @@ targets:
         CODE_SIGN_STYLE: Automatic
         # libass's mask blend (App/Player/AssBlend.c), which the Swift code calls.
         SWIFT_OBJC_BRIDGING_HEADER: App/AIOStreamsTV-Bridging-Header.h
+        # "Play Dune in AIOStreams" (../Shared/SiriPlay.swift): scripts/siri-play.sh, in the repository's root, fills
+        # these in with tvOS 27.3's SDK or later.
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited)
+        OTHER_LDFLAGS: $(inherited)
     dependencies:
       # Continue Watching and Next Up on the home screen, embedded in PlugIns.
       - target: AIOStreamsTopShelf
         embed: true
       - sdk: TVServices.framework
+      # Siri; named here so the build collects the app's actions for it.
+      - sdk: AppIntents.framework
       # The player. Its FFmpeg comes as dynamic frameworks, which Xcode embeds.
       - package: AetherHost
       - package: AIOEngine

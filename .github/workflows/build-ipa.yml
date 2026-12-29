@@ -178,7 +178,12 @@ jobs:
       - name: Generate the Xcode project
         run: |
           brew install xcodegen
-          xcodegen generate
+          cp project.yml project.gen.yml
+          siri_play=$(../scripts/siri-play.sh spec project.gen.yml appletvos)
+          echo "Siri's play action: $siri_play"
+          echo "SIRI_PLAY=$siri_play" >> "$GITHUB_ENV"
+          xcodegen generate --spec project.gen.yml
+          rm -f project.gen.yml
 
       - uses: actions/cache@v4
         with:
@@ -220,6 +225,7 @@ jobs:
         run: |
           app="build/Build/Products/Release-appletvos/AIOStreams.app"
           test -d "$app" || { echo "No app at $app"; ls -R build/Build/Products; exit 1; }
+          if [ "$SIRI_PLAY" = on ]; then ../scripts/siri-play.sh check "$app"; fi
           shelf="$app/PlugIns/AIOStreamsTopShelf.appex"
           test -d "$shelf" || { echo "No Top Shelf extension at $shelf"; exit 1; }
           plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Info.plist"; }

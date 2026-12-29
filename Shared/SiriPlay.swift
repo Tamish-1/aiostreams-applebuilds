@@ -1,4 +1,4 @@
-// iOS 27.3's SDK has the video actions; scripts/make-ipa.sh sets this where the build has it.
+// iOS and tvOS 27.3's SDKs have the video actions; scripts/siri-play.sh sets this where the build has them.
 #if SIRI_VIDEO
 import AppIntents
 import Foundation
@@ -37,7 +37,7 @@ private func findEpisodes(_ said: String) async throws -> [LibraryTitle] {
 
 // MARK: - What the schemas are made of
 
-@available(iOS 27.3, *)
+@available(iOS 27.3, tvOS 27.3, *)
 @AppEnum(schema: .video.imageType)
 enum SiriImageType: String {
     case standardPoster, widePoster, hero, headshot, logo
@@ -47,7 +47,7 @@ enum SiriImageType: String {
     ]
 }
 
-@available(iOS 27.3, *)
+@available(iOS 27.3, tvOS 27.3, *)
 @AppEntity(schema: .video.image)
 struct SiriImage {
     static let defaultQuery = SiriImageQuery()
@@ -71,14 +71,14 @@ struct SiriImage {
     }
 }
 
-@available(iOS 27.3, *)
+@available(iOS 27.3, tvOS 27.3, *)
 struct SiriImageQuery: EntityQuery {
     func entities(for identifiers: [String]) async throws -> [SiriImage] {
         identifiers.compactMap { URL(string: $0).map(SiriImage.init(poster:)) }
     }
 }
 
-@available(iOS 27.3, *)
+@available(iOS 27.3, tvOS 27.3, *)
 @AppEnum(schema: .video.personRole)
 enum SiriPersonRole: String {
     case actor, director, producer, writer, creator, executiveProducer, other
@@ -90,7 +90,7 @@ enum SiriPersonRole: String {
 }
 
 /// The schemas name it, but no title here has any: each one makes Siri's answer slower.
-@available(iOS 27.3, *)
+@available(iOS 27.3, tvOS 27.3, *)
 @AppEntity(schema: .video.person)
 struct SiriPerson {
     static let defaultQuery = SiriPersonQuery()
@@ -107,14 +107,14 @@ struct SiriPerson {
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
 }
 
-@available(iOS 27.3, *)
+@available(iOS 27.3, tvOS 27.3, *)
 struct SiriPersonQuery: EntityQuery {
     func entities(for identifiers: [String]) async throws -> [SiriPerson] { [] }
 }
 
 // MARK: - Films and shows
 
-@available(iOS 27.3, *)
+@available(iOS 27.3, tvOS 27.3, *)
 @AppEntity(schema: .video.movie)
 struct SiriMovie {
     static let defaultQuery = SiriMovieQuery()
@@ -153,7 +153,7 @@ struct SiriMovie {
     }
 }
 
-@available(iOS 27.3, *)
+@available(iOS 27.3, tvOS 27.3, *)
 struct SiriMovieQuery: EntityStringQuery {
     func entities(for identifiers: [String]) async throws -> [SiriMovie] {
         try await lookup().titles(ids: identifiers).map(SiriMovie.init)
@@ -164,7 +164,7 @@ struct SiriMovieQuery: EntityStringQuery {
     }
 }
 
-@available(iOS 27.3, *)
+@available(iOS 27.3, tvOS 27.3, *)
 @AppEntity(schema: .video.tvShow)
 struct SiriShow {
     static let defaultQuery = SiriShowQuery()
@@ -221,7 +221,7 @@ struct SiriShow {
     }
 }
 
-@available(iOS 27.3, *)
+@available(iOS 27.3, tvOS 27.3, *)
 struct SiriShowQuery: EntityStringQuery {
     func entities(for identifiers: [String]) async throws -> [SiriShow] {
         try await lookup().titles(ids: identifiers).map(SiriShow.init)
@@ -235,7 +235,7 @@ struct SiriShowQuery: EntityStringQuery {
 // MARK: - Episodes
 
 /// A season's own item isn't looked up, as only its number is needed: the id is the show's with that after it.
-@available(iOS 27.3, *)
+@available(iOS 27.3, tvOS 27.3, *)
 @AppEntity(schema: .video.tvSeason)
 struct SiriSeason {
     static let defaultQuery = SiriSeasonQuery()
@@ -274,7 +274,7 @@ struct SiriSeason {
     }
 }
 
-@available(iOS 27.3, *)
+@available(iOS 27.3, tvOS 27.3, *)
 struct SiriSeasonQuery: EntityStringQuery {
     func entities(for identifiers: [String]) async throws -> [SiriSeason] {
         var seasons: [SiriSeason] = []
@@ -292,7 +292,7 @@ struct SiriSeasonQuery: EntityStringQuery {
     }
 }
 
-@available(iOS 27.3, *)
+@available(iOS 27.3, tvOS 27.3, *)
 @AppEntity(schema: .video.tvEpisode)
 struct SiriEpisode {
     static let defaultQuery = SiriEpisodeQuery()
@@ -335,7 +335,7 @@ struct SiriEpisode {
     }
 }
 
-@available(iOS 27.3, *)
+@available(iOS 27.3, tvOS 27.3, *)
 struct SiriEpisodeQuery: EntityStringQuery {
     func entities(for identifiers: [String]) async throws -> [SiriEpisode] {
         try await lookup().titles(ids: identifiers).map(SiriEpisode.init)
@@ -349,7 +349,7 @@ struct SiriEpisodeQuery: EntityStringQuery {
 
 // MARK: - Playing
 
-@available(iOS 27.3, *)
+@available(iOS 27.3, tvOS 27.3, *)
 @UnionValue
 enum SiriVideo {
     case movie(SiriMovie)
@@ -359,7 +359,7 @@ enum SiriVideo {
 }
 
 /// The other half Apple asks for beside `playContent`: what to play for what was said.
-@available(iOS 27.3, *)
+@available(iOS 27.3, tvOS 27.3, *)
 struct SiriVideoQuery: IntentValueQuery {
     func values(for input: VideoSearch) async throws -> [SiriVideo] {
         guard case .searchQuery(let said) = input.criteria else { return [] }
@@ -371,7 +371,7 @@ struct SiriVideoQuery: IntentValueQuery {
 }
 
 private extension TitleLookup {
-    @available(iOS 27.3, *)
+    @available(iOS 27.3, tvOS 27.3, *)
     func playLink(season id: String) async throws -> URL? {
         guard let (show, number) = SiriSeason.parts(of: id) else { return nil }
         guard let next = Self.next(in: try await episodes(ofShow: show, season: number)) else {
@@ -381,7 +381,7 @@ private extension TitleLookup {
     }
 }
 
-@available(iOS 27.3, *)
+@available(iOS 27.3, tvOS 27.3, *)
 @AppIntent(schema: .video.playContent)
 struct PlayInAppIntent {
     var content: SiriVideo

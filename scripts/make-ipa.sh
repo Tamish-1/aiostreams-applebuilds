@@ -56,16 +56,8 @@ fi
 # The renderer the page is drawn with (pins.env).
 scripts/fetch-renderer.sh
 sed "s#path: Packages/AetherEngineFeatures#path: Packages/$engine#" project.yml > project.gen.yml
-# Siri's play action (SiriPlay.swift) needs iOS 27.3's SDK; without it, the app builds without the action. Its
-# framework is linked weakly, as iOS before 27 hasn't got it.
-sdk=$(xcrun --sdk iphoneos --show-sdk-version)
-siri_play=off
-if [ "$(printf '%s\n27.3\n' "$sdk" | sort -V | head -1)" = 27.3 ]; then
-  siri_play=on
-  sed -i '' -e 's#SWIFT_ACTIVE_COMPILATION_CONDITIONS: .*#SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) SIRI_VIDEO#' \
-    -e 's#OTHER_LDFLAGS: .*#OTHER_LDFLAGS: $(inherited) -weak_framework MediaIntents#' project.gen.yml
-fi
-echo "iOS $sdk SDK, Siri's play action $siri_play"
+siri_play=$(scripts/siri-play.sh spec project.gen.yml iphoneos)
+echo "Siri's play action: $siri_play"
 xcodegen generate --spec project.gen.yml
 rm -f project.gen.yml
 derived="$here/build/DerivedData"
@@ -96,12 +88,7 @@ build() {
   fi
   # Siri and the Shortcuts app know the app's actions by this, which a build can leave out without an error.
   [ -d "$app/Metadata.appintents" ] || { echo "$scheme.app has no Metadata.appintents" >&2; exit 1; }
-  if [ "$siri_play" = on ]; then
-    grep -q PlayInAppIntent "$app/Metadata.appintents"/*.actionsdata || { echo "Siri's play action isn't in $scheme.app" >&2; exit 1; }
-    # Linked strongly, the app would close as it opens on iOS before 27.
-    otool -l "$app/$scheme" | grep -B2 MediaIntents.framework | grep -q LC_LOAD_WEAK_DYLIB \
-      || { echo "$scheme.app needs MediaIntents, which iOS before 27 hasn't got" >&2; exit 1; }
-  fi
+  if [ "$siri_play" = on ]; then scripts/siri-play.sh check "$app"; fi
   local staging="$here/build/ipa-$scheme"
   rm -rf "$staging" "$here/build/$ipa"
   mkdir -p "$staging/Payload"
