@@ -23,11 +23,12 @@ struct LibraryAccount: Codable, Equatable {
 
 /// A film, a show or an episode as the server lists it.
 struct LibraryTitle: Equatable {
-    let id: String
+    private(set) var id: String
     let name: String
     let isShow: Bool
     let isEpisode: Bool
     let isChannel: Bool
+    let isPlaylist: Bool
     let year: Int?
     let overview: String?
     let genres: [String]
@@ -56,6 +57,7 @@ struct LibraryTitle: Equatable {
         isShow = item["Type"] as? String == "Series"
         isEpisode = item["Type"] as? String == "Episode"
         isChannel = item["Type"] as? String == "TvChannel"
+        isPlaylist = item["Type"] as? String == "Playlist"
         channelNumber = item["ChannelNumber"] as? String
         favourite = ((item["UserData"] as? [String: Any])?["IsFavorite"] as? NSNumber)?.boolValue ?? false
         year = (item["ProductionYear"] as? NSNumber)?.intValue
@@ -76,6 +78,13 @@ struct LibraryTitle: Equatable {
         episode = (item["IndexNumber"] as? NSNumber)?.intValue
         showId = item["SeriesId"] as? String
         showName = item["SeriesName"] as? String
+    }
+
+    /// A playlist with an id that has all it's played by, as Siri hands back only that.
+    func playlist(shuffled: Bool) -> LibraryTitle {
+        var playlist = self
+        playlist.id = TitleLookup.playlistId(id, shuffled: shuffled, name: name)
+        return playlist
     }
 
     /// As much as the format has: servers write the time with more digits than the system's reader takes.
@@ -372,6 +381,38 @@ struct SequelRequest: Equatable {
     }
 }
 
+/// "The Date Night playlist", "my playlist called Date Night" and "shuffle my Date Night playlist", taken apart.
+struct PlaylistRequest: Equatable {
+    /// Empty where only "my playlist" was said.
+    let name: String
+    let shuffled: Bool
+
+    // English, and what Spanish, Portuguese, Italian, French and German say.
+    private static let word = "(?:(?:video\\s+)?play\\s?list|lista de reproducci[oó]n|lista de reprodução|liste de lecture|wiedergabeliste)"
+    private static let whose = "(?:(?:the|my|our|la mia|a minha|minha|mi|ma|la|die|meine)\\s+)?"
+    private static let from = "(?:(?:something|anything|everything)\\s+(?:from|in|on)\\s+)?"
+    private static let called = "(?:(?:called|named|titled|llamada|chamada|chiamata|appelée|namens)\\s+)?"
+    private static let shuffle = "(?:shuffled|(?:on|in|with)\\s+shuffle|in\\s+(?:a\\s+)?random\\s+order|randomly)"
+
+    init?(_ said: String) {
+        var rest = said.trimmingCharacters(in: .whitespacesAndNewlines)
+        let before = rest.count
+        for pattern in ["^shuffle\\s+", "[\\s,]+\(Self.shuffle)$"] {
+            rest = rest.replacingOccurrences(of: pattern, with: "", options: [.regularExpression, .caseInsensitive])
+        }
+        let start = "^\(Self.from)\(Self.whose)"
+        let parts = ["\(start)\(Self.word)()$", "\(start)(.+?)\\s+\(Self.word)$", "\(start)\(Self.word)\\s+\(Self.called)(.+)$"]
+        for part in parts {
+            guard let found = try? NSRegularExpression(pattern: part, options: .caseInsensitive)
+                .firstMatch(in: rest, range: NSRange(rest.startIndex..., in: rest)), let name = Range(found.range(at: 1), in: rest) else { continue }
+            self.name = String(rest[name])
+            shuffled = rest.count < before
+            return
+        }
+        return nil
+    }
+}
+
 /// "Channel 7", "channel ABC" and "ABC channel", taken apart.
 struct ChannelRequest: Equatable {
     /// A number or a name.
@@ -640,6 +681,59 @@ struct TitleLookup {
      */
     func matches(for said: String) async throws -> [LibraryTitle] {
         let name = said.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let asked = PlaylistRequest(name) else { return try await titlesOrChannels(for: name) }
+        // A title can have the word, as The Playlist does, which is asked for as one's own playlists are.
+        async let title = try? justCalled(name)
+        let lists = Self.playlists(named: asked.name, in: await playlists())
+        let called = await title ?? []
+        if !called.isEmpty, asked.name.isEmpty || !lists.exact { return Array(called.prefix(Self.most)) }
+        if lists.found.count > Self.most { return [Self.allPlaylists].compactMap { $0 } }
+        if !lists.found.isEmpty { return lists.found.map { $0.playlist(shuffled: asked.shuffled) } }
+        // "The Playlist season 1" and "the Playlist show"; else only a title with all that was said, as "Infinite Playlist" has.
+        if EpisodeRequest(name) != nil || Self.splitKind(name) != nil || ChannelRequest(name) != nil {
+            return try await titlesOrChannels(for: name)
+        }
+        let wanted = Set(Self.words(Self.withoutThe(name)))
+        return Array(try await all(named: name, of: [.film, .show]).filter { wanted.isSubset(of: Self.words($0.name)) }.prefix(Self.most))
+    }
+
+    /// None from a server without any.
+    private func playlists() async -> [LibraryTitle] {
+        ((try? await items("/Items", ["Recursive": "true", "IncludeItemTypes": "Playlist", "SortBy": "SortName"])) ?? []).filter(\.isPlaylist)
+    }
+
+    /// Those called that, else those near it; all where no name was said.
+    static func playlists(named said: String, in all: [LibraryTitle]) -> (found: [LibraryTitle], exact: Bool) {
+        if said.isEmpty { return (all, false) }
+        // Without "my" and "playlist", which either can have: "my favorites playlist" for My Favorites, or Favorites Playlist.
+        let bare = { (name: String) in
+            let words = words(name).map(digits), rest = words.filter { !["the", "my", "playlist"].contains($0) }
+            return rest.isEmpty ? words : rest
+        }
+        let wanted = bare(said)
+        let exact = all.filter { bare($0.name) == wanted || bare($0.name).joined() == wanted.joined() }
+        // Of two called My Movies and The Movies, the one called just what was said.
+        if exact.count > 1, let one = exact.first(where: { plain($0.name) == plain(said) }) { return ([one], true) }
+        if !exact.isEmpty || wanted.isEmpty { return (exact, true) }
+        let near = all.filter { one in
+            let own = Set(bare(one.name)), asked = Set(wanted)
+            return !own.isEmpty && (own.isSubset(of: asked) || own.intersection(asked).count * 2 > asked.count)
+        }
+        return (near, false)
+    }
+
+    /// What stands for the list of them, for the app to open.
+    static let allPlaylists = LibraryTitle(["Id": playlistId("", shuffled: false, name: "Playlists"), "Name": "Playlists", "Type": "Playlist"], server: "")
+
+    static func playlistId(_ id: String, shuffled: Bool, name: String) -> String { "playlist|\(id)|\(shuffled ? 1 : 0)|\(name)" }
+
+    /// A playlist's name from such an id; nil for a title's.
+    static func playlistName(id: String) -> String? {
+        let parts = id.split(separator: "|", maxSplits: 3, omittingEmptySubsequences: false)
+        return parts.count == 4 && parts[0] == "playlist" ? String(parts[3]) : nil
+    }
+
+    private func titlesOrChannels(for name: String) async throws -> [LibraryTitle] {
         if Self.isNoName(name) { return Array(Self.called(name, in: try await search(name, [.film, .show])).prefix(Self.most)) }
         // A title called just that comes first, so "Open Season 2" isn't a season's.
         let mine = try await known(named: name)
@@ -1015,6 +1109,7 @@ struct TitleLookup {
     static func manner(of said: String) -> String {
         let words = said.trimmingCharacters(in: .whitespacesAndNewlines)
         var manner: [String] = []
+        if let asked = PlaylistRequest(words) { return asked.shuffled ? "a playlist, shuffled" : "a playlist" }
         if let asked = EpisodeRequest(words) { manner.append(asked.manner) }
         if let asked = SequelRequest(words) {
             let which = switch asked.pick {
@@ -1075,6 +1170,12 @@ struct TitleLookup {
     /// The page's link that plays a title from where it was stopped: for a show the episode to go on with, or its page where
     /// there is none.
     func playLink(id: String, isShow: Bool) async throws -> URL? {
+        // The page starts a playlist as its own Play does: in its order, from the first not watched.
+        if Self.playlistName(id: id) != nil {
+            let parts = id.split(separator: "|", maxSplits: 3, omittingEmptySubsequences: false)
+            let path = parts[1].isEmpty ? "" : "/\(Self.encoded(String(parts[1])))"
+            return URL(string: "aiostreams://playlist\(path)?server=\(Self.encoded(account.server))\(parts[2] == "1" ? "&shuffle=1" : "")")
+        }
         guard isShow else {
             let title = try await titles(ids: [id]).first
             return link("play", id, startMs: title?.resumeMs ?? 0)

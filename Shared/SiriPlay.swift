@@ -40,7 +40,7 @@ private actor Answers {
             let look = try lookup()
             let found = try await look.matches(for: words)
             // Not what was asked for, which is the person's own.
-            let kinds = found.map { $0.isChannel ? "channel" : $0.isEpisode ? "episode" : $0.isShow ? "show" : "film" }
+            let kinds = found.map { $0.isPlaylist ? "playlist" : $0.isChannel ? "channel" : $0.isEpisode ? "episode" : $0.isShow ? "show" : "film" }
             AppLog.info("siri", "asked for \(TitleLookup.manner(of: words)); \(found.count) found\(kinds.isEmpty ? "" : ": " + kinds.joined(separator: ", "))\(look.list(of: found).map { ", in \($0)" } ?? "")")
             return found
         }
@@ -53,6 +53,8 @@ private actor Answers {
 private func answers(_ said: String) async throws -> [SiriVideo] {
     let found = try await Answers.shared.all(for: said)
     #if os(tvOS)
+    // Search doesn't have playlists, whose list opens instead.
+    if found.count > 1, found.allSatisfy(\.isPlaylist), let all = TitleLookup.allPlaylists { return [.movie(SiriMovie(all))] }
     if found.count > 1 { return [.movie(SiriMovie(search: TitleLookup.searchWords(for: said, found: found)))] }
     #endif
     return found.map { $0.isEpisode ? .episode(SiriEpisode($0)) : $0.isShow ? .show(SiriShow($0)) : .movie(SiriMovie($0)) }
@@ -143,7 +145,7 @@ struct SiriMovie {
     static let defaultQuery = SiriMovieQuery()
 
     let id: String
-    /// Its year; for a live channel, which the schemas have nothing for, its number.
+    /// Its year; for a live channel or a playlist, which the schemas have nothing for, its number or that it is one.
     let detail: String?
 
     var title: String
@@ -163,9 +165,12 @@ struct SiriMovie {
     }
 
     /// Stands for the app's Search with these words (`TitleLookup.searchLink`).
-    init(search words: String) {
-        id = TitleLookup.searchId(words)
-        detail = nil
+    init(search words: String) { self.init(id: TitleLookup.searchId(words), title: words, detail: nil) }
+
+    /// All an id says of itself.
+    init(id: String, title words: String, detail: String?) {
+        self.id = id
+        self.detail = detail
         title = words
         description = nil
         genres = []
@@ -179,7 +184,7 @@ struct SiriMovie {
 
     init(_ found: LibraryTitle) {
         id = found.id
-        detail = found.isChannel ? found.channelNumber.map { "Live TV \($0)" } ?? "Live TV" : found.year.map(String.init)
+        detail = found.isPlaylist ? "Playlist" : found.isChannel ? found.channelNumber.map { "Live TV \($0)" } ?? "Live TV" : found.year.map(String.init)
         title = found.name
         description = found.overview
         genres = found.genres
@@ -196,8 +201,11 @@ struct SiriMovie {
 struct SiriMovieQuery: EntityStringQuery {
     func entities(for identifiers: [String]) async throws -> [SiriMovie] {
         let searches = identifiers.filter { TitleLookup.searchLink(id: $0) != nil }
-        let titles = identifiers.filter { TitleLookup.searchLink(id: $0) == nil }
-        return try await searches.map { SiriMovie(search: String($0.dropFirst(7))) } + lookup().titles(ids: titles).map(SiriMovie.init)
+        let playlists = identifiers.compactMap { id in
+            TitleLookup.playlistName(id: id).map { SiriMovie(id: id, title: $0, detail: "Playlist") }
+        }
+        let titles = identifiers.filter { TitleLookup.searchLink(id: $0) == nil && TitleLookup.playlistName(id: $0) == nil }
+        return try await searches.map { SiriMovie(search: String($0.dropFirst(7))) } + playlists + lookup().titles(ids: titles).map(SiriMovie.init)
     }
 
     func entities(matching string: String) async throws -> [SiriMovie] {

@@ -798,7 +798,8 @@ what's found as a link, as a Top Shelf title does. It looks in Continue Watching
 Next Up first, then Upcoming and the favorites (`patches/web/0210`), and searches the server only where none has the name.
 A series' name is its first film, so
 Scream is 1996's, or the later one being watched. Where several titles fit otherwise, the app's Search opens on them: Siri's own row of
-them on tvOS 27.3 opens Apple's TV app on "bad request" instead of playing the one picked. It's built with Xcode 27.3 or later; the app builds without it on an
+them on tvOS 27.3 opens Apple's TV app on "bad request" instead of playing the one picked. "Play my Date Night playlist" does what the playlist's own Play does (`patches/web/0211`); where
+several have the name, the list of them opens. It's built with Xcode 27.3 or later; the app builds without it on an
 earlier one (`scripts/siri-play.sh`).
 
 "Search AIOStreams for ABC" opens the app's Search on the words, where Siri gives them to it (`SearchInAppIntent`), and Search
