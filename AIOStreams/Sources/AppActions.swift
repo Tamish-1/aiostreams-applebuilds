@@ -122,24 +122,13 @@ struct ReloadWithoutCSSIntent: AppIntent {
 /// Ready in Siri, Spotlight and the Shortcuts app without being set up. The phrases' translations are in each language's
 /// AppShortcuts.strings; what else Siri hears the app's name as is in project.yml (`INAlternativeAppNames`).
 struct SiriShortcuts: AppShortcutsProvider {
+    /// Spotlight shows only the first few beside the app.
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: ContinueWatchingIntent(),
             phrases: ["Continue watching in \(.applicationName)", "Resume \(.applicationName)"],
             shortTitle: "Continue Watching",
             systemImageName: "play.circle"
-        )
-        AppShortcut(
-            intent: SearchIntent(),
-            phrases: ["Search \(.applicationName)", "Search in \(.applicationName)"],
-            shortTitle: "Search",
-            systemImageName: "magnifyingglass"
-        )
-        AppShortcut(
-            intent: OpenLiveTVIntent(),
-            phrases: ["Open Live TV in \(.applicationName)"],
-            shortTitle: "Open Live TV",
-            systemImageName: "tv"
         )
         AppShortcut(
             intent: OpenFavoritesIntent(),
@@ -152,6 +141,18 @@ struct SiriShortcuts: AppShortcutsProvider {
             phrases: ["Open downloads in \(.applicationName)"],
             shortTitle: "Open Downloads",
             systemImageName: "arrow.down.circle"
+        )
+        AppShortcut(
+            intent: SearchIntent(),
+            phrases: ["Search \(.applicationName)", "Search in \(.applicationName)"],
+            shortTitle: "Search",
+            systemImageName: "magnifyingglass"
+        )
+        AppShortcut(
+            intent: OpenLiveTVIntent(),
+            phrases: ["Open Live TV in \(.applicationName)"],
+            shortTitle: "Open Live TV",
+            systemImageName: "tv"
         )
         AppShortcut(
             intent: ReloadWithoutCSSIntent(),
