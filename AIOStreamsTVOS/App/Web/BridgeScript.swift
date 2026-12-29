@@ -297,42 +297,15 @@ enum BridgeScript {
        * A picture the app couldn't fetch is one it makes itself, and the poster service may be rendering
        * it fresh: the first ask is refused or too slow (a scroll asks for dozens at once). So it is asked
        * a few more times, with a growing wait (the render is on the service's disk cache by then), before
-       * the original address takes over, as the page would load it without the app. The error stops here,
-       * on the way down to the picture, for every ask: React listens on the `<img>` itself, and the hero's
-       * and a title page's logos took the app's miss as their own failure (`onError`) and showed the title's
-       * name instead. A miss on the original reaches the page as before.
+       * the original address takes over, as the page would load it without the app. Two layers only: the
+       * app's copy, then the page's own address. A miss on the original reaches the page, which draws its
+       * own stand-in as before.
        */
       var FIT_RETRIES = 3;
       var fitWaits = [1000, 3000, 7000];
       var fitTries = typeof WeakMap === 'function' ? new WeakMap() : null;
-      var fitGivenUp = typeof WeakSet === 'function' ? new WeakSet() : null;
-      /** A card that names the title: the end of the line for a picture that never made it, not a black card. */
-      var titleCard = function (text) {
-        var safe = String(text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').slice(0, 60);
-        var words = safe.split(/\s+/).filter(Boolean), lines = [], line = '';
-        for (var i = 0; i < words.length; i++) {
-          var next = line ? line + ' ' + words[i] : words[i];
-          if (next.length > 20 && line) { lines.push(line); line = words[i]; } else line = next;
-        }
-        if (line) lines.push(line);
-        var tspans = lines.slice(0, 4).map(function (l, i) {
-          return '<tspan x="150" dy="' + (i === 0 ? 0 : 30) + '">' + l + '</tspan>';
-        }).join('');
-        var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450" viewBox="0 0 300 450"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#232734"/><stop offset="1" stop-color="#151823"/></linearGradient></defs><rect width="300" height="450" fill="url(#g)"/><text x="150" y="200" text-anchor="middle" fill="#a9b0c2" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="19" font-weight="600">' + tspans + '</text></svg>';
-        return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
-      };
-      /* Once an image is showing its card, it never goes back to asking: a data URI doesn't fail, but a
-       * re-set of it still blanks the picture for a frame, which is the flicker some saw. */
-      var titled = typeof WeakSet === 'function' ? new WeakSet() : null;
-      var showCard = function (img) {
-        if (titled) {
-          if (titled.has(img)) return;
-          titled.add(img);
-        }
-        try {
-          setAttribute.call(img, 'src', titleCard((img.getAttribute('alt') || '').trim()));
-        } catch (error) {}
-      };
+      /** Pictures whose app-side copy gave out and are now at the page's own address: the page handles a miss there itself. */
+      var spent = typeof WeakSet === 'function' ? new WeakSet() : null;
       var dead = function (img) { return img.complete && img.naturalWidth === 0; };
       document.addEventListener(
         'error',
@@ -353,7 +326,7 @@ enum BridgeScript {
                 return;
               }
               if (fitTries) fitTries.delete(img);
-              if (fitGivenUp) fitGivenUp.add(img);
+              if (spent) spent.add(img);
               var original = new URL(at).searchParams.get('u');
               if (original) {
                 e.stopPropagation();
@@ -361,11 +334,7 @@ enum BridgeScript {
                 return;
               }
             }
-            // The original didn't come through either: a card with the title, never black.
-            if (fitGivenUp && fitGivenUp.has(img)) {
-              e.stopPropagation();
-              showCard(img);
-            }
+            // A miss on the original (or not ours to ask twice): React is left to handle it as it does, drawing its own stand-in.
           } catch (error) {}
         },
         true
@@ -373,8 +342,8 @@ enum BridgeScript {
       /*
        * The watchdog behind it: every few seconds, every empty fit picture — whatever the cause, including an
        * error WebKit swallowed before the listener above could see — is asked again, four times over. Past that,
-       * the card. A picture already showing its card is left alone, as an image still loading (`complete`
-       * false). A row remounted gives a fresh count.
+       * the page's own address, whose miss the page handles as it does. A picture already at its own address is
+       * left well alone, as an image still loading (`complete` false). A row remounted gives a fresh count.
        */
       var swept = typeof WeakMap === 'function' ? new WeakMap() : null;
       var SWEEP_MS = 3000, SWEEP_TAKES = 4;
@@ -382,18 +351,21 @@ enum BridgeScript {
         var all = document.getElementsByTagName('img');
         for (var i = 0; i < all.length; i++) {
           var img = all[i];
-          if (titled && titled.has(img)) continue;
           var at = img.getAttribute('src') || '';
           var isFit = at.indexOf(fitPrefix) === 0;
-          var givenUp = fitGivenUp && fitGivenUp.has(img);
-          if (!isFit && !givenUp) continue;
+          if (!isFit) continue;
+          if (spent && spent.has(img)) continue;
           if (!dead(img)) continue;
           var n = (swept && swept.get(img)) || 0;
-          if (isFit && n < SWEEP_TAKES) {
+          if (n < SWEEP_TAKES) {
             if (swept) swept.set(img, n + 1);
             try { setAttribute.call(img, 'src', at); } catch (error) {}
           } else {
-            showCard(img);
+            if (spent) spent.add(img);
+            try {
+              var original = new URL(at).searchParams.get('u');
+              if (original) setAttribute.call(img, 'src', original);
+            } catch (error) {}
           }
         }
       }, SWEEP_MS);
@@ -505,9 +477,14 @@ enum BridgeScript {
    *
    * Released past three screens and back within two: a picture put back
    * within one was still being decoded as a scroll reached it, which judders.
+   * Back within two, pictures come back nearest the screen first, a pass at a
+   * time, and wait out a slide before the next pass: the page draws, and its
+   * pictures follow, top of the screen first. A page kept away is built fresh
+   * rather than trusted after a memory warning (`trim` was asked for) or five
+   * minutes hidden: what the purged kept page holds can ring hollow, and a
+   * fresh load is the cure the app itself uses.
    * When tvOS warns of low memory, `trim` (the app calls it, `__aioTV.trim`)
-   * lets go of all but a little past where pictures come back, so the next
-   * sweep doesn't restore them at once.
+   * lets go of all but a little past where pictures come back.
    *
    * Every picture is swept, not only the cards': a backdrop is the biggest
    * one there is. A page the page keeps but doesn't draw (the home page under
@@ -524,6 +501,25 @@ enum BridgeScript {
   var away = function (rect, size, start, end) {
     return Math.max(0, rect[start] - size, -rect[end]) / size;
   };
+  /*
+   * A pass fills in what's nearest the screen first, a little at a time, and
+   * waits while a glide still runs: a page come back from behind another
+   * draws first, and its pictures follow, top of the screen first.
+   */
+  var memoryWarnedAt = 0;
+  var hiddenAt = 0;
+  var RELOAD_AFTER_SILENT = 300000;   /* Five minutes away is long enough to build it fresh. */
+  var restoreTimer = 0;
+  var RESTORE_PER_PASS = 12;
+  var RESTORE_EVERY = 100;
+  var PAGE_SHOW_SETTLE = 280;   /* Just past the 250 ms a press slides for. */
+  var soonRestore = function () {
+    clearTimeout(restoreTimer);
+    var now = performance.now();
+    var sliding = typeof slidingUntil !== 'undefined' && typeof SLIDE_SETTLE !== 'undefined' && now < slidingUntil;
+    restoreTimer = setTimeout(function () { sweep(); },
+      sliding ? slidingUntil - now + SLIDE_SETTLE : RESTORE_EVERY);
+  };
   var sweep = function (releaseAt) {
     releaseAt = releaseAt === undefined ? RELEASE_SCREENS : releaseAt;
     var w = window.innerWidth;
@@ -531,6 +527,7 @@ enum BridgeScript {
     if (!w || !h) return;
     // Every box is read before any picture changes, so the page is laid out once, not after each swap.
     var found = [];
+    var near = [];
     // The few inert boxes are looked at once, rather than every picture looking up through its ancestors.
     var hidden = new Set();
     var inerts = document.querySelectorAll('[inert]');
@@ -567,15 +564,19 @@ enum BridgeScript {
       if (src2 === BLANK) {
         var real = released.get(img2);
         if (real === undefined) continue;
-        if (far < RESTORE_SCREENS) {
-          released.delete(img2);
-          img2.setAttribute('src', real);
-        }
+        if (far < RESTORE_SCREENS) near.push([img2, real, far]);
       } else if (far > releaseAt && src2.indexOf('data:') !== 0) {
         released.set(img2, src2);
         img2.setAttribute('src', BLANK);
       }
     }
+    // Nearest the screen first, a pass at a time: what the screen shows fills before what it doesn't.
+    near.sort(function (a, b) { return a[2] - b[2]; });
+    for (var n3 = 0; n3 < near.length && n3 < RESTORE_PER_PASS; n3++) {
+      released.delete(near[n3][0]);
+      near[n3][0].setAttribute('src', near[n3][1]);
+    }
+    if (near.length > RESTORE_PER_PASS) soonRestore();
   };
   /*
    * A single press slides the page for 250 ms. A sweep in the frame after the
@@ -608,7 +609,36 @@ enum BridgeScript {
   } catch (error) {}
   try {
     // A page kept out of sight, or drawn again: its pictures go, or come back.
-    new MutationObserver(function () { soonSweep(); }).observe(document.documentElement, {
+    new MutationObserver(function (records) {
+      var drawn = false, hiddenNow = false, i, rec;
+      for (i = 0; i < records.length; i++) {
+        rec = records[i];
+        if (rec.type !== 'attributes' || !(rec.target instanceof Element)) continue;
+        if (rec.target.hasAttribute('inert')) {
+          // A kept page is invisible to the painter and out of the flow; a menu's inert is neither.
+          var style = getComputedStyle(rec.target);
+          if (style.visibility === 'hidden' || style.contentVisibility === 'hidden') hiddenNow = true;
+        } else {
+          drawn = true;
+        }
+      }
+      var now = performance.now();
+      if (hiddenNow) hiddenAt = now;
+      if (drawn) {
+        var kept = hiddenAt;
+        hiddenAt = 0;
+        // The memory the kept page sat in was reclaimed (trim was called), or it sat away too long to trust: built fresh.
+        var purged = kept && memoryWarnedAt && memoryWarnedAt >= kept;
+        var silent = kept && (now - kept) > RELOAD_AFTER_SILENT;
+        if (purged || silent) {
+          try { location.reload(); return; } catch (error) { /* fall back to the refill */ }
+        }
+        clearTimeout(restoreTimer);
+        restoreTimer = setTimeout(function () { sweep(); }, PAGE_SHOW_SETTLE);
+      } else {
+        soonSweep();
+      }
+    }).observe(document.documentElement, {
       attributes: true,
       attributeFilter: ['inert'],
       subtree: true,
@@ -1820,6 +1850,7 @@ enum BridgeScript {
       },
       /** tvOS is short of memory: artwork beyond the screen and a little around it lets go of its picture. */
       trim: function () {
+        memoryWarnedAt = performance.now();
         requestAnimationFrame(function () {
           sweep(TRIM_SCREENS);
         });
