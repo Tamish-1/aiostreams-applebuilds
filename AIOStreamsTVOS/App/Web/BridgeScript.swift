@@ -294,31 +294,100 @@ enum BridgeScript {
         return setAttribute.call(this, name, value);
       };
       /*
-       * A picture the app couldn't fetch (one in six once, "Could not connect to the server") is
-       * loaded from its own address instead, as the page would have, rather than left missing.
-       * Set past the rewrite above, so it isn't sent to the app again. The error stops here, on
-       * the way down to the picture: React listens on the `<img>` itself, and the hero's and a
-       * title page's logos took the app's miss as their own failure (`onError`) and showed the
-       * title's name instead, before the original had a chance. A miss on the original reaches
-       * the page as before.
+       * A picture the app couldn't fetch is one it makes itself, and the poster service may be rendering
+       * it fresh: the first ask is refused or too slow (a scroll asks for dozens at once). So it is asked
+       * a few more times, with a growing wait (the render is on the service's disk cache by then), before
+       * the original address takes over, as the page would load it without the app. The error stops here,
+       * on the way down to the picture, for every ask: React listens on the `<img>` itself, and the hero's
+       * and a title page's logos took the app's miss as their own failure (`onError`) and showed the title's
+       * name instead. A miss on the original reaches the page as before.
        */
+      var FIT_RETRIES = 3;
+      var fitWaits = [1000, 3000, 7000];
+      var fitTries = typeof WeakMap === 'function' ? new WeakMap() : null;
+      var fitGivenUp = typeof WeakSet === 'function' ? new WeakSet() : null;
+      /** A card that names the title: the end of the line for a picture that never made it, not a black card. */
+      var titleCard = function (text) {
+        var safe = String(text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').slice(0, 60);
+        var words = safe.split(/\s+/).filter(Boolean), lines = [], line = '';
+        for (var i = 0; i < words.length; i++) {
+          var next = line ? line + ' ' + words[i] : words[i];
+          if (next.length > 20 && line) { lines.push(line); line = words[i]; } else line = next;
+        }
+        if (line) lines.push(line);
+        var tspans = lines.slice(0, 4).map(function (l, i) {
+          return '<tspan x="150" dy="' + (i === 0 ? 0 : 30) + '">' + l + '</tspan>';
+        }).join('');
+        var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 450"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#232734"/><stop offset="1" stop-color="#151823"/></linearGradient></defs><rect width="300" height="450" fill="url(#g)"/><text x="150" y="200" text-anchor="middle" fill="#a9b0c2" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="19" font-weight="600">' + tspans + '</text></svg>';
+        return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+      };
+      var showCard = function (img) {
+        try {
+          setAttribute.call(img, 'src', titleCard((img.getAttribute('alt') || '').trim()));
+        } catch (error) {}
+      };
+      var dead = function (img) { return img.complete && img.naturalWidth === 0; };
       document.addEventListener(
         'error',
         function (e) {
           var img = e.target;
           if (!(img instanceof HTMLImageElement)) return;
           var at = img.getAttribute('src') || '';
-          if (at.indexOf(fitPrefix) !== 0) return;
+          var isFit = at.indexOf(fitPrefix) === 0;
           try {
-            var original = new URL(at).searchParams.get('u');
-            if (original) {
+            if (isFit) {
+              var tries = (fitTries && fitTries.get(img)) || 0;
+              if (tries < FIT_RETRIES) {
+                e.stopPropagation();
+                if (fitTries) fitTries.set(img, tries + 1);
+                setTimeout(function () {
+                  try { setAttribute.call(img, 'src', at); } catch (error) {}
+                }, fitWaits[tries]);
+                return;
+              }
+              if (fitTries) fitTries.delete(img);
+              if (fitGivenUp) fitGivenUp.add(img);
+              var original = new URL(at).searchParams.get('u');
+              if (original) {
+                e.stopPropagation();
+                setAttribute.call(img, 'src', original);
+                return;
+              }
+            }
+            // The original didn't come through either: a card with the title, never black.
+            if (fitGivenUp && fitGivenUp.has(img)) {
               e.stopPropagation();
-              setAttribute.call(img, 'src', original);
+              showCard(img);
             }
           } catch (error) {}
         },
         true
       );
+      /*
+       * The watchdog behind it: every few seconds, every empty fit picture — whatever the cause, including an
+       * error WebKit swallowed before the listener above could see — is asked again, four times over. Past that,
+       * the card. An image still loading (`complete` false) is never touched. A row remounted gives a fresh count.
+       */
+      var swept = typeof WeakMap === 'function' ? new WeakMap() : null;
+      var SWEEP_MS = 3000, SWEEP_TAKES = 4;
+      setInterval(function () {
+        var all = document.getElementsByTagName('img');
+        for (var i = 0; i < all.length; i++) {
+          var img = all[i];
+          var at = img.getAttribute('src') || '';
+          var isFit = at.indexOf(fitPrefix) === 0;
+          var givenUp = fitGivenUp && fitGivenUp.has(img);
+          if (!isFit && !givenUp) continue;
+          if (!dead(img)) continue;
+          var n = (swept && swept.get(img)) || 0;
+          if (isFit && n < SWEEP_TAKES) {
+            if (swept) swept.set(img, n + 1);
+            try { setAttribute.call(img, 'src', at); } catch (error) {}
+          } else {
+            showCard(img);
+          }
+        }
+      }, SWEEP_MS);
       /*
        * A fetch the page makes for a picture asks the picture's own address: saving artwork for the
        * browser's cache, or reading it to draw the artwork background's wash. The page can't read another
