@@ -37,7 +37,12 @@ private actor Answers {
     func all(for words: String) async throws -> [LibraryTitle] {
         if let task, said == words, Date().timeIntervalSince(asked) < 20 { return try await task.value }
         let new = Task {
+            #if os(tvOS)
+            // Siri can leave out "the first", and the choice is the app's Search there.
+            let found = try await lookup().matches(for: words, firstOfSeries: true)
+            #else
             let found = try await lookup().matches(for: words)
+            #endif
             // Not what was asked for, which is the person's own.
             let kinds = found.map { $0.isChannel ? "channel" : $0.isEpisode ? "episode" : $0.isShow ? "show" : "film" }
             AppLog.info("siri", "asked for \(TitleLookup.manner(of: words)); \(found.count) found\(kinds.isEmpty ? "" : ": " + kinds.joined(separator: ", "))")

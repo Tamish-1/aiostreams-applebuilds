@@ -162,6 +162,11 @@ struct SequelRequest: Equatable {
     /// Nil for the latest.
     let number: Int?
 
+    init(series: String, number: Int?) {
+        self.series = series
+        self.number = number
+    }
+
     init?(_ said: String) {
         let which = "(?:the\\s+)?(?:very\\s+)?(?:\(Ordinal.pattern)|(original)|(latest|newest|last|new|most recent))"
         for pattern in [
@@ -290,8 +295,11 @@ struct TitleLookup {
         season.first { !$0.watched } ?? season.first
     }
 
-    /// Everything that what was said can mean, a few at most: a film, a show, an episode or a live channel.
-    func matches(for said: String) async throws -> [LibraryTitle] {
+    /**
+     * Everything that what was said can mean, a few at most: a film, a show, an episode or a live channel. With
+     * `firstOfSeries`, a name several films have is the first of their series, where they are one: Scream is 1996's.
+     */
+    func matches(for said: String, firstOfSeries: Bool = false) async throws -> [LibraryTitle] {
         let name = said.trimmingCharacters(in: .whitespacesAndNewlines)
         if let asked = EpisodeRequest(name) {
             let found = try await episodes(for: asked)
@@ -308,6 +316,15 @@ struct TitleLookup {
         let named = try await all(named: name, of: [.film, .show])
         let (channel, sure) = await live ?? (nil, false)
         let exact = Self.called(name, in: named)
+        if firstOfSeries, channel == nil, named.count > 1 {
+            let kind = Self.splitKind(name)
+            let series = exact.isEmpty && kind?.kind == .film ? kind?.rest ?? name : name
+            // A show of that name doesn't matter where the films are a series, as Scream's; one film and a show are a choice.
+            if Self.called(series, in: named).filter({ !$0.isShow }).count > 1 {
+                let first = try await films(for: SequelRequest(series: series, number: 1), said: series)
+                if first.count == 1 { return first }
+            }
+        }
         guard let channel else {
             // A channel that isn't there isn't whatever else the server finds, but may be a title: Channel Zero.
             return Array((ChannelRequest(name) == nil ? named : exact).prefix(Self.most))
@@ -393,8 +410,8 @@ struct TitleLookup {
         let asked = ChannelRequest(name)
         // One that is called that comes first: Channel 4, Disney Channel. Without "the", which a server would look for too.
         async let byName = search(Self.withoutThe(name), [.channel])
-        let other = asked == nil ? [] : try await search(asked!.channel, [.channel])
-        let found = try await byName
+        let other = asked == nil ? [] : try await search(asked!.channel, [.channel]).filter(\.isChannel)
+        let found = try await byName.filter(\.isChannel)
         if let one = Self.best(of: found.filter { Self.isChannel($0, called: name) }) { return (one, asked != nil) }
         guard let asked else { return (nil, false) }
         let meant = asked.isNumber
