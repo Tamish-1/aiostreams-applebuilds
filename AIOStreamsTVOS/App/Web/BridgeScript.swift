@@ -318,10 +318,17 @@ enum BridgeScript {
         var tspans = lines.slice(0, 4).map(function (l, i) {
           return '<tspan x="150" dy="' + (i === 0 ? 0 : 30) + '">' + l + '</tspan>';
         }).join('');
-        var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 450"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#232734"/><stop offset="1" stop-color="#151823"/></linearGradient></defs><rect width="300" height="450" fill="url(#g)"/><text x="150" y="200" text-anchor="middle" fill="#a9b0c2" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="19" font-weight="600">' + tspans + '</text></svg>';
+        var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450" viewBox="0 0 300 450"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#232734"/><stop offset="1" stop-color="#151823"/></linearGradient></defs><rect width="300" height="450" fill="url(#g)"/><text x="150" y="200" text-anchor="middle" fill="#a9b0c2" font-family="-apple-system,Helvetica,Arial,sans-serif" font-size="19" font-weight="600">' + tspans + '</text></svg>';
         return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
       };
+      /* Once an image is showing its card, it never goes back to asking: a data URI doesn't fail, but a
+       * re-set of it still blanks the picture for a frame, which is the flicker some saw. */
+      var titled = typeof WeakSet === 'function' ? new WeakSet() : null;
       var showCard = function (img) {
+        if (titled) {
+          if (titled.has(img)) return;
+          titled.add(img);
+        }
         try {
           setAttribute.call(img, 'src', titleCard((img.getAttribute('alt') || '').trim()));
         } catch (error) {}
@@ -366,7 +373,8 @@ enum BridgeScript {
       /*
        * The watchdog behind it: every few seconds, every empty fit picture — whatever the cause, including an
        * error WebKit swallowed before the listener above could see — is asked again, four times over. Past that,
-       * the card. An image still loading (`complete` false) is never touched. A row remounted gives a fresh count.
+       * the card. A picture already showing its card is left alone, as an image still loading (`complete`
+       * false). A row remounted gives a fresh count.
        */
       var swept = typeof WeakMap === 'function' ? new WeakMap() : null;
       var SWEEP_MS = 3000, SWEEP_TAKES = 4;
@@ -374,6 +382,7 @@ enum BridgeScript {
         var all = document.getElementsByTagName('img');
         for (var i = 0; i < all.length; i++) {
           var img = all[i];
+          if (titled && titled.has(img)) continue;
           var at = img.getAttribute('src') || '';
           var isFit = at.indexOf(fitPrefix) === 0;
           var givenUp = fitGivenUp && fitGivenUp.has(img);

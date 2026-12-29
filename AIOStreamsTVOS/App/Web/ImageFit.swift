@@ -36,9 +36,17 @@ enum ImageFit {
     private static var kept: [String: (data: Data, type: String)] = [:]
     private static var order: [String] = []
     private static var keptBytes = 0
-    private static let keptMaxBytes = 32 << 20
-    /// One at a time, so at most one picture is being made at once.
-    private static let queue = DispatchQueue(label: "io.github.aiostreams.image-fit", qos: .userInitiated)
+    /// The fits recently made, kept to answer a restored or freshly painted picture at once. Sized to hold a
+    /// whole home of folders and posters, so coming back to it after a detail page finds them here.
+    private static let keptMaxBytes = 96 << 20
+    /**
+     * Drawing a picture down is CPU, not memory law: a page come back from behind another restores dozens at
+     * once through here, and at one at a time it is a still wall of dark cards for too long. A few at once,
+     * bounded so peak memory stays far from the limit this path exists to keep the page itself away from.
+     */
+    private static let makers = 3
+    private static let queue = DispatchQueue(label: "io.github.aiostreams.image-fit", qos: .userInitiated, attributes: .concurrent)
+    private static let makeLimit = DispatchSemaphore(value: makers)
     static let session: URLSession = {
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = 20
@@ -89,6 +97,8 @@ enum ImageFit {
                 return done(data, "image/svg+xml")
             }
             queue.async {
+                makeLimit.wait()
+                defer { makeLimit.signal() }
                 guard let made = make(data, width: width, blur: blur) else {
                     note(failed: "couldn't read the picture")
                     return done(nil, nil)
@@ -131,7 +141,8 @@ enum ImageFit {
 
     /// How many times narrower a blurred copy is made than the width asked for.
     private static let blurShrink = 3
-    /// Only touched on `queue`.
+    /// Drawing the blurred copy shares one context, never concurrently.
+    private static let blurLock = NSLock()
     private static let blurContext = CIContext(options: [.cacheIntermediates: false])
 
     private static func make(_ data: Data, width: Int, blur: Double = 0) -> (data: Data, type: String, drawn: Bool)? {
@@ -182,6 +193,8 @@ enum ImageFit {
 
     /// Its edges spread outward rather than fading to clear, so a blurred card has no dark rim.
     private static func blurred(_ image: CGImage, radius: Double) -> CGImage? {
+        blurLock.lock()
+        defer { blurLock.unlock() }
         let input = CIImage(cgImage: image)
         guard let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
         filter.setValue(input.clampedToExtent(), forKey: kCIInputImageKey)
