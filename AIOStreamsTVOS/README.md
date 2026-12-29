@@ -349,6 +349,11 @@ What changed from the WebKit builds, on this branch:
   page keeps the last 40 it made rather than all of them.
 - **The Live TV guide's rows jump** a row at a time, as in WebKit (`patches/web/0112`). A slide was tried again
   here, and its text shook on the TV beside a channel playing in the preview, just as it had there.
+- **The Live TV guide says what a programme is about** above its rows, or its genres where the guide has no
+  description (`patches/web/0201-tvos-the-guide-says-what-a-programme-is-about.patch`). Upstream leaves the
+  description out on a page as short as a TV's (720 px) to fit Watch, From the start and Remind me, which are left out
+  here instead: Select plays a programme or sets its reminder, and holding it offers Watch live, Play from the start
+  and **Details**, the whole description. The channel list's held Select offers Details too.
 - **Back in Live TV's guide and channels** goes to the first channel, then to the header, and from there to the
   navigation (`patches/web/0194-tvos-back-in-live-tv-goes-to-the-first-channel.patch`); upstream's goes from any
   channel to the header. The guide keeps the time it's at. A Live TV a link opened is left at once, as before.
