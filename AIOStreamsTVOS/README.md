@@ -794,7 +794,9 @@ again.
 episode asked for, or a live channel by its name or number, from tvOS 27.3 with Siri AI on. It's Apple's video schemas (`Shared/SiriPlay.swift` in the repository's
 root, which the iPhone and iPad app has too). The app looks titles up on the signed-in server itself
 (`Shared/TitleLookup.swift`), with the account the page gives it (`patches/web/0208`), kept in the keychain, and opens
-what's found as a link, as a Top Shelf title does. A name several films of a series have is the first of them, so
+what's found as a link, as a Top Shelf title does. It looks in Continue Watching and
+Next Up first, then Upcoming and the favorites (`patches/web/0210`), and searches the server only where none has the name.
+A name several films of a series have is the first of them, so
 Scream is 1996's. Where several titles fit otherwise, the app's Search opens on them: Siri's own row of
 them on tvOS 27.3 opens Apple's TV app on "bad request" instead of playing the one picked. It's built with Xcode 27.3 or later; the app builds without it on an
 earlier one (`scripts/siri-play.sh`).

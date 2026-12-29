@@ -15,6 +15,8 @@ enum LibraryAccountStore {
     }
 
     static func keep(_ account: LibraryAccount?) {
+        // Signed out.
+        if account == nil { KnownTitlesStore.clear() }
         guard account != current else { return }
         SecItemDelete(item as CFDictionary)
         guard let account, let data = try? JSONEncoder().encode(account) else { return }
@@ -25,4 +27,22 @@ enum LibraryAccountStore {
         let status = SecItemAdd(added as CFDictionary, nil)
         if status != errSecSuccess { AppLog.warn("siri", "the account wasn't kept: \(status)") }
     }
+}
+
+/// The lists Siri looks in before it searches, as the page last had them. On the device alone, and gone with the account.
+enum KnownTitlesStore {
+    private static let key = "siri.titles"
+
+    static var current: KnownTitles? {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(KnownTitles.self, from: $0) }
+    }
+
+    /// The page's `siri-titles`.
+    static func keep(_ message: [String: Any]) {
+        let kept = current
+        guard let titles = KnownTitles(message, over: kept), titles != kept else { return }
+        UserDefaults.standard.set(try? JSONEncoder().encode(titles), forKey: key)
+    }
+
+    static func clear() { UserDefaults.standard.removeObject(forKey: key) }
 }

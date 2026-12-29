@@ -265,6 +265,43 @@ struct EpisodeRequest: Equatable {
     }
 }
 
+/// A film or a show in one of the lists that say what's meant by a name before the server is asked (`siri-titles`).
+struct KnownTitle: Codable, Equatable {
+    let id: String
+    let name: String
+    let isShow: Bool
+    let year: Int?
+
+    static func titles(_ items: Any?) -> [KnownTitle]? {
+        (items as? [[String: Any]])?.compactMap { item in
+            guard let id = item["id"] as? String, let name = item["name"] as? String, !id.isEmpty, !name.isEmpty else { return nil }
+            return KnownTitle(id: id, name: name, isShow: (item["show"] as? NSNumber)?.boolValue ?? false, year: (item["year"] as? NSNumber)?.intValue)
+        }
+    }
+}
+
+/// Continue Watching and Next Up, Upcoming, the downloads and the favourites, in the order they're looked in.
+struct KnownTitles: Codable, Equatable {
+    /// Ids are one server's.
+    let server: String
+    var watching: [KnownTitle] = []
+    /// Shows with no more to play until the next one airs.
+    var upcoming: [KnownTitle] = []
+    var downloads: [KnownTitle] = []
+    var favourites: [KnownTitle] = []
+
+    /// The lists the page has so far, over the ones kept.
+    init?(_ message: [String: Any], over kept: KnownTitles?) {
+        guard let server = message["server"] as? String, !server.isEmpty else { return nil }
+        let old = kept?.server == server ? kept : nil
+        self.server = server
+        watching = KnownTitle.titles(message["watching"]) ?? old?.watching ?? []
+        upcoming = KnownTitle.titles(message["upcoming"]) ?? old?.upcoming ?? []
+        downloads = KnownTitle.titles(message["downloads"]) ?? old?.downloads ?? []
+        favourites = KnownTitle.titles(message["favourites"]) ?? old?.favourites ?? []
+    }
+}
+
 /// "First", "2nd", "twenty-first" and the like.
 enum Ordinal {
     private static let small = [
@@ -381,6 +418,8 @@ struct TitleLookup {
     static let most = 4
 
     let account: LibraryAccount
+    /// What a name means first, before the server is searched.
+    var known: KnownTitles?
     var load: (URLRequest) async throws -> Data = TitleLookup.fetch
 
     /// What was asked for by name: the titles called just that, else the server's first few.
@@ -476,7 +515,9 @@ struct TitleLookup {
     func episodes(for asked: EpisodeRequest) async throws -> [LibraryTitle] {
         var found: [LibraryTitle] = []
         // Where it may be a title instead, only of a show called just that.
-        for show in try await shows(named: asked.show, exactly: !asked.sure) {
+        var shows = try await known(named: asked.show, onlyShows: true)
+        if shows.isEmpty { shows = try await self.shows(named: asked.show, exactly: !asked.sure) }
+        for show in shows {
             if asked.season == nil, asked.pick == .next {
                 // The server's own next, which knows of what was watched out of order.
                 let next = try await items("/Shows/NextUp", ["SeriesId": show.id, "Limit": "1"], within: 20).first
@@ -567,6 +608,9 @@ struct TitleLookup {
     func matches(for said: String, firstOfSeries: Bool = false) async throws -> [LibraryTitle] {
         let name = said.trimmingCharacters(in: .whitespacesAndNewlines)
         if Self.isNoName(name) { return Array(Self.called(name, in: try await search(name, [.film, .show])).prefix(Self.most)) }
+        // A title called just that comes first, so "Open Season 2" isn't a season's.
+        let mine = try await known(named: name, firstOfSeries: firstOfSeries)
+        if !mine.isEmpty { return mine }
         if let asked = EpisodeRequest(name) {
             // A title or a channel can have those words: Open Season 2, Test Pilot, Sky Cinema Premiere.
             async let title = try? justCalled(name)
@@ -611,6 +655,43 @@ struct TitleLookup {
         // "Channel 7", and a network's name: films are called ABC and Fox too, though not many ask for those.
         if sure || exact.isEmpty || Self.isNetwork(name) { return [channel] }
         return Array((exact + [channel]).prefix(Self.most))
+    }
+
+    /**
+     * What's called that in the first list that has any: Continue Watching and Next Up, Upcoming, the downloads, the favourites. Said
+     * with "the movie", "the show" or a year, only what those fit. Empty where the server is to be searched.
+     */
+    private func known(named name: String, onlyShows: Bool = false, firstOfSeries: Bool = false) async throws -> [LibraryTitle] {
+        guard let known, known.server == account.server else { return [] }
+        var ways: [(name: String, kind: Kind?, year: Int?)] = [(name, nil, nil)]
+        if let (rest, year) = Self.splitYear(name) { ways.append((rest, nil, year)) }
+        if let (rest, kind) = Self.splitKind(name) {
+            ways.append((rest, kind, nil))
+            if let (rest, year) = Self.splitYear(rest) { ways.append((rest, kind, year)) }
+        }
+        for end in ["'s", "’s"] where onlyShows && name.lowercased().hasSuffix(end) { ways.append((String(name.dropLast(2)), nil, nil)) }
+        for (at, list) in [known.watching, known.upcoming, known.downloads, known.favourites].enumerated() {
+            for way in ways {
+                let fit = list.filter { one in
+                    (!onlyShows || one.isShow) && (way.kind == nil || one.isShow == (way.kind == .show)) && (way.year == nil || one.year == way.year)
+                }
+                var found = Self.called(way.name, among: fit, \.name)
+                // The last watched of them; and of a series' films, on the Apple TV, the first.
+                if at == 0 { found = Array(found.prefix(1)) }
+                if firstOfSeries, !found.contains(where: \.isShow), let first = found.min(by: { $0.year ?? .max < $1.year ?? .max }) { found = [first] }
+                // None where the server no longer has them.
+                let titles = found.isEmpty ? [] : try await titles(ids: found.prefix(Self.most).map(\.id))
+                if !titles.isEmpty { return titles }
+            }
+        }
+        return []
+    }
+
+    /// Which list what was found is in, for the log.
+    func list(of found: [LibraryTitle]) -> String? {
+        guard let known, known.server == account.server, let id = found.first.map({ $0.showId ?? $0.id }) else { return nil }
+        return [("what's being watched", known.watching), ("Upcoming", known.upcoming), ("the downloads", known.downloads), ("the favourites", known.favourites)]
+            .first { $0.1.contains { $0.id == id } }?.0
     }
 
     /// The film asked for in a series. More than one where it isn't sure, for the person to pick.
@@ -842,10 +923,16 @@ struct TitleLookup {
     }
 
     static func called(_ name: String, in titles: [LibraryTitle]) -> [LibraryTitle] {
+        let exact = called(name, among: titles, \.name)
+        return exact.isEmpty ? titles.filter { $0.isChannel && isChannel($0, called: name) } : exact
+    }
+
+    /// Those called just that, else with a number written another way.
+    private static func called<Title>(_ name: String, among titles: [Title], _ nameOf: (Title) -> String) -> [Title] {
         let wanted = plain(withoutThe(name)), bare = numbered(withoutThe(name))
         guard !wanted.isEmpty else { return [] }
-        let exact = titles.filter { plain(withoutThe($0.name)) == wanted }
-        return exact.isEmpty ? titles.filter { $0.isChannel ? isChannel($0, called: name) : numbered(withoutThe($0.name)) == bare } : exact
+        let exact = titles.filter { plain(withoutThe(nameOf($0))) == wanted }
+        return exact.isEmpty ? titles.filter { numbered(withoutThe(nameOf($0))) == bare } : exact
     }
 
     static func words(_ text: String) -> [String] {

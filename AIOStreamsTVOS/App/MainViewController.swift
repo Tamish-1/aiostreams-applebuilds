@@ -531,6 +531,7 @@ final class MainViewController: UIViewController, PressWatcher {
                 RendererPage.clearSaved()
                 try? SubtitleFontFile.shared.keep(name: nil, base64: nil)
                 TopShelf.publish(["items": [Message]()])
+                KnownTitlesStore.clear()
                 EngineStreams.shared.reset()
             }
         })
@@ -721,6 +722,9 @@ final class MainViewController: UIViewController, PressWatcher {
             TopShelf.publish(message)
             // No rows at all once signed out.
             if (message["rows"] as? [Any])?.isEmpty == true { LibraryAccountStore.keep(nil) }
+        case "siri-titles":
+            // What Siri looks in first (patches/web/0210).
+            KnownTitlesStore.keep(message)
         case "library-account":
             // Whose library Siri looks titles up in (patches/web/0208).
             LibraryAccountStore.keep(LibraryAccount(message))
