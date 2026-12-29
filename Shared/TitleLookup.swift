@@ -1023,6 +1023,16 @@ struct TitleLookup {
      * the Scream of 1981 is, so it's the original only where it's a series' first too, or the only one; else they're a choice.
      */
     private func versions(for asked: VersionRequest) async throws -> [LibraryTitle] {
+        if !asked.isOriginal {
+            // Those under a new name, which the servers' titles don't tell: the Spider-Man reboot.
+            var again: [LibraryTitle] = []
+            for kind in [Kind.film, .show] where asked.kind == nil || asked.kind == kind {
+                for one in FilmSeries.reboots(of: asked.title, shows: kind == .show) {
+                    if let title = await listed(one, kind) { again.append(title) }
+                }
+            }
+            if !again.isEmpty { return Array(again.prefix(Self.most)) }
+        }
         let found = try await all(called: asked.title, of: asked.kind.map { [$0] } ?? [.film, .show])
         let films = found.filter { !$0.isShow }, shows = found.filter(\.isShow)
         guard asked.isOriginal else {
@@ -1085,10 +1095,10 @@ struct TitleLookup {
     }
 
     /// A film of the list, on the server: called that, else with more to its name, as "Episode V" of Star Wars.
-    private func listed(_ film: FilmSeries.Film) async -> LibraryTitle? {
+    private func listed(_ film: FilmSeries.Film, _ kind: Kind = .film) async -> LibraryTitle? {
         var longer: LibraryTitle?
         for name in film.names {
-            let found = ((try? await search(name, [.film])) ?? []).filter { film.isYear($0.year) && Self.isOut($0) && !$0.isExtra }
+            let found = ((try? await search(name, [kind])) ?? []).filter { film.isYear($0.year) && Self.isOut($0) && !$0.isExtra }
             if let one = Self.called(name, in: found).first { return one }
             // Not of two words, which others can have: the Star Wars Holiday Special.
             let wanted = Set(Self.words(Self.withoutThe(name)))

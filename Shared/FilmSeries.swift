@@ -22,6 +22,9 @@ struct FilmSeries {
 
     static func named(_ said: String) -> FilmSeries? { all[key(said)] }
 
+    /// The films or shows a name was made again as, under another: The Amazing Spider-Man.
+    static func reboots(of said: String, shows: Bool) -> [Film] { (shows ? showReboots : filmReboots)[key(said)]?.films ?? [] }
+
     func has(_ name: String, year: Int?) -> Bool {
         films.contains { film in film.isYear(year) && film.names.contains { Self.key($0) == Self.key(name) } }
     }
@@ -34,7 +37,11 @@ struct FilmSeries {
         return (words.first == "the" ? Array(words.dropFirst()) : words).joined(separator: " ")
     }
 
-    static let all: [String: FilmSeries] = {
+    static let all = read(list)
+    private static let filmReboots = read(filmRebootList)
+    private static let showReboots = read(showRebootList)
+
+    private static func read(_ list: String) -> [String: FilmSeries] {
         var all: [String: FilmSeries] = [:]
         for line in list.split(separator: "\n") {
             let sides = line.components(separatedBy: " = ")
@@ -49,7 +56,45 @@ struct FilmSeries {
             }
         }
         return all
-    }()
+    }
+
+    /// Each start over under a new name, or where only some of several are one. Those that kept the name need no line: RoboCop.
+    private static let filmRebootList = """
+    Batman = Batman Begins (2005); The Batman (2022)
+    Dungeons and Dragons = Dungeons & Dragons: Honor Among Thieves (2023)
+    Fantastic Four = Fantastic Four (2015); The Fantastic Four: First Steps (2025)
+    Hitman = Hitman: Agent 47 (2015)
+    Hulk = The Incredible Hulk (2008)
+    Jack Ryan = Jack Ryan: Shadow Recruit (2014)
+    James Bond, Bond, 007 = Casino Royale (2006)
+    Judge Dredd = Dredd (2012)
+    Jumanji = Jumanji: Welcome to the Jungle (2017)
+    Jurassic Park = Jurassic World (2015)
+    King Kong = King Kong (2005); Kong: Skull Island (2017)
+    Mad Max = Mad Max: Fury Road (2015)
+    Planet of the Apes = Planet of the Apes (2001); Rise of the Planet of the Apes (2011)
+    Punisher = The Punisher (2004); Punisher: War Zone (2008)
+    Resident Evil = Resident Evil: Welcome to Raccoon City (2021); Resident Evil (2026)
+    Scooby-Doo = Scoob! (2020)
+    Snow White, Snow White and the Seven Dwarfs = Snow White (2025)
+    Spider-Man = The Amazing Spider-Man (2012); Spider-Man: Homecoming (2017)
+    Star Trek = Star Trek (2009)
+    Superman = Man of Steel (2013); Superman (2025)
+    Terminator = Terminator Genisys (2015)
+    Tomb Raider, Lara Croft, Lara Croft Tomb Raider = Tomb Raider (2018)
+    Transformers = Bumblebee (2018)
+    """
+
+    private static let showRebootList = """
+    Beverly Hills 90210, 90210 = 90210 (2008)
+    Boy Meets World = Girl Meets World (2014)
+    Fresh Prince, Fresh Prince of Bel-Air = Bel-Air (2022)
+    Full House = Fuller House (2016)
+    Sabrina, Sabrina the Teenage Witch = Chilling Adventures of Sabrina (2018)
+    Sex and the City = And Just Like That... (2021)
+    That '70s, That '70s Show = That '90s Show (2023)
+    Walker Texas Ranger = Walker (2021)
+    """
 
     private static let list = """
     Alien = Alien (1979); Aliens (1986); Alien³ / Alien 3 (1992); Alien Resurrection / Alien: Resurrection (1997); Prometheus (2012); Alien: Covenant (2017); Alien: Romulus (2024)
