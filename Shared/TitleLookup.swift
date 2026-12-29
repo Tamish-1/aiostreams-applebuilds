@@ -109,7 +109,13 @@ struct EpisodeRequest: Equatable {
             (season, episode) = (short.first, short.last)
         } else {
             season = Self.take("\\b\(Self.seasonWord)\\s+\(Self.number)\\b", from: &rest)?.first
+                ?? Self.take("\\b(?:the\\s+)?\(Ordinal.pattern)\\s+season\\b", from: &rest)?.first
             episode = Self.take("\\b\(Self.episodeWord)\\s+\(Self.number)\\b", from: &rest)?.first
+            if episode == nil, let first = Self.take("\\b(?:the\\s+)?(?:very\\s+)?\(Ordinal.pattern)\\s+episode\\b", from: &rest)?.first {
+                episode = first
+                // A show's very first; another without its season needs the show to have only one.
+                if season == nil, first == 1 { season = 1 }
+            }
         }
         guard season != nil || episode != nil else { return nil }
         // What joined them to the show's name: "episode 1 of season 2 of Smallville".
@@ -131,10 +137,46 @@ struct EpisodeRequest: Equatable {
               let whole = Range(match.range, in: text) else { return nil }
         let numbers = (1..<match.numberOfRanges).compactMap { Range(match.range(at: $0), in: text) }.compactMap { range -> Int? in
             let said = text[range].lowercased()
-            return Int(said) ?? words.firstIndex(of: said).map { $0 + 1 }
+            return Int(said) ?? words.firstIndex(of: said).map { $0 + 1 } ?? Ordinal.number(said)
         }
         text.replaceSubrange(whole, with: " ")
         return numbers.isEmpty ? nil : numbers
+    }
+}
+
+/// "First", "2nd" and the like.
+enum Ordinal {
+    private static let words = [
+        "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth", "eleventh", "twelfth",
+    ]
+    static let pattern = "(\\d{1,2}(?:st|nd|rd|th)|" + words.joined(separator: "|") + ")"
+
+    static func number(_ said: String) -> Int? {
+        words.firstIndex(of: said.lowercased()).map { $0 + 1 } ?? Int(said.prefix { $0.isNumber })
+    }
+}
+
+/// "The first Scream movie", "the second film in the Dune series" and "the latest Scream movie", taken apart.
+struct SequelRequest: Equatable {
+    let series: String
+    /// Nil for the latest.
+    let number: Int?
+
+    init?(_ said: String) {
+        let which = "(?:the\\s+)?(?:very\\s+)?(?:\(Ordinal.pattern)|(original)|(latest|newest|last|new|most recent))"
+        for pattern in [
+            "^\(which)\\s+(\\S.*?)\\s+(?:movie|film)$",
+            "^\(which)\\s+(?:movie|film)\\s+(?:of|in|from)\\s+(?:the\\s+)?(\\S.*?)(?:\\s+(?:series|franchise|movies|films|saga|trilogy))?$",
+        ] {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
+                  let match = regex.firstMatch(in: said, range: NSRange(said.startIndex..., in: said)) else { continue }
+            let part = { (at: Int) in Range(match.range(at: at), in: said).map { String(said[$0]) } }
+            guard let name = part(4) else { continue }
+            series = name
+            number = part(1).flatMap(Ordinal.number) ?? (part(2) == nil ? nil : 1)
+            return
+        }
+        return nil
     }
 }
 
@@ -255,6 +297,12 @@ struct TitleLookup {
             let found = try await episodes(for: asked)
             return found.isEmpty ? try await titles(named: name, of: [.film]) : Array(found.prefix(Self.most))
         }
+        if let asked = SequelRequest(name) {
+            let found = try await films(for: asked, said: name)
+            if !found.isEmpty { return Array(found.prefix(Self.most)) }
+            // Nor is it whatever else the server finds.
+            return Array(Self.called(name, in: try await all(named: name, of: [.film, .show])).prefix(Self.most))
+        }
         // At once, so a channel list doesn't hold a film up; and a server without one, or a slow one, only has none.
         async let live = try? channels(named: name)
         let named = try await all(named: name, of: [.film, .show])
@@ -267,6 +315,73 @@ struct TitleLookup {
         // "Channel 7", and a network's name: films are called ABC and Fox too, though not many ask for those.
         if sure || (exact.isEmpty && Self.splitKind(name) == nil) || Self.isNetwork(name) { return [channel] }
         return exact.isEmpty ? Array(named.prefix(Self.most)) : Array((exact + [channel]).prefix(Self.most))
+    }
+
+    /// The film asked for in a series. More than one where it isn't sure, for the person to pick.
+    private func films(for asked: SequelRequest, said: String) async throws -> [LibraryTitle] {
+        let found = try await search(asked.series, [.film])
+        let one = Self.sequels(of: asked.series, number: asked.number, in: found)
+        // "The Last Starfighter movie" is a film called that, and "the first Purge movie" may be The First Purge.
+        guard let (rest, _) = Self.splitKind(said) else { return one }
+        let named = Self.called(rest, in: found.isEmpty ? try await search(rest, [.film]) : found)
+        return one + named.filter { film in !one.contains { $0.id == film.id } }
+    }
+
+    /**
+     * The films of a series, by name and year, as the servers don't say which are: a film has the series' name, alone, with a
+     * number or with a subtitle. Of those with the name alone, as Scream is from 1981, 1996 and 2022, the first is the last
+     * before the second film.
+     */
+    static func sequels(of series: String, number: Int?, in found: [LibraryTitle], today: Date = Date()) -> [LibraryTitle] {
+        let films = found.compactMap { film in
+            film.isShow || film.year == nil ? nil : part(of: film.name, in: series).map { (film: film, part: $0, year: film.year ?? 0) }
+        }.filter { $0.film.released.map { $0 <= today } ?? true }
+        let alone = films.filter { $0.part == .alone }
+        let second = films.filter { $0.part == .number(2) }.map(\.year).min()
+        // Where films have numbers, one with other words after the name is another film: Scream Queen.
+        let numbered = films.contains { if case .number = $0.part { true } else { false } }
+        let after = films.filter { $0.part != .alone && !(numbered && $0.part == .words) }
+        let next = second ?? after.map(\.year).min()
+        let first = alone.filter { film in next.map { film.year <= $0 } ?? true }.max { $0.year < $1.year }
+        // Two of one name with no second film to tell them by, as The Avengers and Fast & Furious.
+        if number == 1, second == nil, alone.count > 1 { return alone.sorted { $0.year < $1.year }.map(\.film) }
+        let start = first?.year ?? after.map(\.year).min() ?? 0
+        let all = (alone + after).filter { $0.year >= start }.sorted { $0.year < $1.year }
+        guard let number else { return all.last.map { [$0.film] } ?? [] }
+        if number == 1 { return (first ?? all.first).map { [$0.film] } ?? [] }
+        if let one = all.first(where: { $0.part == .number(number) }) { return [one.film] }
+        return all.count >= number ? [all[number - 1].film] : []
+    }
+
+    enum SeriesPart: Equatable { case alone, number(Int), subtitle, words }
+
+    /// What a film's name has after its series'; nil for one of another name.
+    static func part(of film: String, in series: String) -> SeriesPart? {
+        let words = { (text: String) in
+            text.replacingOccurrences(of: "&", with: " and ").replacingOccurrences(of: ":", with: " : ")
+                .split { $0.isWhitespace || $0 == "-" || $0 == "–" }.map(String.init)
+                .filter { $0.lowercased() != "the" && ($0 == ":" || !plain($0).isEmpty) }
+        }
+        var rest = words(film)
+        let wanted = words(series).filter { $0 != ":" }
+        guard !wanted.isEmpty else { return nil }
+        for word in wanted {
+            // The series' own, as in Mission: Impossible.
+            if rest.first == ":" { rest.removeFirst() }
+            guard let next = rest.first, plain(next) == plain(word) else { return nil }
+            rest.removeFirst()
+        }
+        guard !rest.isEmpty else { return .alone }
+        let subtitle = rest[0] == ":"
+        rest.removeAll { $0 == ":" }
+        if let first = rest.first?.lowercased(), ["part", "chapter", "volume", "vol."].contains(first), rest.count > 1 { rest.removeFirst() }
+        let romans = ["ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"]
+        if let said = rest.first?.lowercased() {
+            if let digits = Int(said), digits < 30 { return .number(digits) }
+            if let roman = romans.firstIndex(of: said) { return .number(roman + 2) }
+            if let word = EpisodeRequest.words.firstIndex(of: said), rest.count == 1 { return .number(word + 1) }
+        }
+        return subtitle ? .subtitle : .words
     }
 
     /// The channel of that name or number, and whether a channel was asked for in so many words.
@@ -316,6 +431,7 @@ struct TitleLookup {
     static func searchWords(for said: String, found: [LibraryTitle]) -> String {
         let words = said.trimmingCharacters(in: .whitespacesAndNewlines)
         if let asked = EpisodeRequest(words) { return asked.show }
+        if let asked = SequelRequest(words) { return asked.series }
         return called(words, in: found).isEmpty ? splitKind(words)?.rest ?? words : words
     }
 
