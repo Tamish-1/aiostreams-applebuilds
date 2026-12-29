@@ -34,6 +34,12 @@ jobs:
           echo 'enum RunLog { static func write(_ text: String) {} }' > "$RUNNER_TEMP/StubsTV.swift"
           check appletvos arm64-apple-tvos17.4 "$RUNNER_TEMP/StubsTV.swift" AIOStreamsTVOS/App/Support/SiriActions.swift "${shared[@]}"
 
+      # What Siri says of a request besides its words.
+      - name: VideoSearch
+        run: |
+          file=$(ls "$(xcrun --sdk appletvos --show-sdk-path)/System/Library/Frameworks/MediaIntents.framework/Modules/MediaIntents.swiftmodule"/arm64*-apple-tvos.swiftinterface | head -1)
+          grep -nE -A45 'struct VideoSearch' "$file" | head -120
+
       - name: Apple's declarations
         if: failure()
         run: |
