@@ -387,8 +387,8 @@ struct TitleLookup {
     /// The channel of that name or number, and whether a channel was asked for in so many words.
     func channels(named name: String) async throws -> (LibraryTitle?, sure: Bool) {
         let asked = ChannelRequest(name)
-        // One that is called that comes first: Channel 4, Disney Channel.
-        async let byName = search(name, [.channel])
+        // One that is called that comes first: Channel 4, Disney Channel. Without "the", which a server would look for too.
+        async let byName = search(Self.withoutThe(name), [.channel])
         let other = asked == nil ? [] : try await search(asked!.channel, [.channel])
         let found = try await byName
         if let one = Self.best(of: found.filter { Self.isChannel($0, called: name) }) { return (one, asked != nil) }
@@ -406,15 +406,15 @@ struct TitleLookup {
 
     /// As it's listed, or without what lists put around a name: "US: ABC HD" is ABC.
     static func isChannel(_ channel: LibraryTitle, called name: String) -> Bool {
-        let wanted = plain(name)
+        let wanted = plain(withoutThe(name))
         guard !wanted.isEmpty else { return false }
-        if plain(channel.name) == wanted { return true }
+        if plain(withoutThe(channel.name)) == wanted { return true }
         var bare = channel.name.replacingOccurrences(
             of: "^\\s*(?:[\\[(|]\\s*[A-Za-z]{2,3}\\s*[\\])|]|[A-Za-z]{2,3}\\s*[:|]|[A-Z]{2,3}\\s+[-–]\\s)\\s*", with: "", options: .regularExpression)
         bare = bare.replacingOccurrences(
             of: "(?i)[\\[(]?\\b(?:fhd|uhd|hd|sd|4k|8k|hevc|h\\.?26[45]|raw|1080[pi]|720p|2160p|50 ?fps|60 ?fps)\\b[\\])]?", with: " ",
             options: .regularExpression)
-        return plain(bare) == wanted
+        return plain(withoutThe(bare.trimmingCharacters(in: .whitespaces))) == wanted
     }
 
     private static let networks: Set<String> = [
