@@ -12,7 +12,8 @@ Then:
     uv run --python 3.13 --with pymobiledevice3 scripts/sysmon-watch.py | tee sysmon-timeline.txt
 
 Each line: time, the sum over all processes, then MB per watched process, with the session peak of
-the app, which holds the page too (AIOStreams' renderer runs in the app's process). A line is printed when a value moves by 5 MB or more, and at least every 10 s.
+the app, which doesn't hold the page (WebKit runs it in its own process, watched as `web` when a process by that
+name runs — the web content process's executable name). A line is printed when a value moves by 5 MB or more, and at least every 10 s.
 If the TV drops the connection it says so and reconnects. Ctrl+C stops it.
 """
 
@@ -24,6 +25,7 @@ import time
 MB = 1024 * 1024
 WATCH = {
     "AIOStreams": "app",
+    "WebContent": "web",
     "backboardd": "backboardd",
     "mediaplaybackd": "mediaplaybackd",
     "videocodecd": "videocodecd",

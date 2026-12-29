@@ -3,10 +3,12 @@ import Foundation
 import QuartzCore
 
 /**
- * ASS and SSA drawn by the page: the renderer has libass of its own, which draws ahead of the video, on the graphics
- * chip and at the video's own frames, and is what upstream's Apple app draws them with. The app reads the lines with
+ * ASS and SSA drawn by the page: libass of its own, on a canvas over the app's video, drawn ahead of it. The page has
+ * one where its host gives a canvas a libass context: the renderer's, on the iPhone and iPad app and upstream's Apple app
+ * (`patches/web/0195` in the Apple TV app, inert there; `web/ios-host.patch` on iPhone and iPad). The app reads the lines with
  * the video, and hands them, the track's header, its fonts and the subtitles' clock over (`lib/hosts/shell/page-ass.ts`
- * in the page). The overlay says when: it draws them itself where the page can't.
+ * in the page). The overlay says when: it draws them itself where the page can't (no browser gives a canvas one, so
+ * always on the Apple TV app, which draws them with `AssRenderer`).
  */
 @MainActor
 final class PageASS {
@@ -83,7 +85,7 @@ final class PageASS {
         send?(["type": "player-ass", "header": clean, "ssa": ssa, "place": place.message])
         wanted = ASSFontNames.styles(clean)
         giveFonts()
-        log("ASS subtitles drawn by the renderer")
+        log("ASS subtitles drawn by the page")
     }
 
     func move(to next: Place) {
@@ -139,7 +141,7 @@ final class PageASS {
         if asks { giveFonts() }
     }
 
-    /// The line under a number no other has: the renderer's libass takes a second one with the same for a repeat and
+    /// The line under a number no other has: the page's libass takes a second one with the same for a repeat and
     /// leaves it out, and many files number every line 0. A file's own numbers stay, as they say what goes over what.
     private func ordered(_ line: Substring) -> String {
         guard let comma = line.firstIndex(of: ",") else { return String(line) }
@@ -270,7 +272,7 @@ final class PageASS {
     private func fontsWritten(_ paths: [String], set: Int, track: Int) {
         guard isOpen, set == fontSet, track == opened, !paths.isEmpty else { return }
         send?(["type": "player-ass-fonts", "paths": paths])
-        log("gave the renderer \(paths.count) of \(fonts.count) attached fonts")
+        log("gave the page \(paths.count) of \(fonts.count) attached fonts")
     }
 
     init() {

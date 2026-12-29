@@ -1,5 +1,4 @@
 import Foundation
-import Renderer
 import UIKit
 
 /**
@@ -85,9 +84,10 @@ enum RunLog {
 
 /**
  * The last run's crash, which the page offers to send once at its next start (`crash-report`), as the iPhone and iPad
- * app's does (its `Crashes`): the renderer's own report of a fatal signal or panic, an exception or a Swift trap, or the
- * app ending while it was in front, as when tvOS ends it for its memory, which leaves no other trace. Addresses are cut
- * and keys taken out before it's kept, as in the app menu's report, which goes on showing it once the page has.
+ * app's does (its `Crashes`): an exception or a Swift trap the app wrote as it ended, or the app ending while it was in
+ * front, as when tvOS ends it for its memory, which leaves no other trace. A process of the web app's that ended is a
+ * reload, counted in the memory log (`[web] the page's process ended`), not a crash. Addresses are cut and keys taken
+ * out before it's kept, as in the app menu's report, which goes on showing it once the page has.
  */
 enum Crashes {
     private static let logLines = 80
@@ -106,7 +106,7 @@ enum Crashes {
     /// This copy of the app: installed again, as an update or a sideloading tool's refresh does, it's in a new folder.
     private static var installed: String { build + "\n" + Bundle.main.bundlePath }
 
-    /// At launch, before the page starts: the renderer moves its log on to the next run then.
+    /// At launch, before the page starts.
     @MainActor
     static func start() {
         RunLog.start()
@@ -116,8 +116,6 @@ enum Crashes {
                          under: Array(exception.callStackSymbols.prefix(12)))
         }
         RunLog.watchTraps()
-        try? FileManager.default.createDirectory(at: RendererLog.folder, withIntermediateDirectories: true)
-        let renderer = RendererView.log(toFolder: RendererLog.folder.path)
         let marker = try? String(contentsOf: inFront, encoding: .utf8)
         try? FileManager.default.removeItem(at: inFront)
         watchFront()
@@ -126,22 +124,19 @@ enum Crashes {
         let log = Array(all.suffix(logLines))
         let own = ownCrash(in: log)
         // Another copy in the marker: the app was in front as it was installed again, which ends it too.
-        guard renderer != nil || own != nil || marker == installed else { return }
+        guard own != nil || marker == installed else { return }
         let ran = marker?.components(separatedBy: "\n").first ?? build
-        let cause = own ?? renderer?["cause"] as? String ?? "The app stopped while it was in use."
+        let cause = own ?? "The app stopped while it was in use."
         let summary = clean("AIOStreams for Apple TV \(ran) on \(model), tvOS \(UIDevice.current.systemVersion)\n\(cause)")
-        let rendererLog = renderer?["log"] as? String
-            ?? RunLog.tail(RendererLog.folder.appendingPathComponent("renderer.last.log"), logLines).joined(separator: "\n")
         // Apart, as a busy player's lines push them out of the last ones.
         let memory = all.filter { $0.contains(" [memory] ") }.suffix(memoryLines)
         var lines: [String] = ["", "", "Memory:"]
         lines += memory
         lines += ["", "App log:"]
         lines += log
-        lines += ["", "Renderer log:", rendererLog]
         let details = summary + clean(lines.joined(separator: "\n"))
         save([
-            "at": (renderer?["at"] as? NSNumber)?.doubleValue ?? RunLog.lastEnded,
+            "at": RunLog.lastEnded,
             "summary": summary,
             "details": details,
         ])

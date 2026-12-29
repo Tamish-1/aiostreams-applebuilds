@@ -2,21 +2,23 @@ import AetherHost
 import UIKit
 
 /**
- * AetherEngine's video beneath, its subtitles over it, the page over both in AIOStreams' renderer
- * (RendererPage), see-through where the page draws nothing, and the bridge between them (RendererBridge).
- * The arrows reach the page through tvOS's focus, which the renderer's focus grid follows; the other
- * presses are handed to it here.
+ * AetherEngine's video beneath, its subtitles over it, the web app over both (AIOWebView, the `aiostv`
+ * scheme), see-through where the page draws nothing, and the bridge between them (BridgeScript). The arrows
+ * reach the page as keys, through the app's own remote handling (RemoteInput), as do Select and Play/Pause;
+ * the page's focus is its own, and tvOS's remote comes to it as keys (`steers`).
  */
 final class MainViewController: UIViewController, PressWatcher {
     private let videoView = AetherPlayerView(frame: .zero)
     private let subtitleView = SubtitleOverlay(frame: .zero)
     /// The two above, full screen or where the page's mini player and trailer previews put them.
     private lazy var stage = VideoStage(video: videoView, subtitles: subtitleView)
-    private var page: RendererPage?
+    private var web: AIOWebView?
     private let status = UILabel()
     private var engine: AetherPlayer?
     private var player: PlayerChannel?
     private var pip: PictureInPicture?
+    /// The app's copy of the page's storage, kept by origin (WebStorage), for keeping the page's sign-in across launches.
+    private let storage = WebStorage()
     /// The page has said hello, so it takes Back.
     private var connected = false
     /// `aiostreams://` links, held until the page listens for them.
@@ -30,7 +32,6 @@ final class MainViewController: UIViewController, PressWatcher {
     private var updateChecked = false
     private var pageReady = false
     /// Play/Pause held for the app menu.
-    private var holdingPlayPause: Timer?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -67,9 +68,11 @@ final class MainViewController: UIViewController, PressWatcher {
         NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            // Delivered on the main queue. The renderer lets go of what it can by itself.
+            // Delivered on the main queue. The page's pictures beyond the screen go first (`__aioTV.trim`).
             MainActor.assumeIsolated {
                 MemoryLog.warning(playing: self?.player?.playing == true)
+                self?.callTV("trim()")
+                _ = self?.web?.collectPageGarbage()
             }
         }
         // The subtitle font kept at an earlier launch, registered again before anything plays.
@@ -89,46 +92,84 @@ final class MainViewController: UIViewController, PressWatcher {
     }
 
     private func setUpPage(root: URL) {
-        let page = RendererPage(root: root)
-        page.view.frame = view.bounds
-        page.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(page.view)
+        guard let web = AIOWebView(frame: view.bounds, scheme: WebApp.scheme, root: root) as AIOWebView?, web.available else {
+            view.addSubview(status)
+            return showStatus("This tvOS has no WebKit to show the page with.\n\nHold Play/Pause for options.")
+        }
+        web.frame = view.bounds
+        web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        // The player is beneath, so the page is see-through where it draws nothing.
+        web.backgroundColor = .clear
+        // So the web app offers the iOS players for external playback, as on a phone.
+        web.userAgent = Identity.userAgent
+        view.addSubview(web)
         view.addSubview(status)
-        self.page = page
+        self.web = web
         setUpInput()
-        stage.page = page.view
-        stage.cut = { [weak page] hole, top, bottom in page?.cut(hole, top: top, bottom: bottom) }
-        page.onMessage = { [weak self] in self?.receive($0) }
-        page.onOpenLink = { [weak self] in self?.open($0) }
-        page.onFailed = { [weak self] reason in
+        stage.page = web
+        stage.cut = { [weak self] hole, top, bottom in self?.cutHole(hole, top: top, bottom: bottom) }
+        web.onMessage = { [weak self] in self?.receive($0) }
+        web.onLoadFinished = { [weak self] in
+            self?.status.isHidden = true
+            self?.web?.focusPage()
+        }
+        web.onLoadFailed = { [weak self] reason in
             self?.connected = false
             CustomCSS.settled()
-            self?.showStatus("The renderer can't show the page.\n\(reason)\n\nHold Play/Pause for options.")
+            self?.showStatus("The page can't load.\n\(reason)\n\nHold Play/Pause for options.")
         }
+        web.onProcessEnded = { [weak self] url, reason in
+            NSLog("[web] the page's process ended: %@", String(describing: reason))
+            self?.pageProcessEnded(at: url)
+        }
+        web.onOpenURL = { [weak self] in self?.open($0) }
+        web.onResponsiveness = { [weak self] responsive in
+            if !responsive {
+                EngineLogBook.note("[web] the page's process stopped answering")
+            } else {
+                EngineLogBook.note("[web] the page's process answers again")
+            }
+        }
+        MemoryLog.webMB = { [weak web] in
+            guard let mb = web?.webProcessMB, mb >= 0 else { return nil }
+            return mb
+        }
+        MemoryLog.gpuMB = { [weak web] in
+            guard let mb = web?.gpuProcessMB, mb >= 0 else { return nil }
+            return mb
+        }
+        MemoryLog.routes = { [weak web] in (web?.webProcessRoute, web?.gpuProcessRoute) }
+        web.fitImage = { source, width, blur, done in ImageFit.fit(source, width: width, blur: blur, done: done) }
+        web.fetchFont = { source, done in SubtitleFontFile.fetch(source) { done($0, $1) } }
+        web.thumbnailAtPath = { path in ThumbnailStore.image(path) }
     }
 
-    /// The page, as the app launches and after each `stopPage`.
-    private func startPage() {
-        guard let page, !page.started else { return }
+    /// The page, as the app launches and after each `stopPage`. `place` is where to load it, where one of ours.
+    private func startPage(place: URL? = nil) {
+        guard let web else { return }
         connected = false
         linksReady = false
         status.isHidden = true
         pageStarts += 1
         if !cssOff { CustomCSS.starting() }
-        page.start(startScript: RendererBridge.make(
+        // The start script with this load's storage in it; the app's copy of the page's storage.
+        let load = storage.begin()
+        web.setStartScript(BridgeScript.make(
             version: "\(Identity.version)-tvos",
             device: Identity.device,
             deviceId: Identity.deviceId,
             hours24: Identity.hours24,
             subtitleFont: SubtitleFontFile.shared.family != nil,
-            handover: StorageHandover.take(for: RendererBridge.origin)
-        ), customCSS: !cssOff)
+            storage: storage.json,
+            load: load
+        ))
+        let place = place.flatMap { $0.scheme?.lowercased() == WebApp.scheme ? $0 : nil }
+        web.loadURL(cssOff ? WebApp.safeURL : (place ?? WebApp.startURL))
         focusPage()
     }
 
     /// Ends the page, with what it had the app doing: its video, the Search page's keys, a press held on it.
     private func stopPage() {
-        guard let page, page.started else { return }
         releasePagePresses()
         input.interrupt()
         input.forgetPresses()
@@ -139,7 +180,7 @@ final class MainViewController: UIViewController, PressWatcher {
         stage.place(nil)
         player?.close()
         view.backgroundColor = .black
-        page.stop()
+        // The page loads again on the next `startPage`, which ends the last load.
         connected = false
         linksReady = false
         pageReady = false
@@ -150,17 +191,58 @@ final class MainViewController: UIViewController, PressWatcher {
     /**
      * Starts the page afresh in the running app, as the official app does. `between` runs with no page there, once
      * what the last one saved as it stopped is written. The page itself has the engine close the last one's streams
-     * as it loads.
+     * as it loads. `place` is where to load it, where one of ours.
      */
-    private func restartPage(customCSS: Bool, between: @escaping @MainActor () -> Void = {}) {
-        EngineLogBook.note("[renderer] restarting the page, custom CSS \(customCSS ? "on" : "off")")
+    private func restartPage(customCSS: Bool, between: @escaping @MainActor () -> Void = {}, place: URL? = nil) {
+        EngineLogBook.note("[web] restarting the page, custom CSS \(customCSS ? "on" : "off")")
         stopPage()
         cssOff = !customCSS
         cssNoticeDue = false
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
                 between()
-                self?.startPage()
+                self?.startPage(place: place)
+            }
+        }
+    }
+
+    /// The page's process ended (`onProcessEnded`), newest last, to tell a page that ends again as it loads.
+    private var pageEnds: [Date] = []
+    /// An end this soon after the last one counts as the page failing as it loads.
+    private static let quickEnd: TimeInterval = 30
+    /// How long a third quick end in a row waits before loading home again, with custom CSS off.
+    private static let quickEndRetry: TimeInterval = 5
+
+    /**
+     * The page's process ended. It loads again, where it was; a quick end in a row loads home, as the page it was
+     * on may be what takes it to its limit as it loads; a third quick end in a row waits and loads home with custom
+     * CSS off, so the reloads don't come back to back.
+     */
+    private func pageProcessEnded(at url: URL?) {
+        // The page that set a frame is gone: the video fills the screen and the page is whole again.
+        stage.place(nil)
+        view.backgroundColor = .black
+        let now = Date()
+        pageEnds = pageEnds.filter { now.timeIntervalSince($0) < 10 * Self.quickEnd } + [now]
+        var quick = 0
+        for (earlier, later) in zip(pageEnds.dropLast(), pageEnds.dropFirst()).reversed() {
+            guard later.timeIntervalSince(earlier) < Self.quickEnd else { break }
+            quick += 1
+        }
+        EngineLogBook.note("[web] the page's process ended, \(quick) quick in a row")
+        switch quick {
+        case 0:
+            restartPage(customCSS: !cssOff, place: url)
+        case 1:
+            restartPage(customCSS: !cssOff)
+        default:
+            // Still ending as it loads at home: wait a moment, as tvOS can free memory, and try home with custom CSS
+            // off, so a heavy theme can't take it to its limit again and again.
+            pageEnds = []
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.quickEndRetry) { [weak self] in
+                guard let self else { return }
+                if !self.cssOff { self.cssNoticeDue = true }
+                self.restartPage(customCSS: false)
             }
         }
     }
@@ -173,13 +255,15 @@ final class MainViewController: UIViewController, PressWatcher {
     private var pageStarts = 0
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
+        // The web view can't hold tvOS's focus; the page's comes from the app's remote handling. The Search
+        // page's keys (or the hold that stands for the page) can.
         if let searchScreen { return [searchKeysActive ? searchScreen.controller : searchHold] }
-        if let page { return [page.view] }
         return super.preferredFocusEnvironments
     }
 
     /// Focus back on the page, as something the app showed over it closes.
     private func focusPage() {
+        web?.focusPage()
         setNeedsFocusUpdate()
         updateFocusIfNeeded()
     }
@@ -213,38 +297,18 @@ final class MainViewController: UIViewController, PressWatcher {
     // MARK: Remote
 
     /*
-     * The presses that reach the app past the renderer's view. Menu goes to the page as Back, or leaves the
-     * app before the page has said hello; Play/Pause held opens the app menu; an arrow the window didn't take
-     * for the page (`steers`) goes on to tvOS's focus; the rest go to the page as keys.
+     * The presses the window didn't take for the page (`steers`) reach here: Menu, and anything before the page
+     * has loaded. Menu goes to the page as Back, or leaves the app before the page has said hello; the rest go
+     * on to tvOS. A press the window took ends where it began, so its presses never come here.
      */
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        guard let page, !isCovered else { return super.pressesBegan(presses, with: event) }
-        var rest = Set<UIPress>()
-        for press in presses {
-            pagePresses[press.type] = press
-            switch press.type {
-            case .menu:
-                continue
-            case .upArrow, .downArrow, .leftArrow, .rightArrow:
-                rest.insert(press)
-            case .playPause:
-                holdingPlayPause?.invalidate()
-                holdingPlayPause = Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] _ in
-                    MainActor.assumeIsolated {
-                        self?.holdingPlayPause = nil
-                        self?.showAppMenu()
-                    }
-                }
-                if !page.take(press, isDown: true) { rest.insert(press) }
-            default:
-                if !page.take(press, isDown: true) { rest.insert(press) }
-            }
-        }
+        guard web != nil, !isCovered else { return super.pressesBegan(presses, with: event) }
+        for press in presses where press.type == .menu { pagePresses[press.type] = press }
+        let rest = presses.filter { $0.type != .menu }
         if !rest.isEmpty { super.pressesBegan(rest, with: event) }
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        guard let page else { return super.pressesEnded(presses, with: event) }
         var rest = Set<UIPress>()
         for press in presses {
             // One that began on a keyboard or a menu over the page ends there too, even with that gone by now.
@@ -252,40 +316,24 @@ final class MainViewController: UIViewController, PressWatcher {
                 rest.insert(press)
                 continue
             }
-            switch press.type {
-            case .menu:
-                // Back in the Search page's results or sidebar: back to its keys. The page says so (RendererBridge).
-                if searchScreen != nil, !searchKeysActive {
-                    callTV("searchToKeys()")
-                } else if connected {
-                    sendToPage(["type": "back"])
-                } else {
-                    leaveApp()
-                }
-            case .upArrow, .downArrow, .leftArrow, .rightArrow:
-                rest.insert(press)
-            case .playPause:
-                holdingPlayPause?.invalidate()
-                holdingPlayPause = nil
-                if !page.take(press, isDown: false) { rest.insert(press) }
-            default:
-                if !page.take(press, isDown: false) { rest.insert(press) }
+            // Back in the Search page's results or sidebar: back to its keys. The page says so (the bridge).
+            if searchScreen != nil, !searchKeysActive {
+                callTV("searchToKeys()")
+            } else if connected {
+                sendToPage(["type": "back"])
+            } else {
+                leaveApp()
             }
         }
         if !rest.isEmpty { super.pressesEnded(rest, with: event) }
     }
 
     override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        guard let page else { return super.pressesCancelled(presses, with: event) }
-        holdingPlayPause?.invalidate()
-        holdingPlayPause = nil
-        for press in presses where pagePresses.removeValue(forKey: press.type) != nil && press.type != .menu {
-            _ = page.take(press, isDown: false)
-        }
+        for press in presses { pagePresses.removeValue(forKey: press.type) }
         super.pressesCancelled(presses, with: event)
     }
 
-    /// The presses that began on the page and haven't ended.
+    /// Menu presses that began here and haven't ended.
     private var pagePresses: [UIPress.PressType: UIPress] = [:]
 
     /**
@@ -295,16 +343,46 @@ final class MainViewController: UIViewController, PressWatcher {
      */
     private var isCovered: Bool { presentedViewController != nil || (searchScreen != nil && searchKeysActive) }
 
-    /// Before something covers the page: what is held on it is let go, as its end may not come here, and the renderer
-    /// would go on repeating it.
+    /// Before something covers the page: a Menu held on it is let go, so its end isn't mistaken for the page's.
     private func releasePagePresses() {
-        holdingPlayPause?.invalidate()
-        holdingPlayPause = nil
-        for (type, press) in pagePresses where type != .menu { _ = page?.take(press, isDown: false) }
         pagePresses.removeAll()
     }
 
     // MARK: Page
+
+    /**
+     * The hole in the web view for the video beneath it (`VideoStage`): the page's box out of it, rounded where
+     * the page rounded the box, through an `evenOdd` mask. Filled in for `nil`. The steps of a move come from
+     * `VideoStage`, so the mask just takes them.
+     */
+    private func cutHole(_ rect: CGRect?, top: CGFloat, bottom: CGFloat) {
+        guard let web else { return }
+        if webHole == nil {
+            let hole = CAShapeLayer()
+            hole.fillRule = .evenOdd
+            hole.fillColor = UIColor.black.cgColor
+            webHole = hole
+        }
+        guard let rect, rect.width > 0, rect.height > 0, let webHole else {
+            if web.layer.mask === webHole { web.layer.mask = nil }
+            return
+        }
+        let path = UIBezierPath(rect: web.bounds)
+        var corners: UIRectCorner = []
+        if top > 0 { corners.formUnion([.topLeft, .topRight]) }
+        if bottom > 0 { corners.formUnion([.bottomLeft, .bottomRight]) }
+        path.append(UIBezierPath(roundedRect: rect, byRoundingCorners: corners,
+                                 cornerRadii: CGSize(width: max(top, bottom), height: max(top, bottom))))
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        webHole.frame = web.bounds
+        webHole.path = path.cgPath
+        if web.layer.mask !== webHole { web.layer.mask = webHole }
+        CATransaction.commit()
+    }
+
+    /// The hole in the web view, made on first use.
+    private var webHole: CAShapeLayer?
 
     private func showStatus(_ text: String) {
         status.text = text
@@ -326,12 +404,12 @@ final class MainViewController: UIViewController, PressWatcher {
 
     /// A message already in JSON, such as the engine's.
     private func sendToPage(json: String) {
-        page?.evaluate("window.__aioReceive&&window.__aioReceive(\(json))")
+        web?.evaluateJavaScript("window.__aioReceive&&window.__aioReceive(\(json))")
     }
 
-    /// Calls `window.__aioTV.<call>` in the page (RendererBridge), where the bridge has it.
+    /// Calls `window.__aioTV.<call>` in the page (BridgeScript), where the bridge has it.
     private func callTV(_ call: String) {
-        page?.evaluate("window.__aioTV&&window.__aioTV.\(call)")
+        web?.evaluateJavaScript("window.__aioTV&&window.__aioTV.\(call)")
     }
 
     private func jsString(_ text: String) -> String {
@@ -393,7 +471,7 @@ final class MainViewController: UIViewController, PressWatcher {
     // MARK: The app's own screens
 
     /**
-     * The app menu's report: the app's state and its logs (the page's errors, the renderer's log, the video
+     * The app menu's report: the app's state and its logs (the page's errors, the video
      * and its sound, the engine's and the player's logs, memory, Top Shelf). The menu shows it, Open the log
      * on a phone serves it, and the page's diagnostics send it with a problem report.
      */
@@ -402,17 +480,15 @@ final class MainViewController: UIViewController, PressWatcher {
         var lines: [String] = [
             "App commit: \(WebApp.appCommit)",
             "App \(Identity.version) · web app \(WebApp.commit)",
-            "Saved data from an earlier version: \(storageHandedOver)", "",
         ]
         if !pageErrors.isEmpty {
             lines.append("Page errors, newest last:")
             lines += pageErrors
             lines.append("")
         }
-        if let page {
-            lines.append("Page: AIOStreams' renderer, \(page.summary)\(cssOff ? "; custom CSS off" : "")")
-            let tail = RendererLog.tail(15)
-            if !tail.isEmpty { lines += ["Renderer log, newest last:"] + tail.map { "  " + $0 } }
+        if let web {
+            let mb = web.webProcessMB, gpu = web.gpuProcessMB
+            lines.append("Page: the web app in WebKit, web process \(mb >= 0 ? "\(mb) MB" : "of unknown size"), graphics process \(gpu >= 0 ? "\(gpu) MB" : "of unknown size")\(cssOff ? "; custom CSS off" : "")")
             lines.append("")
         }
         lines.append("Video: \(stage.summary), \(videoView.isHidden ? "video view hidden" : "video view shown")")
@@ -525,13 +601,28 @@ final class MainViewController: UIViewController, PressWatcher {
             preferredStyle: .alert
         )
         confirm.addAction(UIAlertAction(title: "Reset", style: .destructive) { [weak self] _ in
+            guard let self else { return }
             CustomCSS.off = false
-            self?.restartPage(customCSS: true) {
-                StorageHandover.done()
-                RendererPage.clearSaved()
-                try? SubtitleFontFile.shared.keep(name: nil, base64: nil)
-                TopShelf.publish(["items": [Message]()])
-                EngineStreams.shared.reset()
+            self.storage.clear()
+            try? SubtitleFontFile.shared.keep(name: nil, base64: nil)
+            TopShelf.publish(["items": [Message]()])
+            EngineStreams.shared.reset()
+            self.stopPage()
+            self.cssOff = false
+            self.cssNoticeDue = false
+            EngineLogBook.note("[web] restarting the page after a reset, custom CSS on")
+            // The artwork the app kept goes too, off the main thread, as it deletes files, before the page loads again.
+            DispatchQueue.global(qos: .userInitiated).async {
+                ArtworkCache.reset()
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    // The data, and any theme with it, is gone; the page loads again once WebKit forgot it too.
+                    if let web = self.web {
+                        web.removeAllWebData { [weak self] in self?.startPage() }
+                    } else {
+                        self.startPage()
+                    }
+                }
             }
         })
         confirm.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in
@@ -539,9 +630,6 @@ final class MainViewController: UIViewController, PressWatcher {
         })
         present(confirm, animated: true)
     }
-
-    /// What the page took of an earlier version's copy of its storage at this launch (`tvos-storage-handed-over`).
-    private var storageHandedOver = "none handed over"
 
     /// The page's language as it last said (`tvos-language`), for the app's own screens.
     private var pageLanguage = "en-GB"
@@ -637,7 +725,7 @@ final class MainViewController: UIViewController, PressWatcher {
             repeatInFlight = false
         case "tvos-page-color":
             // A trailer behind the page: the page's background is hidden and its colour drawn here, behind the video
-            // (RendererBridge), as the renderer doesn't apply the page's own hole in it; black again after.
+            // (BridgeScript), as the web view doesn't apply the page's own hole in it; black again after.
             view.backgroundColor = message.text("color").flatMap(Self.pageColor) ?? .black
         case "tvos-search-screen":
             searchScreenMessage(message)
@@ -672,7 +760,7 @@ final class MainViewController: UIViewController, PressWatcher {
         case "player-frame":
             // The page's mini player docked in a preview, or a trailer playing by itself in a card, the hero
             // or a title page: the video in that box, or the whole screen again for none (VideoStage).
-            stage.place(VideoFrame.from(message, pageViewWidth: page?.view.bounds.width ?? view.bounds.width))
+            stage.place(VideoFrame.from(message, pageViewWidth: web?.bounds.width ?? view.bounds.width))
             // A trailer that goes from its box to the whole screen, or back, gets its subtitles picked again.
             player?.framed(message.object("frame") != nil)
         case "app-info":
@@ -704,15 +792,9 @@ final class MainViewController: UIViewController, PressWatcher {
             sendLinks()
         case "exit":
             leaveApp()
-        case "tvos-storage-handed-over":
-            if let error = message.text("error") {
-                // Handed over again at the next launch.
-                storageHandedOver = "failed: \(error.prefix(200))"
-            } else {
-                storageHandedOver = "\(Int(message.number("count") ?? 0)) keys"
-                    + (message.flag("replaced") == true ? ", over the page's own" : "")
-                StorageHandover.done()
-            }
+        case "tvos-storage":
+            // A write, a removal, a clear, or the snapshot the page sends as it starts; kept by origin for the next launch.
+            storage.apply(message)
         case "tvos-update-notice":
             // Settings > About > Update notices, kept for the next launch's notice (`offerUpdate`).
             if let on = message.flag("on") { UserDefaults.standard.set(on, forKey: "update.notice") }
@@ -772,7 +854,7 @@ final class MainViewController: UIViewController, PressWatcher {
                 self?.sendToPage(answer)
             }
         case "voice-search":
-            // Dictation is on the renderer keyboard's microphone; the page doesn't offer its own here.
+            // Dictation is on tvOS's keyboard's microphone; the page doesn't offer its own here.
             sendToPage(["type": "voice-result", "text": NSNull(), "error": "failed"])
         case "web-error":
             let text = message.text("message") ?? ""
@@ -794,7 +876,7 @@ final class MainViewController: UIViewController, PressWatcher {
      * The Search page's keyboard in the page (`SearchScreen`): tvOS's search keyboard embedded over the page for as
      * long as the Search page shows, as Tubi's and Prime Video's are, whichever of its two tvOS draws and whether the
      * page has its sidebar or its top bar. The page hides its own field, lays its results out below the linear keys,
-     * which scroll up with them (`tvos-search-scroll`), or beside the grid's (RendererBridge's search part). The remote
+     * which scroll up with them (`tvos-search-scroll`), or beside the grid's (the bridge's search part). The remote
      * goes between the keys, the results and the page's navigation:
      * - Linear: Down to the results, Up from their top row back, or Back from anywhere in them.
      * - Grid: across from the last column to the results, and back from the results' first.
@@ -806,7 +888,7 @@ final class MainViewController: UIViewController, PressWatcher {
     private var searchScreen: SearchScreen?
     /// The page's message that opened it, to build it again.
     private var searchMessage: Message?
-    /// Where the page's navigation leaves room for the keys (RendererBridge's `searchPlace`), in the page's pixels.
+    /// Where the page's navigation leaves room for the keys (the bridge's `searchPlace`), in the page's pixels.
     private struct SearchPlace: Equatable {
         var left: CGFloat = 0
         var right: CGFloat = 0
@@ -836,9 +918,10 @@ final class MainViewController: UIViewController, PressWatcher {
     }
     private var searchPlace = SearchPlace()
     /**
-     * Has tvOS's focus while the page has the remote on the Search page, in place of the renderer's own (its FocusGrid):
-     * that is a scroll view, and tvOS puts its search keyboard away as focus goes into one, and leaves it where it is
-     * when what has focus doesn't scroll. The page's arrows and swipes come from the app anyway (`steers`).
+     * Has tvOS's focus while the page has the remote on the Search page, so the keys' holder is something focus can
+     * be on (the web view can't hold it): a scroll view, and tvOS puts its search keyboard away as focus goes into one,
+     * and leaves it where it is when what has focus doesn't scroll. The page's arrows and swipes come from the app
+     * anyway (`steers`).
      */
     private let searchHold = FocusHold()
     /// The space the keys were built in is the grid keyboard's, rather than the linear's.
@@ -1058,9 +1141,8 @@ final class MainViewController: UIViewController, PressWatcher {
 
     /*
      * The page's arrows are the app's own, as in the WebKit app: a click on the clickpad's edge, which repeats while
-     * held, and a swipe, whose length says how far focus goes (`RemoteInput`). The renderer's come from tvOS's focus
-     * instead, which goes by the swipe's speed, and quick ones put tvOS in its fast scrolling. While the page has the
-     * remote, tvOS sees neither the arrows nor the swipes.
+     * held, and a swipe, whose length says how far focus goes (`RemoteInput`). While the page has the remote, tvOS
+     * sees neither the arrows, nor the swipes, nor Select and Play/Pause.
      */
     private let input = RemoteInput()
 
@@ -1074,32 +1156,39 @@ final class MainViewController: UIViewController, PressWatcher {
                 guard !self.repeatInFlight else { return }
             }
             self.repeatInFlight = repeated
-            self.callTV("arrow(\(self.jsString(key)),true,\(repeated),\(swipe))")
+            let call = "arrow(\(self.jsString(key)),true,\(repeated),\(swipe))"
+            // The page says when it has taken a repeat, so the next doesn't come before it.
+            if repeated, let web = self.web {
+                self.repeatInFlight = true
+                web.evaluateJavaScript("window.__aioTV&&window.__aioTV.\(call)") { [weak self] in
+                    self?.repeatInFlight = false
+                }
+                return
+            }
+            self.callTV(call)
         }
         input.keyUp = { [weak self] key in
             guard let self else { return }
             self.repeatInFlight = false
             self.callTV("arrow(\(self.jsString(key)),false,false,false)")
         }
+        // Held a second, Play/Pause opens the app's menu; a tap is the page's (`MediaPlayPause`).
+        input.menu = { [weak self] in self?.showAppMenu() }
     }
 
     /// The page hasn't said it is done with a held key's last repeat (`tvos-repeated`).
     private var repeatInFlight = false
 
-    /// The page has tvOS's focus: nothing of the app's or tvOS's (a menu, a keyboard) is over it.
-    private var pageHasRemote: Bool {
-        guard let page, page.started, presentedViewController == nil, searchScreen == nil || !searchKeysActive,
-              let focused = UIFocusSystem.focusSystem(for: page.view)?.focusedItem as? UIView
-        else { return false }
-        return !pageTypes && focused.isDescendant(of: page.view)
-    }
+    /// Nothing of the app's or tvOS's is over the page, and its keys don't have the remote: the presses are the page's.
+    private var pageHasRemote: Bool { web != nil && !isCovered }
 
-    private static func isArrow(_ press: UIPress) -> Bool {
-        [.upArrow, .downArrow, .leftArrow, .rightArrow].contains(press.type)
+    /// The presses the page takes as keys (`RemoteInput.key(for:)`), besides Menu, which is the app's.
+    private static func isPageKey(_ type: UIPress.PressType) -> Bool {
+        [.upArrow, .downArrow, .leftArrow, .rightArrow, .select, .pageUp, .pageDown, .playPause].contains(type)
     }
 
     func steers(_ press: UIPress) -> Bool {
-        guard Self.isArrow(press) else { return false }
+        guard Self.isPageKey(press.type) else { return false }
         // The rest of a press goes where it began, even with something opened over the page since.
         guard press.phase == .began ? pageHasRemote : input.owns(press) else { return false }
         input.press(press)
@@ -1130,24 +1219,6 @@ final class MainViewController: UIViewController, PressWatcher {
         }
         if press.phase == .ended { sendToPage(["type": "back"]) }
         return true
-    }
-
-    /**
-     * While the keys have the remote, tvOS's focus never goes to the renderer's view behind them. In that view, tvOS
-     * moves nothing itself: a move there would be a second arrow beside the app's own (`steers`).
-     */
-    override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
-        if searchScreen != nil, searchKeysActive, let page, let next = context.nextFocusedView,
-           next.isDescendant(of: page.view) {
-            if !context.focusHeading.isEmpty { keysBlocked(context.focusHeading) }
-            return false
-        }
-        if !context.focusHeading.isEmpty, let page, pageHasRemote,
-           context.previouslyFocusedView?.isDescendant(of: page.view) == true,
-           context.nextFocusedView?.isDescendant(of: page.view) == true {
-            return false
-        }
-        return super.shouldUpdateFocus(in: context)
     }
 
     // MARK: Search page messages
@@ -1267,18 +1338,13 @@ final class MainViewController: UIViewController, PressWatcher {
     private func reopenSearchScreen(turn: Int, veiled: Bool, after wait: TimeInterval) {
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
             guard let self, self.searchTurn == turn, self.searchScreen == nil, let message = self.searchMessage else { return }
-            // Something else is being typed.
-            guard self.presentedViewController == nil, !self.pageTypes else {
+            // Something else is being typed: tvOS's keyboard over the page is a presented view controller.
+            guard self.presentedViewController == nil else {
                 return self.reopenSearchScreen(turn: turn, veiled: veiled, after: 0.25)
             }
             // Not seen until the page has the remote back (`searchLaidOut`), as what has it may lie over them.
             self.openSearchScreen(message, text: self.searchNextText, veiled: veiled || self.searchOwner != nil)
         }
-    }
-
-    /// The renderer's own full-screen keyboard types into a field in its view.
-    private var pageTypes: Bool {
-        page?.view.subviews.contains { $0 is UITextField && $0.isFirstResponder } == true
     }
 
     /// Another field than the keys' starts or stops being typed in, over the Search page (`SearchScreen.stepAside`).
@@ -1301,7 +1367,7 @@ final class MainViewController: UIViewController, PressWatcher {
     }
 
     private func openSearchScreen(_ message: Message, text: String, veiled: Bool) {
-        guard presentedViewController == nil, let page else { return }
+        guard presentedViewController == nil, web != nil else { return }
         input.interrupt()
         releasePagePresses()
         searchMessage = message
@@ -1325,7 +1391,7 @@ final class MainViewController: UIViewController, PressWatcher {
         SearchScreen.showHosts()
         screen.unseen {
             addChild(screen.controller)
-            view.insertSubview(screen.controller.view, aboveSubview: page.view)
+            if let web { view.insertSubview(screen.controller.view, aboveSubview: web) }
             // In the page's view tree by now, which tells tvOS's keyboard views from the page's.
             if veiled { screen.veilKeys() }
             screen.controller.didMove(toParent: self)
@@ -1374,12 +1440,12 @@ final class MainViewController: UIViewController, PressWatcher {
         searchScreen.setKeys(shown: !covered, up: up, animated: up == searchScreen.keysUp)
         guard searchKeysActive else { return }
         searchKeysActive = false
-        // In the renderer's view, so that what's asked of the page's focus (`pageHasRemote`) holds for it, and its presses
-        // go the page's way.
-        if let page, searchHold.superview !== page.view {
-            searchHold.frame = page.view.bounds
+        // Over the web view, so tvOS has somewhere to put focus while the page has the remote; the presses
+        // reach the page through the window (`steers`), not through it.
+        if searchHold.superview !== view {
+            searchHold.frame = view.bounds
             searchHold.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            page.view.addSubview(searchHold)
+            view.addSubview(searchHold)
         }
         searchHold.holds = true
         keysPlayPause?.invalidate()
@@ -1502,7 +1568,7 @@ final class MainViewController: UIViewController, PressWatcher {
         }
     }
 
-    /// The keys can't be fitted to the page: its own field until Search is left, which opens the renderer's keyboard on OK.
+    /// The keys can't be fitted to the page: its own field until Search is left.
     private func giveUpKeys() {
         closeSearchScreen()
         callTV("searchKeysGone()")
@@ -1531,26 +1597,9 @@ final class MainViewController: UIViewController, PressWatcher {
         screen.controller.view.removeFromSuperview()
         screen.controller.removeFromParent()
         focusPage()
-        keepPageFocus()
         #if DEBUG
         logFocus()
         #endif
-    }
-
-    /**
-     * The remote works in the page only while tvOS's focus is in its view (`pageHasRemote`). After the keys went, tvOS is
-     * asked for it by name should it have ended up on nothing, as `setNeedsFocusUpdate` does nothing from there.
-     */
-    private func keepPageFocus(tries: Int = 0) {
-        guard searchScreen == nil, presentedViewController == nil, let page, page.started else { return }
-        let system = UIFocusSystem.focusSystem(for: view)
-        if let system, system.focusedItem == nil {
-            NSLog("[search] focus was on nothing after the keys went: asked for the page, %d", tries)
-            system.requestFocusUpdate(to: page.view)
-            system.updateFocusIfNeeded()
-        }
-        guard tries < 20 else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.keepPageFocus(tries: tries + 1) }
     }
 
     #if DEBUG
@@ -1587,7 +1636,7 @@ final class MainViewController: UIViewController, PressWatcher {
 
     /**
      * A searchable list's field (a picker's search box): tvOS's full-screen keyboard, typing into the field as it goes,
-     * as the renderer's own keyboard can't be opened from the page there (RendererBridge, `tvos-keyboard`).
+     * as tvOS's full-screen keyboard can't be opened from the page there (`tvos-keyboard`).
      */
     private func showListKeyboard(_ message: Message) {
         guard presentedViewController == nil else { return }
@@ -1659,8 +1708,6 @@ final class MainViewController: UIViewController, PressWatcher {
         input.interrupt()
         input.forgetPresses()
         releasePagePresses()
-        holdingPlayPause?.invalidate()
-        holdingPlayPause = nil
         pip?.appWillResignActive()
         // The video plays on under what tvOS draws over the app: Control Center, Siri. It pauses as the app
         // goes to the background instead, which Control Center and Siri don't send it to (`appDidEnterBackground`).

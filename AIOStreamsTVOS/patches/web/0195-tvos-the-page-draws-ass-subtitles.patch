@@ -94,8 +94,9 @@ index 0000000..be9b343
 +const LONGEST_HELD_MS = 2000;
 +
 +/**
-+ * ASS and SSA drawn by the renderer's own libass, on a canvas over the app's video, as upstream's Apple app
-+ * draws them: ahead of the video, on the graphics chip and at the video's own frames (AIOStreamsTVOS).
++ * ASS and SSA drawn by the page's own libass, on a canvas over the app's video: ahead of the video, at the video's
++ * own frames (AIOStreamsTVOS). Only where the page has a libass context — the renderer's — which no browser gives a
++ * canvas, so in this build the app draws them.
 + *
 + * The app reads the lines with the video and says when the page is to draw them (`player-ass`), as it knows
 + * where the picture is. It draws them itself where the page can't: in the mini player, for one.

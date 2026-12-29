@@ -132,7 +132,7 @@ jobs:
       - name: Check the pins
         run: python3 ../scripts/pins.py --check
 
-      # The script the renderer runs before the page: one syntax error in it stops all of it.
+      # The script WebKit runs before the page's own: one syntax error in it stops all of it.
       - name: Check the bridge script compiles
         run: node scripts/check-bridge.mjs
 
@@ -167,9 +167,6 @@ jobs:
           fi
           export PATH="$HOME/.cargo/bin:$PATH"
           bash scripts/build-engine.sh
-
-      - name: Fetch the renderer
-        run: bash scripts/fetch-renderer.sh
 
       - name: Generate the Xcode project
         run: |

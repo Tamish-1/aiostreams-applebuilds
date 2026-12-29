@@ -77,7 +77,7 @@ echo "Web app's Android release: ${android_version:-unknown}"
 out="$here/WebBuild"
 rm -rf "$out"
 cp -R "$src/packages/web/dist-standalone" "$out"
-# The app's Casual and Cursive subtitle fonts, which the page's previews draw with (RendererBridge.swift).
+# The app's Casual and Cursive subtitle fonts, which the page's previews draw with (BridgeScript.swift).
 mkdir -p "$out/app-fonts"
 cp "$here"/App/Fonts/*.ttf "$out/app-fonts/"
 git -C "$src" rev-parse HEAD > "$out/aiostreams-commit.txt" 2>/dev/null || true

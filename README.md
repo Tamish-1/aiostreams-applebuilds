@@ -25,7 +25,7 @@ It follows the design of the official Android and desktop apps, which are a web 
 
 - The page is AIOStreams' own web app (`packages/web`, standalone build). It draws every screen and the player's controls.
 - The page talks to the app through `window.aiostreamsApp`, the same bridge (protocol 2) the Android and desktop apps use. The page itself is almost unchanged: `web/ios-host.patch` adds one small host (`platform: 'ios'`) so the page knows it's on iOS.
-- The video is drawn by AetherEngine beneath a transparent `WKWebView`. AetherEngine replaces mpv and ExoPlayer and brings FFmpeg demuxing, VideoToolbox and dav1d decoding, HDR10, HDR10+, Dolby Vision and HLG, and Atmos.
+- The video is drawn by AetherEngine beneath the page, which the app draws with [AIOStreams' renderer](https://github.com/AIOStreams/renderer) (`scripts/fetch-renderer.sh`), as upstream's Apple app does, rather than a web view. AetherEngine replaces mpv and ExoPlayer and brings FFmpeg demuxing, VideoToolbox and dav1d decoding, HDR10, HDR10+, Dolby Vision and HLG, and Atmos.
 - Torrents and usenet releases stream through AIOStreams' own engine inside the app. iOS closes a suspended app's connections, so the engine stops 15 seconds after the app leaves the screen with nothing playing on, and starts again once it's back, with the video where it was.
 - Finished downloads are in the Files app, under On My iPhone → AIOStreams, and in Finder: the app's Documents folder, which holds nothing else and is kept out of backups. Those from before are moved there the first time the app opens. One deleted or moved in Files shows as failed in the app, and Retry fetches it again, or finds it put back.
 - Torrents and usenet releases download through the engine inside the app, so only while the app runs: on screen, or off it under iOS's progress card (iOS 26 and later). Otherwise they wait, and go on from where they were once the app is back. Stop on the card pauses one rather than cancelling it, as iOS doesn't tell Stop from its own ending of a card.
@@ -37,7 +37,7 @@ It follows the design of the official Android and desktop apps, which are a web 
 
 ```
 ┌──────────────────────────────┐
-│ WKWebView (transparent)      │  aiostreams://localhost/  ← bundled web app
+│ AIOStreams' renderer         │  aiostreams://localhost/  ← bundled web app
 │   window.aiostreamsApp  ⇅    │  JSON messages: player-load, player-state, …
 ├──────────────────────────────┤
 │ SubtitleOverlayView          │  engine.subtitleCues @ clock.sourceTime
@@ -100,7 +100,7 @@ To run it from Xcode instead, run `scripts/build-web.sh`, then `xcodegen generat
 
 ## Apple TV
 
-The Apple TV app is mickey2266's [AIOStreamsTVOS](https://github.com/mickey2266/AIOStreamsTVOS), in `AIOStreamsTVOS/`: the AIOStreams web app on tvOS, with its own patches (`AIOStreamsTVOS/patches/web`), and AetherEngine. Its README explains how it works. `Shared/` holds the Swift files both apps are built with; anything put there goes into both. `native/engine` is the torrent and usenet engine of both, built for each by `scripts/build-engine.sh`. The `Build IPA` workflow builds it as `AIOStreams-tvOS.ipa`, as the same version as the iPhone app, under this repository's bundle identifier (`io.github.aiostreams-ios.tv`), so the earlier Apple TV app updates in place to it.
+The Apple TV app is mickey2266's [AIOStreamsTVOS](https://github.com/mickey2266/AIOStreamsTVOS), in `AIOStreamsTVOS/`: the AIOStreams web app on tvOS, with its own patches (`AIOStreamsTVOS/patches/web`), and AetherEngine. The page draws in a transparent `WKWebView` there rather than through the renderer the iPhone and iPad app uses. Its README explains how it works. `Shared/` holds the Swift files both apps are built with; anything put there goes into both. `native/engine` is the torrent and usenet engine of both, built for each by `scripts/build-engine.sh`. The `Build IPA` workflow builds it as `AIOStreams-tvOS.ipa`, as the same version as the iPhone app, under this repository's bundle identifier (`io.github.aiostreams-ios.tv`), so the earlier Apple TV app updates in place to it.
 
 ## Not done yet
 
@@ -115,7 +115,7 @@ The Apple TV app is mickey2266's [AIOStreamsTVOS](https://github.com/mickey2266/
 | `WEB_COMMIT` | Check that `web/ios-host.patch` and every patch in `AIOStreamsTVOS/patches/web` still apply with `git apply`; redo those that don't. |
 | `ENGINE_TAG`, `ENGINE_COMMIT` | `native/engine/patches` has to apply. `native/engine/Cargo.lock` holds the engine's version too, so a build stops at it once `scripts/build-engine.sh` has checked the new release out: run `cargo update -p host` in `native/engine`, then `python3 scripts/engine-licences.py` for the licence list, and commit both. |
 | `AETHER_COMMIT` | Note what it brings in `AIOStreamsTVOS/Packages/AetherHost/Package.swift`. |
-| `RENDERER_REPO`, `RENDERER_RELEASE`, `RENDERER_SHA256` | The hash is `renderer-apple.zip`'s in the release's `SHA256SUMS`. |
+| `RENDERER_REPO`, `RENDERER_RELEASE`, `RENDERER_SHA256` | The hash is `renderer-apple.zip`'s in the release's `SHA256SUMS`. The iPhone and iPad app draws the page with the renderer; the Apple TV app doesn't (see below). |
 
 ## Optional AetherEngine components
 

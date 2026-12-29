@@ -9,8 +9,9 @@ import UIKit
  * second, Play/Pause opens the app's own menu instead. Follows the working
  * aiostreams-tvos project's RootViewController.
  *
- * With AIOStreams/renderer it is given the arrows and swipes alone (`MainViewController.steers`): the other
- * buttons go to the page through the renderer's view.
+ * It is given the arrows and swipes, and Select, Page Up/Up Down and Play/Pause (`MainViewController.steers`);
+ * Menu goes to the page through `MainViewController` itself, and Menu over the Search page's keys through the window.
+ * Play/Pause held for a second is the app's own menu (`menu`, from a timer here); a tap is the page's.
  */
 final class RemoteInput {
     /// `swipe` marks an arrow a swipe on the clickpad sent, rather than a click on its edge, so the page can

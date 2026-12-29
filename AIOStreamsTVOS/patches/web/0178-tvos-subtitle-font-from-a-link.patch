@@ -147,7 +147,8 @@ index 0000000..663d189
 +
 +/*
 + * The Apple TV app's subtitle font, from a link, as tvOS has no files to pick from (AIOStreamsTVOS). The
-+ * page downloads it, as the renderer holds its requests to no CORS, and keeps it as a picked file is.
++ * page asks the app to download it (`/font?u=<address>` in the page's own scheme): the page's fetch of
++ * another host's file is held to its CORS, and most hosts don't send any. Kept as a picked file is.
 + *
 + * tvOS may empty Caches, where both the app's copy and the page's are, as it gives an app nowhere else for
 + * files. The page's settings are kept apart from them, so the link is too, and the font comes back by it.
@@ -163,9 +164,15 @@ index 0000000..663d189
 +  return head === 'OTTO' ? 'otf' : null;
 +}
 +
++/** Through the app, which holds its requests to no CORS; the address itself anywhere else. */
++const appFontAddress = (address: string) =>
++  location.protocol === 'aiostv:'
++    ? location.protocol + '//' + location.host + '/font?u=' + encodeURIComponent(address)
++    : address;
++
 +/** The font at an address, or null for anything else there. */
 +async function download(address: string): Promise<File | null> {
-+  const data = await fetch(address)
++  const data = await fetch(appFontAddress(address))
 +    .then((res) => (res.ok ? res.arrayBuffer() : null))
 +    .catch(() => null);
 +  const kind = data && data.byteLength <= MAX_BYTES && kindOf(data);

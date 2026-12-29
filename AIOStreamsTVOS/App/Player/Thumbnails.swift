@@ -8,7 +8,7 @@ import QuartzCore
  * Seek-bar thumbnails, answering the page's `player-thumbnail` asks as
  * AIOStreams' desktop and Android apps do: a keyframe's picture for the
  * position, the newest ask wins, the picture in `showingMs` isn't sent again,
- * and each picture is a JPEG sent to the page as a `data:` address, as the renderer serves nothing
+ * and each picture is a JPEG sent to the page as a `data:` address, as the page itself serves nothing
  * under the page's own address but the web build.
  *
  * Where the player already holds the position, the engine makes the picture

@@ -16,7 +16,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         // socket2, which don't set it, and Rust's runtime only ignores the signal for a program's own
         // main, not a library linked into an app. Ignored, such a write fails with EPIPE instead.
         signal(SIGPIPE, SIG_IGN)
-        // The last run's crash, before the page starts and the renderer's log moves on.
+        // The last run's crash, before the page starts.
         Crashes.start()
         // Declared, not activated: the player activates it per video, so the HDMI route opens at full width.
         AudioOutput.declare()

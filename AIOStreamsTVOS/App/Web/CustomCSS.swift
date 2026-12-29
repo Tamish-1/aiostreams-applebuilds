@@ -3,8 +3,9 @@ import Foundation
 /**
  * Custom CSS off, by the web app's own `?safe`: every theme, community CSS item and the server's CSS. The app menu's
  * Reload without custom CSS is for the visit alone, as in the official app (MainViewController). What's kept here is
- * for a theme that ends the app as the page starts, as the renderer runs in the app's process: the launch after starts
- * without it, and so do the next ones, until the app menu's Reload with custom CSS or a reset of the app's data.
+ * for a theme that ends the app as the page starts, as the web page's process can be ended before the app ever got a
+ * word in: the launch after starts without it, and so do the next ones, until the app menu's Reload with custom CSS
+ * or a reset of the app's data.
  */
 enum CustomCSS {
     private static let offKey = "css.off", startingKey = "css.pageStarting"

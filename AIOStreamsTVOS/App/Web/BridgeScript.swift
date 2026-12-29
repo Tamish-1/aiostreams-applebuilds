@@ -1,41 +1,36 @@
 import Foundation
 
 /**
- * The bridge between the page in AIOStreams' renderer and the app: `window.aiostreamsApp`, protocol 2,
- * with the Apple TV app's facts (its player, torrents and usenet, the clock, the device), and
- * `renderer: { active: true }`, which has the page lay itself out for the renderer's keyboard.
+ * The script WebKit runs at document start, in the main frame, before the
+ * page's own (AIOWebView, the `aiostv` scheme). It gives the page
+ * `window.aiostreamsApp`, the bridge AIOStreams' Android app gives it
+ * (protocol 2), so the web app lays itself out for a TV and plays through
+ * this app's player.
  *
- * Page to app: the renderer's port, `window.aiostreamsRendererPort.postMessage(json)`. App to page: the
- * port's messages, each a message for the page, or `{"__aioEval": script}`, which the app runs in the
- * page (`RendererPage.evaluate`).
+ * Page to app: `webkit.messageHandlers.aiostreamsNative.postMessage(json)`. App to page:
+ * `window.__aioReceive(message)`, which the app runs by evaluating it in the page.
  *
- * Beside the facts it hands an earlier version's copy of the page's storage over (StorageHandover), and keeps the
- * update notice setting, the player's picture-in-picture button and `hello`, as the WebKit builds' bridge did.
+ * Beside the facts it puts the app's copy of the page's storage back (WebStorage),
+ * keeps the update notice setting, the player's picture-in-picture button, `hello`
+ * and `__aioTV`, the remote's extras, as the WebKit builds' bridge had it.
  */
-enum RendererBridge {
-    /// The address the page believes it was loaded from: the renderer reads anything under it from the web build.
-    static let address = "https://aiostreams.localhost/index.html"
-    /// The same with custom CSS off for the visit: the web app reads `?safe` as it starts (CustomCSS).
-    static let addressWithoutCSS = address + "?safe"
-    /// The name on `window` of the renderer's port to the app.
-    static let port = "aiostreamsRendererPort"
-    /// The page's origin, which earlier versions kept their copy of its storage under (StorageHandover).
-    static let origin = "https://aiostreams.localhost"
+enum BridgeScript {
+    /// The page's origin, under which the app keeps its copy of the page's storage.
+    static let origin = "aiostv://localhost"
 
     /// `subtitleFont` is whether the app still has the font it was given, which tvOS may have cleared (patches/web/0178).
-    /// `handover` is an earlier version's copy of localStorage, where one is left to hand over.
+    /// `storage` is the app's copy of localStorage by origin, as JSON; `load` the page load whose writes it takes (WebStorage's `begin`), sent with each.
     static func make(version: String, device: String, deviceId: String, hours24: Bool,
-                     subtitleFont: Bool, handover: StorageHandover.Copy?) -> String {
+                     subtitleFont: Bool, storage: String, load: String) -> String {
         template
-            .replacingOccurrences(of: "__PORT__", with: literal(port))
             .replacingOccurrences(of: "__VERSION__", with: literal(version))
             .replacingOccurrences(of: "__DEVICE__", with: literal(device))
             .replacingOccurrences(of: "__DEVICE_ID__", with: literal(deviceId))
             .replacingOccurrences(of: "__HOURS24__", with: hours24 ? "true" : "false")
             .replacingOccurrences(of: "__SUBTITLE_FONT__", with: subtitleFont ? "true" : "false")
-            .replacingOccurrences(of: "__HANDOVER_REPLACES__", with: handover?.replaces == true ? "true" : "false")
+            .replacingOccurrences(of: "__STORAGE_LOAD__", with: literal(load))
             // Last, as the copy can hold any of the names above.
-            .replacingOccurrences(of: "__HANDOVER__", with: handover?.json ?? "null")
+            .replacingOccurrences(of: "__STORAGE__", with: storage)
     }
 
     private static func literal(_ text: String) -> String {
@@ -44,17 +39,36 @@ enum RendererBridge {
 
     private static let template = #"""
 (function () {
-  if (window.aiostreamsApp) return;
-  var port = window[__PORT__];
-  if (!port) return;
+  if (window.top !== window || window.aiostreamsApp) return;
+  var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.aiostreamsNative;
+  if (!handler) return;
   var listeners = new Set();
   function post(message) {
     try {
-      port.postMessage(JSON.stringify(message));
+      handler.postMessage(JSON.stringify(message));
     } catch (error) {
       console.error(error);
     }
   }
+
+  /*
+   * Artwork otherwise goes through workers that shrink it on OffscreenCanvas
+   * and hand back blob URLs, which tvOS's WebKit shows as broken images.
+   * Without OffscreenCanvas the page loads each picture as a plain <img>.
+   */
+  try {
+    delete window.OffscreenCanvas;
+  } catch (error) {}
+  /*
+   * The page asks for artwork at devicePixelRatio times its size, and tvOS
+   * reports 2 on a 4K TV, so each backdrop comes as a 3840-wide picture,
+   * 33 MB once decoded. A page of rows and backdrops then runs WebKit's
+   * process out of memory while browsing. At 1 it takes the 1080p sizes, a
+   * quarter of the memory; tvOS's own apps draw artwork at that size too.
+   */
+  try {
+    Object.defineProperty(window, 'devicePixelRatio', { get: function () { return 1; }, configurable: true });
+  } catch (error) {}
 
   /*
    * A `player-frame` is in the page's pixels: the page's width in the same measure goes with it, and the
@@ -86,7 +100,10 @@ enum RendererBridge {
     post(message);
   }
 
-  // The app's messages for the page.
+  /*
+   * The app's messages for the page, run by the app as
+   * `window.__aioReceive(message)` (AIOWebView's evaluate JavaScript).
+   */
   Object.defineProperty(window, '__aioReceive', {
     value: function (message) {
       if (message && message.type === 'back') backAt = performance.now();
@@ -100,47 +117,62 @@ enum RendererBridge {
     },
   });
 
-  port.addEventListener('message', function (event) {
-    var message;
-    try {
-      message = JSON.parse(event.data);
-    } catch (error) {
-      return;
-    }
-    // A call into the page from the app (`RendererPage.evaluate`).
-    if (message && typeof message.__aioEval === 'string') {
-      try {
-        (0, eval)(message.__aioEval);
-      } catch (error) {
-        console.error(error);
-      }
-      return;
-    }
-    window.__aioReceive(message);
-  });
-
   /*
-   * localStorage as an earlier version of the app kept it, put into the page's once. Every value is set, the page's
-   * own where that stays, so that the renderer saves, and with that makes its own copy. It gathers writes for half a
-   * second, so by the message it has saved, and the app lets go of the old copy.
+   * tvOS can drop a web view's stored data between launches, and with it the
+   * page's sign-in. The app keeps a copy of localStorage (by origin, WebStorage), puts
+   * back what is missing as the page starts, and hears of every change.
    */
   try {
-    var handed = __HANDOVER__;
-    if (handed) {
-      var replaces = __HANDOVER_REPLACES__;
-      var count = 0;
-      Object.keys(handed).forEach(function (key) {
-        var own = replaces ? null : localStorage.getItem(key);
-        localStorage.setItem(key, own === null ? handed[key] : own);
-        if (own === null) count++;
+    var saved = __STORAGE__ && __STORAGE__[location.origin];
+    if (saved && typeof saved === 'object') {
+      Object.keys(saved).forEach(function (key) {
+        if (typeof saved[key] === 'string' && localStorage.getItem(key) === null) localStorage.setItem(key, saved[key]);
       });
-      setTimeout(function () {
-        post({ type: 'tvos-storage-handed-over', count: count, replaced: replaces });
-      }, 2000);
     }
-  } catch (error) {
-    post({ type: 'tvos-storage-handed-over', error: String(error) });
-  }
+  } catch (error) {}
+  try {
+    var storeProto = Storage.prototype;
+    var setItem = storeProto.setItem, removeItem = storeProto.removeItem, clear = storeProto.clear;
+    var local = function (store) {
+      try {
+        return store === window.localStorage;
+      } catch (error) {
+        return false;
+      }
+    };
+    var origin = location.origin;
+    // This load's id, without which the app takes none of these: through a reset of the app's data, the
+    // page it replaces still writes until the new one loads.
+    var storageLoad = __STORAGE_LOAD__;
+    storeProto.setItem = function (key, value) {
+      setItem.call(this, key, value);
+      if (local(this)) send({ type: 'tvos-storage', origin: origin, load: storageLoad, key: String(key), value: String(value) });
+    };
+    storeProto.removeItem = function (key) {
+      removeItem.call(this, key);
+      if (local(this)) send({ type: 'tvos-storage', origin: origin, load: storageLoad, key: String(key), value: null });
+    };
+    storeProto.clear = function () {
+      clear.call(this);
+      if (local(this)) send({ type: 'tvos-storage', origin: origin, load: storageLoad, clear: true });
+    };
+    // Once the page has started, all it holds, which brings the app's copy up to it (WebStorage's
+    // `snapshot`): a value the copy had no room for as it was written, or pushed out for another, gets
+    // its chance again, rather than waiting for the page to write that key again.
+    var snapshot = function () {
+      try {
+        var all = {};
+        for (var i = 0; i < localStorage.length; i++) {
+          var key = localStorage.key(i);
+          if (key === null) continue;
+          var value = localStorage.getItem(key);
+          if (value !== null) all[key] = value;
+        }
+        send({ type: 'tvos-storage', origin: origin, load: storageLoad, snapshot: all });
+      } catch (error) {}
+    };
+    addEventListener('load', function () { setTimeout(snapshot, 5000); }, { once: true });
+  } catch (error) {}
 
   var UPDATE_NOTICE = 'aiostreams-web-app-update-notice';
   var toldNotice = null;
@@ -182,8 +214,6 @@ enum RendererBridge {
     appleTv: true,
     // The subtitle font it was given is still there: tvOS may clear Caches, and the page then gives it again.
     subtitleFont: __SUBTITLE_FONT__,
-    // Shown by AIOStreams' renderer: the page opens the renderer's keyboard on OK.
-    renderer: { active: true, choice: false },
     player: {
       features: [
         'audio',
@@ -221,6 +251,463 @@ enum RendererBridge {
       };
     },
   });
+
+  /*
+   * The page's artwork workers shrink each picture on OffscreenCanvas and hand back blob URLs, but this
+   * WebKit shows none under the page (the OffscreenCanvas is gone above), so a picture is an <img> at the
+   * address the page made for it: one in six the app couldn't fetch once, and each a full-size original
+   * where its server resizes only hosts it knows. Every picture instead loads from the app's
+   * `/fit/<width>?u=<address>` (ImageFit.swift), which passes one already no wider as it is and decodes a
+   * wider one at the smaller size, so the page never holds the original. Set on any `<img>`, however the
+   * page sets its address. Only as the app's own page, whose scheme handler answers `/fit/`.
+   */
+  var FIT_IMAGES = true;
+  try {
+    if (FIT_IMAGES && location.protocol === 'aiostv:') {
+      var fitPrefix = location.protocol + '//' + location.host + '/fit/';
+      var fitted = function (value) {
+        if (typeof value !== 'string' || !/^https?:\/\//i.test(value)) return value;
+        try {
+          var address = new URL(value);
+          var width = parseInt(address.searchParams.get('maxWidth') || address.searchParams.get('fillWidth') || '', 10);
+          // One whose address names no width comes through the app too, kept as it is (`full`), so
+          // the artwork cache the app keeps (ArtworkCache.swift) holds every picture.
+          return fitPrefix + (width > 0 ? width : 'full') + '?u=' + encodeURIComponent(value);
+        } catch (error) {
+          return value;
+        }
+      };
+      var imgSrc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+      if (imgSrc && imgSrc.set) {
+        Object.defineProperty(HTMLImageElement.prototype, 'src', {
+          get: imgSrc.get,
+          set: function (value) {
+            imgSrc.set.call(this, fitted(value));
+          },
+          enumerable: imgSrc.enumerable,
+          configurable: true,
+        });
+      }
+      var setAttribute = Element.prototype.setAttribute;
+      Element.prototype.setAttribute = function (name, value) {
+        if (this instanceof HTMLImageElement && String(name).toLowerCase() === 'src') value = fitted(value);
+        return setAttribute.call(this, name, value);
+      };
+      /*
+       * A picture the app couldn't fetch (one in six once, "Could not connect to the server") is
+       * loaded from its own address instead, as the page would have, rather than left missing.
+       * Set past the rewrite above, so it isn't sent to the app again. The error stops here, on
+       * the way down to the picture: React listens on the `<img>` itself, and the hero's and a
+       * title page's logos took the app's miss as their own failure (`onError`) and showed the
+       * title's name instead, before the original had a chance. A miss on the original reaches
+       * the page as before.
+       */
+      document.addEventListener(
+        'error',
+        function (e) {
+          var img = e.target;
+          if (!(img instanceof HTMLImageElement)) return;
+          var at = img.getAttribute('src') || '';
+          if (at.indexOf(fitPrefix) !== 0) return;
+          try {
+            var original = new URL(at).searchParams.get('u');
+            if (original) {
+              e.stopPropagation();
+              setAttribute.call(img, 'src', original);
+            }
+          } catch (error) {}
+        },
+        true
+      );
+      /*
+       * A fetch the page makes for a picture asks the picture's own address: saving artwork for the
+       * browser's cache, or reading it to draw the artwork background's wash. The page can't read another
+       * host's it (its CORS), so image-taking fetches go through the app too, at the width the address
+       * asks for or kept as they are: same-origin, and the app reads it as anything it can reach.
+       */
+      var pageFetch = window.fetch;
+      if (typeof pageFetch === 'function') {
+        window.fetch = function (input, init) {
+          try {
+            var url = typeof input === 'string' ? input : (input && input.url) || '';
+            var accept = '';
+            var headers = init && init.headers;
+            if (headers) {
+              if (typeof headers.get === 'function') accept = headers.get('accept') || headers.get('Accept') || '';
+              else if (Array.isArray(headers)) {
+                for (var i = 0; i < headers.length; i++) {
+                  if (String(headers[i][0]).toLowerCase() === 'accept') { accept = String(headers[i][1]); break; }
+                }
+              } else if (typeof headers === 'object') {
+                accept = headers.Accept || headers.accept || '';
+              }
+            }
+            if (/^https?:\/\//i.test(url) && /image\//i.test(accept)) {
+              return pageFetch.call(this, fitted(url), init);
+            }
+          } catch (error) {}
+          return pageFetch.apply(this, arguments);
+        };
+      }
+      /*
+       * The page's "Blur episodes you haven't started" blurs a spoiler's picture with
+       * `filter: blur(12px)` (upstream's styles.css, `html[data-blur-spoilers]`), which WebKit draws
+       * into a surface of its own at 2x, one per card. Instead, while the page would blur a picture,
+       * it loads the app's blurred copy (`&blur=`, ImageFit.swift), a third as wide, and the page's
+       * filter comes off that copy alone. When the blur would come off (focus on the card, or the
+       * episode started or watched), the sharp copy is put back; until it arrives the blurred one
+       * shows, and a sharp one that should be blurred keeps the page's filter until it's swapped, so
+       * nothing shows unblurred that the page would blur. SPOILER_ART is upstream's selector for the
+       * pictures it blurs.
+       */
+      const SPOILER_BLUR = 12;
+      const SPOILER_ART =
+        "html[data-blur-spoilers] :is([data-ui='episode-card'],[data-ui='episode-list-item']," +
+        "[data-ui='player-episode'],[data-row='next-up'] [data-ui='wide-card']," +
+        "[data-row='upcoming'] [data-ui='wide-card'],[data-row='resume'] [data-ui='wide-card']," +
+        "[data-ui='calendar-entry'][data-episode]," +
+        "[data-ui='calendar-day']:not(:hover,:focus-within) [data-ui='calendar-day-art'][data-episode])" +
+        ":not([data-watched],[data-in-progress],[data-current],:hover,:focus-within,[data-menu-open]>*) " +
+        "[data-ui='artwork']";
+      const BLURRED_COPY = '&blur=';
+      // A WebKit that can't read the selector leaves the page's own blur as it is.
+      document.documentElement.matches(SPOILER_ART);
+      const spoilerStyle = document.createElement('style');
+      // Inside `:where()`, so a theme's own `!important` filter on spoiler art (a greyscale, say) wins
+      // and is drawn on the blurred copy; upstream's blur, with none, still comes off it.
+      spoilerStyle.textContent =
+        ":where(html[data-blur-spoilers] img[data-ui='artwork'][src^='" + fitPrefix + "'][src*='" + BLURRED_COPY +
+        "']){filter:none!important}";
+      (document.head || document.documentElement).appendChild(spoilerStyle);
+      // In the copy's own pixels, which the page asks for at its ratio: 1.5 on a 1280-wide page.
+      const spoilerRadius = () => Math.round(SPOILER_BLUR * Math.min(2, screen.width / innerWidth || 1));
+      let spoilersSeen = false;
+      let spoilerFrame = 0;
+      const matchSpoilers = () => {
+        spoilerFrame = 0;
+        const on = document.documentElement.hasAttribute('data-blur-spoilers');
+        // Nothing to do until the setting has been on once: then copies may be left to put back.
+        if (!on && !spoilersSeen) return;
+        spoilersSeen = true;
+        const radius = spoilerRadius();
+        for (const img of document.querySelectorAll("img[data-ui='artwork']")) {
+          const at = img.getAttribute('src');
+          if (!at || !at.startsWith(fitPrefix)) continue;
+          const blurred = at.includes(BLURRED_COPY);
+          const blur = on && img.matches(SPOILER_ART);
+          if (blur === blurred) continue;
+          // As text, so the sharp copy's address is the page's own again, which WebKit has cached.
+          setAttribute.call(img, 'src', blur ? at + BLURRED_COPY + radius : at.replace(/&blur=[^&]*/, ''));
+        }
+      };
+      const soonSpoilers = () => {
+        if (!spoilerFrame) spoilerFrame = requestAnimationFrame(matchSpoilers);
+      };
+      // Focus takes a card's blur off with no change to the page's markup.
+      document.addEventListener('focusin', soonSpoilers, true);
+      document.addEventListener('focusout', soonSpoilers, true);
+      new MutationObserver(soonSpoilers).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['src', 'data-blur-spoilers', 'data-watched', 'data-in-progress', 'data-current', 'data-menu-open'],
+        childList: true,
+        subtree: true,
+      });
+    }
+  } catch (error) {}
+
+  /*
+   * The page keeps every card it has shown mounted, and WebKit keeps each
+   * mounted <img>'s decoded picture, so a long scroll through a catalog
+   * fills WebKit's process until tvOS ends it ("ran out of memory"). A
+   * picture far from the screen (cards' artwork, backdrops, logos)
+   * has its picture swapped for a blank one, which lets WebKit drop the
+   * decoded copy, and gets it back as it nears the screen again, from
+   * WebKit's cache. A swap React made since is left alone. Measured on
+   * scroll and keys, at most four times a second, and once after they stop.
+   *
+   * Released past three screens and back within two: a picture put back
+   * within one was still being decoded as a scroll reached it, which judders.
+   * When tvOS warns of low memory, `trim` (the app calls it, `__aioTV.trim`)
+   * lets go of all but a little past where pictures come back, so the next
+   * sweep doesn't restore them at once.
+   *
+   * Every picture is swept, not only the cards': a backdrop is the biggest
+   * one there is. A page the page keeps but doesn't draw (the home page under
+   * every other, or the whole page under the player) is inert and skipped by
+   * layout; its pictures are let go of wherever they sit, and come back when
+   * it's drawn again, as the inert attribute comes off.
+   */
+  var BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  var RELEASE_SCREENS = 3;
+  var RESTORE_SCREENS = 2;
+  var TRIM_SCREENS = 2.25;
+  var SWEEP_EVERY = 250;
+  var released = new WeakMap();
+  var away = function (rect, size, start, end) {
+    return Math.max(0, rect[start] - size, -rect[end]) / size;
+  };
+  var sweep = function (releaseAt) {
+    releaseAt = releaseAt === undefined ? RELEASE_SCREENS : releaseAt;
+    var w = window.innerWidth;
+    var h = window.innerHeight;
+    if (!w || !h) return;
+    // Every box is read before any picture changes, so the page is laid out once, not after each swap.
+    var found = [];
+    // The few inert boxes are looked at once, rather than every picture looking up through its ancestors.
+    var hidden = new Set();
+    var inerts = document.querySelectorAll('[inert]');
+    for (var i = 0; i < inerts.length; i++) {
+      var box = inerts[i];
+      // A kept page is `invisible` and skips its content; a closed panel is inert but drawn.
+      var style = getComputedStyle(box);
+      if (style.visibility !== 'hidden' && style.contentVisibility !== 'hidden') continue;
+      var imgs = box.getElementsByTagName('img');
+      for (var j = 0; j < imgs.length; j++) hidden.add(imgs[j]);
+    }
+    var images = document.images;
+    for (var k = 0; k < images.length; k++) {
+      var img = images[k];
+      var src = img.getAttribute('src');
+      if (!src) continue;
+      // The page's own inline pictures are left alone; the blank one only when the sweep put it there.
+      if (src === BLANK ? !released.has(img) : src.indexOf('data:') === 0) continue;
+      // Not read for its box: inside skipped content, that would lay the kept page out.
+      if (hidden.has(img)) {
+        found.push([img, src, Infinity]);
+        continue;
+      }
+      var rect = img.getBoundingClientRect();
+      if (!rect.width && !rect.height) {
+        // Not laid out: a kept page goes, anything else (a closed menu's) is left as it is.
+        if (img.closest('[inert]')) found.push([img, src, Infinity]);
+        continue;
+      }
+      found.push([img, src, Math.max(away(rect, h, 'top', 'bottom'), away(rect, w, 'left', 'right'))]);
+    }
+    for (var m = 0; m < found.length; m++) {
+      var img2 = found[m][0], src2 = found[m][1], far = found[m][2];
+      if (src2 === BLANK) {
+        var real = released.get(img2);
+        if (real === undefined) continue;
+        if (far < RESTORE_SCREENS) {
+          released.delete(img2);
+          img2.setAttribute('src', real);
+        }
+      } else if (far > releaseAt && src2.indexOf('data:') !== 0) {
+        released.set(img2, src2);
+        img2.setAttribute('src', BLANK);
+      }
+    }
+  };
+  /*
+   * A single press slides the page for 250 ms. A sweep in the frame after the
+   * press, or one landing as the slide ends, measures every card and swaps
+   * pictures while it runs, so it waits until the slide is over. Presses that
+   * keep a slide running still get a sweep at least once a second, for memory.
+   */
+  var SLIDE_SETTLE = 50;
+  var SWEEP_AT_LEAST = 1000;
+  var slidingUntil = 0;
+  var lastSweep = 0;
+  var sweepTimer = 0;
+  var soonSweep = function () {
+    var now = performance.now();
+    var sliding = now < slidingUntil && now - lastSweep < SWEEP_AT_LEAST;
+    clearTimeout(sweepTimer);
+    // The trailing one catches where a scroll came to rest.
+    sweepTimer = setTimeout(function () {
+      lastSweep = performance.now();
+      sweep();
+    }, sliding ? Math.max(SWEEP_EVERY, slidingUntil - now + SLIDE_SETTLE) : SWEEP_EVERY);
+    if (sliding || now - lastSweep < SWEEP_EVERY) return;
+    lastSweep = now;
+    // Not handed to the frame as it is, which would pass the frame's time as `releaseAt`.
+    requestAnimationFrame(function () { sweep(); });
+  };
+  try {
+    // Capture: the page and each row scroll in their own containers.
+    document.addEventListener('scroll', soonSweep, { capture: true, passive: true });
+  } catch (error) {}
+  try {
+    // A page kept out of sight, or drawn again: its pictures go, or come back.
+    new MutationObserver(function () { soonSweep(); }).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['inert'],
+      subtree: true,
+    });
+  } catch (error) {}
+  /*
+   * Animations started through `animate`, watched weakly. One that ended holding its last frame
+   * (`fill: forwards` or `both`) stays in WebKit's timeline with its element, and with a removed
+   * element, its whole removed page: each page closed was still held, one apiece. As one's
+   * element leaves the page it's cancelled, which lets the timeline let go.
+   */
+  var madeAnimations = [];
+  var ANIMATIONS_WATCHED = 3000;
+  var watchAnimation = function (animation) {
+    if (animation && typeof WeakRef === 'function') {
+      madeAnimations.push(new WeakRef(animation));
+      if (madeAnimations.length > ANIMATIONS_WATCHED) madeAnimations.splice(0, madeAnimations.length - ANIMATIONS_WATCHED);
+    }
+    return animation;
+  };
+  /** Each animation whose element is off the page is cancelled. */
+  var cancelRemovedAnimations = function () {
+    var kept = 0;
+    for (var r = 0; r < madeAnimations.length; r++) {
+      var ref = madeAnimations[r];
+      var animation = ref.deref();
+      if (!animation) continue;
+      madeAnimations[kept++] = ref;
+      var target = animation.effect && animation.effect.target;
+      if (!target || target.isConnected || animation.playState === 'idle') continue;
+      try { animation.cancel(); } catch (error) {}
+    }
+    madeAnimations.length = kept;
+  };
+  var cancelTimer = 0;
+  /** Soon after removals settle, so an element moved rather than removed is back by then. */
+  var soonCancelRemovedAnimations = function () {
+    clearTimeout(cancelTimer);
+    cancelTimer = setTimeout(cancelRemovedAnimations, 500);
+  };
+  /*
+   * Slides along a row are the page's own animations (`data-glide-layer`), the quick steps up and
+   * down its scrollers: as one runs, the sweep above waits for it. Watched so one can be cancelled
+   * once its row leaves the page.
+   */
+  try {
+    var animate = Element.prototype.animate;
+    Element.prototype.animate = function (keyframes, options) {
+      var duration = typeof options === 'number' ? options : options && options.duration;
+      var glide = this.hasAttribute && this.hasAttribute('data-glide-layer');
+      if (glide && typeof duration === 'number' && duration > 0)
+        slidingUntil = Math.max(slidingUntil, performance.now() + duration);
+      return watchAnimation(animate.call(this, keyframes, options));
+    };
+  } catch (error) {}
+  /*
+   * The page's Casual and Cursive subtitle fonts are CSS stacks of faces tvOS doesn't have ("Comic Sans MS" and "Segoe
+   * Script" first), so its previews drew both in the sans serif. The app draws those subtitles with its own (App/Fonts,
+   * SIL Open Font License), which the web build carries in app-fonts/ (scripts/fetch-web.sh), under the names the page
+   * asks for.
+   */
+  try {
+    var face = function (family, file, weight, style) {
+      return (
+        '@font-face{font-family:"' + family + '";src:url("/app-fonts/' + file + '") format("truetype");' +
+        'font-weight:' + weight + ';font-style:' + style + '}'
+      );
+    };
+    var fonts = document.createElement('style');
+    fonts.textContent =
+      face('Comic Sans MS', 'ComicNeue-Regular.ttf', '100 600', 'normal') +
+      face('Comic Sans MS', 'ComicNeue-Bold.ttf', '700 900', 'normal') +
+      face('Comic Sans MS', 'ComicNeue-Italic.ttf', '100 600', 'italic') +
+      face('Comic Sans MS', 'ComicNeue-BoldItalic.ttf', '700 900', 'italic') +
+      face('Segoe Script', 'DancingScript.ttf', '400 700', 'normal');
+    (document.head || document.documentElement).appendChild(fonts);
+  } catch (error) {}
+  /*
+   * A page taken down (each `[data-page]` box, which the page never puts back) is taken apart,
+   * each element off its parent, once it's still off the page a moment later. Closed pages were
+   * still held, one apiece, after collections on demand, and cancelling their animations didn't
+   * free them; one element held keeps its whole tree through its parent. Apart, whatever holds an
+   * element keeps that element alone.
+   */
+  var pagesLeft = [];
+  var dismantleTimer = 0;
+  var dismantle = function () {
+    var pages = pagesLeft;
+    pagesLeft = [];
+    for (var i = 0; i < pages.length; i++) {
+      var page = pages[i];
+      if (page.isConnected) continue;
+      try {
+        var elements = page.getElementsByTagName('*');
+        // From the deepest up, so each comes off its parent with nothing left under it to keep.
+        for (var j = elements.length - 1; j >= 0; j--) elements[j].remove();
+        page.replaceChildren();
+      } catch (error) {}
+    }
+  };
+  var soonDismantle = function () {
+    clearTimeout(dismantleTimer);
+    dismantleTimer = setTimeout(dismantle, 500);
+  };
+  try {
+    var parked = new WeakMap();
+    var imagesIn = function (node, out) {
+      if (node.nodeType !== 1) return;
+      if (node.tagName === 'IMG') {
+        out.push(node);
+        return;
+      }
+      var imgs = node.getElementsByTagName('img');
+      for (var j = 0; j < imgs.length; j++) out.push(imgs[j]);
+    };
+    new MutationObserver(function (records) {
+      var left = [];
+      var back = [];
+      var removedAny = false;
+      for (var r = 0; r < records.length; r++) {
+        var record = records[r];
+        if (record.removedNodes.length) removedAny = true;
+        for (var i = 0; i < record.removedNodes.length; i++) imagesIn(record.removedNodes[i], left);
+        for (var j = 0; j < record.addedNodes.length; j++) imagesIn(record.addedNodes[j], back);
+      }
+      for (var k = 0; k < back.length; k++) {
+        var img = back[k];
+        var src = parked.get(img);
+        if (src === undefined) continue;
+        parked.delete(img);
+        if (img.getAttribute('src') === BLANK) img.setAttribute('src', src);
+      }
+      for (var m = 0; m < left.length; m++) {
+        var img2 = left[m];
+        if (img2.isConnected) continue;
+        var src2 = img2.getAttribute('src');
+        if (!src2 || src2.indexOf('data:') === 0) continue;
+        parked.set(img2, src2);
+        img2.setAttribute('src', BLANK);
+      }
+      // What was taken down may have animations holding it in WebKit's timeline.
+      if (removedAny) soonCancelRemovedAnimations();
+      for (var n = 0; n < records.length; n++) {
+        var rec = records[n];
+        for (var p = 0; p < rec.removedNodes.length; p++) {
+          var node = rec.removedNodes[p];
+          if (node.nodeType === 1 && node.hasAttribute('data-page')) pagesLeft.push(node);
+        }
+      }
+      if (pagesLeft.length) soonDismantle();
+    }).observe(document.documentElement, { childList: true, subtree: true });
+  } catch (error) {}
+  /*
+   * Cards' asks to stay layers and rows of pulsing placeholders are layers of their own each, a
+   * screen-sized one about 33 MB at the TV's 2x: nothing stays one but a glide layer, and the
+   * placeholders hold still. The spoiler's text, which upstream blurs with `filter: blur(5px)`
+   * (styles.css), is drawn as a shadow of itself instead, in its own colour, with the letters
+   * clear. WebKit drew each filter into a surface of its own, sized to the text it had, and part
+   * of a new synopsis showed through a hard edge where the old one's surface ended; a shadow is
+   * drawn with the text, so it has no surface to go stale. Inside `:where()`, so a theme's own
+   * treatment of the same text, with `!important`, still wins.
+   */
+  try {
+    var cosmetic = document.createElement('style');
+    cosmetic.textContent =
+      '*:not([data-glide-layer]),*::before,*::after{will-change:auto!important}' +
+      '.animate-pulse,.UI-Skeleton__root{animation:none!important}' +
+      ":where(html[data-blur-spoilers] :is([data-ui='episode-card'],[data-ui='episode-list-item']," +
+        "[data-ui='player-episode'],[data-row='next-up'] [data-ui='wide-card']," +
+        "[data-row='upcoming'] [data-ui='wide-card'],[data-row='resume'] [data-ui='wide-card']," +
+        "[data-ui='calendar-entry'][data-episode])" +
+        ":not([data-watched],[data-in-progress],[data-current],:hover,:focus-within,[data-menu-open]>*) " +
+        ":is([data-ui='episode-title']>span,p[data-ui='episode-title'],[data-ui='episode-synopsis']," +
+        "[data-ui='wide-card-subtitle'],[data-ui='calendar-entry-subtitle']))" +
+        '{filter:none!important;-webkit-text-fill-color:transparent!important;text-shadow:0 0 10px currentColor!important}';
+    (document.head || document.documentElement).appendChild(cosmetic);
+  } catch (error) {}
 
   /*
    * A picture-in-picture button in the player's bottom bar, after the page's own buttons. The page has
@@ -408,7 +895,7 @@ enum RendererBridge {
   /*
    * A searchable list, such as the pickers with the up and down carets (the page's Combobox, on cmdk): its search
    * field keeps focus while Up and Down move a highlight through the list, and cmdk takes OK there to pick the
-   * highlighted entry, so the renderer, which opens its keyboard on an OK the page leaves alone, never does. As the
+   * highlighted entry, so the app, which opens its keyboard on an OK the page leaves alone, never does. As the
    * WebKit app's bridge had it: OK picks the highlighted entry, and with nothing highlighted (a search that matched
    * nothing) opens the app's keyboard; Up from the top entry opens it too, but not a held Up or presses as quick as
    * its repeats, so running up through the list stops at the top. The app's keyboard types into the field as it goes
@@ -494,7 +981,7 @@ enum RendererBridge {
    *   top bar. The page's content goes below the keys, and they scroll up with it (`tellScroll`), as the bar does.
    * - The grid keyboard is a column down the side: next to the sidebar, or under the top bar at the page's left. The
    *   page's content goes beside the keys, in fewer columns, and scrolls beside them. It's masked out where they are (a
-   *   gradient mask, which the renderer draws; it has no clip-path), so no row sliding along shows under them.
+   *   gradient mask), so no row sliding along shows under them.
    * The page says where its navigation leaves room (`searchPlace`), and the app where tvOS drew the keys
    * (`searchKeys`). The page's own background, artwork included, shows behind the keys.
    */
@@ -566,7 +1053,7 @@ enum RendererBridge {
   /**
    * Where the page's navigation leaves room for the keys, in the page's pixels: from its left and right, beside a
    * sidebar, and from its top, under a top bar (0 with a sidebar). Read from where things are on screen, and never
-   * under the sidebar: the renderer gives offsetLeft from the page's own box, not the screen, which put the keys over
+   * under the sidebar: the page's own offsetLeft, which under WebKit is from the page's box, not the screen, put the keys over
    * the sidebar. Coming back from a title page the page slides in, so the reads repeat until two agree
    * (`openSearchScreen`).
    */
@@ -857,7 +1344,7 @@ enum RendererBridge {
   var holding = false;
   var lastArrow = -1000;
   /*
-   * The keys' part of the remote, from the page's own key events (the renderer's arrows come to the page as keys), taken
+   * The keys' part of the remote, from the page's own key events (the app's arrows come to the page as keys), taken
    * before the page sees them: away from the sidebar, Down from the tabs, and toward the grid keyboard from the results
    * beside it all go to the keys. A held key, or a swipe's own momentum, stops at that edge rather than going past it.
    * Up in the results is checked after the page's own move.
@@ -1223,7 +1710,7 @@ enum RendererBridge {
           );
         }
         try {
-          // A held key's repeats are presses of their own, as the renderer's steps are: the page drops about half of
+          // A held key's repeats are presses of their own, as a hold's steps are: the page drops about half of
           // those marked as repeats, and a swipe goes two rows at most, so a hold is the quick way down a long grid.
           if (repeat && !seeks) send('keyup');
           send(isDown ? 'keydown' : 'keyup');
@@ -1231,6 +1718,8 @@ enum RendererBridge {
           // The app sends a held key's next repeat only now.
           if (repeat) post({ type: 'tvos-repeated' });
         }
+        // Moves that scroll by transforms alone fire no scroll event.
+        soonSweep();
       },
       /** Read by the page as it handles an arrow (patches/web/0135, 0164): whether a swipe sent it. */
       swiping: function () {
@@ -1245,6 +1734,12 @@ enum RendererBridge {
         pipOffered = !!offered;
         watchPip(pipOffered);
         queuePip();
+      },
+      /** tvOS is short of memory: artwork beyond the screen and a little around it lets go of its picture. */
+      trim: function () {
+        requestAnimationFrame(function () {
+          sweep(TRIM_SCREENS);
+        });
       },
       /** Each change on the app's keyboard: into a searchable list's field, or the Search page's. */
       input: function (value) {
@@ -1321,7 +1816,7 @@ enum RendererBridge {
 
   /*
    * Without the artwork background, the art behind a title page and Home's hero fades out over its last 2 px (a
-   * gradient mask), for GPUs that draw the art's last row past the shade over it. The renderer doesn't do that, but its
+   * gradient mask), for GPUs that draw the art's last row past the shade over it. WebKit doesn't do that, but the
    * mask leaves the 3 rows above those 2 px unshaded, a bright line along the art's bottom; without the mask there's
    * none. With the artwork background (`data-art-wash`), that mask is the art's whole fade into the wash, and stays.
    */
@@ -1336,7 +1831,7 @@ enum RendererBridge {
   /*
    * A dialog's artwork background (the versions dialog's) as tall as the screen from the dialog's top, which the dialog
    * (overflow hidden) trims: stretched to the dialog's edges (inset 0), it stopped about 50 px above the dialog's bottom
-   * on the TV, though not in the renderer run headless, cause not found. As tall as the screen, it reaches the bottom
+   * on the TV, though not in an older WebKit, cause not found. As tall as the screen, it reaches the bottom
    * however the dialog is laid out.
    */
   try {
@@ -1372,29 +1867,6 @@ enum RendererBridge {
       attributes: true,
       attributeFilter: ['data-video-hole'],
     });
-  } catch (error) {}
-
-  /*
-   * The page's Casual and Cursive subtitle fonts are CSS stacks of faces tvOS doesn't have ("Comic Sans MS" and "Segoe
-   * Script" first), so its previews drew both in the sans serif. The app draws those subtitles with its own (App/Fonts,
-   * SIL Open Font License), which the web build carries in app-fonts/ (scripts/fetch-web.sh), under the names the page
-   * asks for.
-   */
-  try {
-    var face = function (family, file, weight, style) {
-      return (
-        '@font-face{font-family:"' + family + '";src:url("/app-fonts/' + file + '") format("truetype");' +
-        'font-weight:' + weight + ';font-style:' + style + '}'
-      );
-    };
-    var fonts = document.createElement('style');
-    fonts.textContent =
-      face('Comic Sans MS', 'ComicNeue-Regular.ttf', '100 600', 'normal') +
-      face('Comic Sans MS', 'ComicNeue-Bold.ttf', '700 900', 'normal') +
-      face('Comic Sans MS', 'ComicNeue-Italic.ttf', '100 600', 'italic') +
-      face('Comic Sans MS', 'ComicNeue-BoldItalic.ttf', '700 900', 'italic') +
-      face('Segoe Script', 'DancingScript.ttf', '400 700', 'normal');
-    (document.head || document.documentElement).appendChild(fonts);
   } catch (error) {}
 
   // A hook for custom CSS written for this app alone, as the page poses as the Android TV app (`data-host`).
@@ -1446,7 +1918,7 @@ enum RendererBridge {
       attributeFilter: ['lang'],
     });
   } catch (error) {
-    // Without MutationObserver in the renderer's DOM, the app's screens keep tvOS's language.
+    // Without MutationObserver in this WebKit, the app's screens keep tvOS's language.
   }
   sendLanguage();
 

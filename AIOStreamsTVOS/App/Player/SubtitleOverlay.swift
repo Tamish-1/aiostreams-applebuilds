@@ -8,9 +8,10 @@ import UIKit
  *
  * ASS and SSA tracks go to libass, with the file's own styles. When the page
  * forces its style on them, libass puts it on their dialogue, as mpv and the
- * Android app do, and signs keep their own. The renderer's libass draws them,
- * as upstream's Apple TV app has it (`PageASS`), and the app's own
- * (`AssRenderer`) where the page can't (`pagePlace`).
+ * Android app do, and signs keep their own. `PageASS` hands them to the page to
+ * draw where the page has a libass of its own (the renderer's); with this WebKit
+ * build it hasn't, so the app's own (`AssRenderer`) draws them always and `PageASS`
+ * never opens.
  * Text tracks (SubRip, WebVTT and the rest) and pictures (PGS, DVB, DVD) are
  * the overlay's own drawing.
  *
@@ -97,7 +98,7 @@ final class SubtitleOverlay: UIView {
     private var assPieces: [UIImageView] = []
     /// The cues libass has had, by id, so a re-published list costs a lookup for each it has.
     private var givenIDs = Set<Int>()
-    /// ASS drawn by the renderer in the page.
+    /// ASS drawn by the page, where it has a libass of its own; the app's own otherwise.
     let page = PageASS()
     private var fonts: [FontAttachment] = []
 

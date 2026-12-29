@@ -24,6 +24,11 @@ enum Identity {
         return !format.contains("a")
     }
 
+    /// Ends in "iPad" so the web app offers the iOS players (Infuse, VLC) for external playback.
+    static var userAgent: String {
+        let os = UIDevice.current.systemVersion.replacingOccurrences(of: ".", with: "_")
+        return "Mozilla/5.0 (iPad; CPU OS \(os) like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) AIOStreamsTV/\(version)"
+    }
 }
 
 /// The app's folders. tvOS keeps only caches on disk, which it may clear when space runs low.
@@ -54,7 +59,7 @@ enum MPVConfig {
 }
 
 /**
- * The app's memory, which holds the page too, as the renderer runs in the app's own process: sampled
+ * The app's memory, which doesn't hold the page (a WebKit process beside it): sampled
  * every few seconds for its largest, once a minute for the history (to see whether it keeps growing,
  * and while doing what), and noted at a memory warning.
  */
@@ -72,6 +77,15 @@ enum MemoryLog {
     private static var ticks = 0
     /// Where the page is (`tvos-page-moved`, if it sends one) and whether a video is loaded, for the history.
     static var doing: () -> String = { "" }
+    /// The page's web process in MB, as WebKit counts it (`AIOWebView.webProcessMB`); nil where WebKit won't say.
+    static var webMB: () -> Int? = { nil }
+    /// WebKit's graphics process in MB, which holds the page's decoded pictures and layers; nil where WebKit won't say.
+    static var gpuMB: () -> Int? = { nil }
+    /// How the last `webMB` and `gpuMB` got their figures, or why they got none.
+    static var routes: () -> (page: String?, gpu: String?) = { (nil, nil) }
+    private static var peakWebMB: Int?
+    private static var peakGpuMB: Int?
+    private static var loggedRoutes: String?
 
     static func startSampling() {
         guard sampler == nil else { return }
@@ -83,6 +97,7 @@ enum MemoryLog {
     }
 
     private static func sample() {
+        samplePage()
         guard let mb = appMB else { return }
         peakMB = max(peakMB ?? 0, mb)
         defer { ticks += 1 }
@@ -102,6 +117,18 @@ enum MemoryLog {
         if minutes.count > keptMinutes { minutes.removeFirst(minutes.count - keptMinutes) }
     }
 
+    /// Samples the web process and WebKit's graphics process, for their sizes before they end: the web process can be gone by then. Logged when the route changes, not every five seconds.
+    private static func samplePage() {
+        if let mb = webMB() { peakWebMB = max(peakWebMB ?? 0, mb) }
+        if let mb = gpuMB() { peakGpuMB = max(peakGpuMB ?? 0, mb) }
+        let route = routes()
+        let text = "Page memory from: \(route.page ?? "not asked yet"); WebKit graphics memory from: \(route.gpu ?? "not asked yet")"
+        if text != loggedRoutes {
+            loggedRoutes = text
+            NSLog("[memory] %@", text)
+        }
+    }
+
     /// This app's own memory, as tvOS counts it against the app's limit.
     static var appMB: Int? {
         var info = task_vm_info_data_t()
@@ -118,7 +145,9 @@ enum MemoryLog {
     static var leftMB: Int { Int(os_proc_available_memory() >> 20) }
 
     static var now: String {
-        "app \(appMB.map { "\($0) MB" } ?? "?"), \(leftMB) MB left"
+        let page = webMB().map { "page \($0) MB, " } ?? ""
+        let gpu = gpuMB().map { "WebKit graphics \($0) MB, " } ?? ""
+        return page + gpu + "app \(appMB.map { "\($0) MB" } ?? "?"), \(leftMB) MB left"
     }
 
     static func warning(playing: Bool) {
@@ -136,10 +165,13 @@ enum MemoryLog {
 
     /// For the app menu and the diagnostics.
     static var report: [String] {
-        let peak = peakMB.map { ", at most \($0) MB since launch" } ?? ""
-        var head = ["Memory: \(now)\(peak)"]
-        if !minutes.isEmpty { head += ["Memory each minute, newest last:"] + minutes.map { "  " + $0 } }
-        return head + lines
+        let peak = peakMB.map { ", app at most \($0) MB" } ?? ""
+        let page = peakWebMB.map { ", page at most \($0) MB" } ?? ""
+        let gpu = peakGpuMB.map { ", graphics at most \($0) MB" } ?? ""
+        let head = ["Memory: \(now)\(peak)\(page)\(gpu)"]
+        var report = head
+        if !minutes.isEmpty { report += ["Memory each minute, newest last:"] + minutes.map { "  " + $0 } }
+        return report + lines
     }
 }
 
@@ -226,30 +258,7 @@ enum AppAnswers {
     /// swift-libass bundles libass with FreeType, FriBidi, HarfBuzz, fontconfig and libpng (its README's
     /// prebuilt versions), and the engine compiles Anime4K's kernels into its line-art scaler. The MIT and Old MIT
     /// libraries carry their own licence files (`LicenceText`), as those licences ask.
-    /// The app's own list, then the renderer's (`renderer-licenses.json`, from scripts/fetch-renderer.sh): the
-    /// renderer, AGPL-3.0, and what it's built with, in the same shape, its texts numbered on from the app's.
-    static let licenses: Message = {
-        var list = ownLicenses
-        guard let file = Bundle.main.url(forResource: "renderer-licenses", withExtension: "json"),
-              let data = try? Data(contentsOf: file),
-              let renderer = (try? JSONSerialization.jsonObject(with: data)) as? Message,
-              let texts = renderer["texts"] as? [String], let libraries = renderer["libraries"] as? [Message],
-              var ownTexts = list["texts"] as? [String], var ownLibraries = list["libraries"] as? [Message]
-        else {
-            NSLog("[app] the renderer's licences are missing from this build")
-            return list
-        }
-        let offset = ownTexts.count
-        ownTexts += texts
-        ownLibraries += libraries.map { library in
-            var library = library
-            library["texts"] = ((library["texts"] as? [Int]) ?? []).map { $0 + offset }
-            return library
-        }
-        list["texts"] = ownTexts
-        list["libraries"] = ownLibraries
-        return list
-    }()
+    static let licenses: Message = ownLicenses
 
     private static let ownLicenses: Message = [
         "type": "licenses",

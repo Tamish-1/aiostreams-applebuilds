@@ -19,7 +19,7 @@ struct VideoFrame: Equatable {
 
     /// nil when the message holds no frame (`frame: null`), which fills the screen again. `pageViewWidth` is
     /// the page view's width in points: the frame is in the page's measure, and the bridge sends the page's
-    /// width in that measure (`pageWidth`, RendererBridge), so the two give the points per page pixel.
+    /// width in that measure (`pageWidth`, BridgeScript), so the two give the points per page pixel.
     static func from(_ message: Message, pageViewWidth: CGFloat) -> VideoFrame? {
         guard let frame = message.object("frame") else { return nil }
         var scale: CGFloat = 1
@@ -55,7 +55,7 @@ struct VideoFrame: Equatable {
  * preview, and trailers playing by themselves in cards, the hero and title pages (upstream's
  * `features/player/mini-player.tsx` and `features/trailers/preview.tsx`). As the Android app's
  * MiniPlayer does, the stage shrinks to the frame beneath the page, and while the frame isn't hidden a
- * rounded hole is cut through the page (the renderer's `cut`) so the video shows even where the
+ * rounded hole is cut through the page (a mask on the web view) so the video shows even where the
  * page draws. A TV has no corner card to drag (upstream's `canMinimise` is false on a TV), and the
  * remote's presses reach the page as keys, so no `player-frame` events go back to the page.
  */
@@ -208,7 +208,7 @@ final class VideoStage {
         return corners
     }
 
-    /// Cuts the frame's box out of the page, or puts the page back whole. The renderer's cut can't be animated,
+    /// Cuts the frame's box out of the page's view, or puts it back whole. The mask can't be animated by the stage,
     /// so a box that moves has its hole stepped every frame along the stage's own move.
     private func cutHole(_ frame: VideoFrame?, animated: Bool) {
         guard page != nil else { return }

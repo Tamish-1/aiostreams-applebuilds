@@ -130,6 +130,38 @@ final class SubtitleFontFile {
         return nil
     }
 
+    /**
+     * The font at `source` for the page (`/font?u=<address>`): `done` with its bytes and `ttf` or `otf`, or
+     * nils where the link gives no font of at most 20 MB. Only http and https. `done` may be called on any thread.
+     */
+    nonisolated static func fetch(_ source: URL, done: @escaping @Sendable (Data?, String?) -> Void) {
+        let scheme = source.scheme?.lowercased()
+        guard scheme == "https" || scheme == "http" else {
+            EngineLogBook.note("[subtitles] font file: link refused: only http and https")
+            return done(nil, nil)
+        }
+        var request = URLRequest(url: source, timeoutInterval: 30)
+        request.setValue("font/ttf, font/otf, application/octet-stream, */*", forHTTPHeaderField: "Accept")
+        URLSession.shared.dataTask(with: request) { data, response, error in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let host = source.host ?? "?"
+            guard let data, error == nil, (200..<300).contains(status) else {
+                EngineLogBook.note("[subtitles] font file: link from \(host): \(error?.localizedDescription ?? "HTTP \(status)")")
+                return done(nil, nil)
+            }
+            guard data.count <= maxBytes else {
+                EngineLogBook.note("[subtitles] font file: link from \(host): \(data.count / 1024) KB, over 20 MB")
+                return done(nil, nil)
+            }
+            guard let kind = kind(of: data) else {
+                EngineLogBook.note("[subtitles] font file: link from \(host): not a .ttf or .otf font (\(response?.mimeType ?? "no type"))")
+                return done(nil, nil)
+            }
+            EngineLogBook.note("[subtitles] font file: link from \(host): \(kind), \(data.count / 1024) KB")
+            done(data, kind)
+        }.resume()
+    }
+
     struct Failure: LocalizedError {
         let message: String
         init(_ message: String) { self.message = message }

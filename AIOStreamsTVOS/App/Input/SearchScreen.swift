@@ -12,7 +12,7 @@ import UIKit
  * - The grid one is a block of keys down one side, next to the sidebar or under the top bar. The page's content goes
  *   beside it.
  * Each is laid out in a space of its own (MainViewController's `searchFrame`), so the last one drawn is remembered
- * (`KeyboardMemory`), and the screen is built again when tvOS draws the other. The page makes the room (RendererBridge's
+ * (`KeyboardMemory`), and the screen is built again when tvOS draws the other. The page makes the room (the bridge's
  * `searchKeys`).
  *
  * What's typed goes straight into the page's field (`onChange`); a term the page puts there itself
@@ -610,7 +610,7 @@ private final class SeeThrough: UIViewController {
 
 /**
  * Takes tvOS's focus and does nothing with it, while the page has the remote (MainViewController's `searchHold`). It's
- * hidden otherwise: it lies over the renderer's own focus grid, and tvOS gives no focus to what another view covers.
+ * hidden otherwise: it lies over the page, which can't take tvOS's focus, and stands in for it while its keys are down.
  */
 final class FocusHold: UIView {
     var holds = false {

@@ -45,10 +45,6 @@ targets:
         type: folder
         buildPhase: resources
         optional: true
-      # The renderer's licences, for the page's Licences list (AppAnswers.licenses), from scripts/fetch-renderer.sh.
-      - path: build/renderer-licenses.json
-        buildPhase: resources
-        optional: true
     settings:
       base:
         PRODUCT_NAME: AIOStreams
@@ -71,9 +67,6 @@ targets:
       - package: AetherHost
       - package: AIOEngine
       - package: SwiftLibass
-      # AIOStreams' renderer, which shows the page (App/Web/RendererPage.swift), from scripts/fetch-renderer.sh.
-      - framework: build/Renderer.xcframework
-        embed: true
       - sdk: MediaPlayer.framework
       - sdk: AVFoundation.framework
       - sdk: AVKit.framework
