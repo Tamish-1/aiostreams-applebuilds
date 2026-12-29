@@ -35,7 +35,7 @@ jobs:
           }
           SWIFT
           check() { xcrun --sdk "$1" swiftc -typecheck -swift-version 5 -target "$2" -DSIRI_VIDEO -module-name AIOStreams "${@:3}"; }
-          shared=(Shared/TitleLookup.swift Shared/FilmSeries.swift Shared/LibraryAccountStore.swift Shared/SiriPlay.swift)
+          shared=(Shared/TitleLookup.swift Shared/FilmSeries.swift Shared/BetterKnown.swift Shared/LibraryAccountStore.swift Shared/SiriPlay.swift)
           check iphoneos arm64-apple-ios17.4 "$RUNNER_TEMP/Stubs.swift" AIOStreams/Sources/AppActions.swift "${shared[@]}"
           echo 'enum RunLog { static func write(_ text: String) {} }' > "$RUNNER_TEMP/StubsTV.swift"
           check appletvos arm64-apple-tvos17.4 "$RUNNER_TEMP/StubsTV.swift" AIOStreamsTVOS/App/Support/SiriActions.swift "${shared[@]}"

@@ -851,11 +851,16 @@ struct TitleLookup {
         }
         // At once, so a channel list doesn't hold a film up; and a server without one, or a slow one, only has none.
         async let live = try? channels(named: name)
-        let named = try await all(named: name, of: [.film, .show])
+        var named = try await all(named: name, of: [.film, .show])
         let tuned = await live
         var channel = tuned?.channel
         let sure = tuned?.surety == .asked
-        let exact = Self.called(name, in: named)
+        var exact = Self.called(name, in: named)
+        // The better known of a film and a show of the name, but for what's too new for the list to know.
+        if let better = Self.betterKnown(name, of: exact) {
+            named = better
+            exact = better
+        }
         // One that plays a title round the clock, as lists have for many, isn't what the title's name asks for, nor one whose name only starts with it.
         if !sure, !exact.isEmpty, let found = channel, Self.isLoop(found) || tuned?.surety == .near { channel = nil }
         if channel == nil || !sure && !Self.isNetwork(name) && (!exact.isEmpty || tuned?.surety == .near) {
@@ -896,6 +901,16 @@ struct TitleLookup {
         // "Channel 7", and a network's name: films are called ABC and Fox too, though not many ask for those.
         if sure || exact.isEmpty || Self.isNetwork(name) { return [channel] }
         return Array((exact + [channel]).prefix(Self.most))
+    }
+
+    /// The shows or the films of these where `BetterKnown` has the name. Nil where they're all of a kind, or one of the others is of
+    /// the last two years; and for a series called what its first film is, which is that.
+    private static func betterKnown(_ name: String, of titles: [LibraryTitle]) -> [LibraryTitle]? {
+        let isShow = BetterKnown.isShow(name)
+        guard isShow || BetterKnown.isFilm(name), FilmSeries.named(name)?.isNamed(name) != true else { return nil }
+        let better = titles.filter { $0.isShow == isShow }, others = titles.filter { $0.isShow != isShow }
+        let new = Calendar(identifier: .gregorian).component(.year, from: Date()) - 2
+        return better.isEmpty || others.isEmpty || others.contains { ($0.year ?? 0) >= new } ? nil : better
     }
 
     /**

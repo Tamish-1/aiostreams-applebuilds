@@ -29,7 +29,7 @@ struct FilmSeries {
     /// Whether the series is called what its first film is, as Scream is. Hannibal isn't, whose name alone may as well be a show's.
     func isNamed(_ name: String) -> Bool { films.first?.names.contains { Self.key($0) == Self.key(name) } ?? false }
 
-    private static func key(_ name: String) -> String {
+    static func key(_ name: String) -> String {
         let words = TitleLookup.words(name)
         return (words.first == "the" ? Array(words.dropFirst()) : words).joined(separator: " ")
     }

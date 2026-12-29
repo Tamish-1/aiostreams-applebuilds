@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Writes Shared/BetterKnown.swift: the names a film and a show share where one of them is clearly the better known.
+
+    python3 scripts/better-known.py [folder]
+
+How known a title is goes by how many Wikipedias and sister sites have a page on it, from Wikidata, which needs no key. It
+takes some 10 minutes; with a folder, what's been downloaded is kept there and not asked for again. Run it before a release.
+"""
+import pathlib, re, sys, tempfile, time, unicodedata, urllib.parse, urllib.request
+
+# At least this many times as many pages, and this many of the better known.
+TIMES, LEAST = 3, 15
+FILMS = "wd:Q11424 wd:Q202866 wd:Q29168811 wd:Q24862 wd:Q93204 wd:Q506240 wd:Q18011171 wd:Q20650540"
+SHOWS = ["Q5398426", "Q1259759", "Q581714", "Q63952888", "Q117467246", "Q526877", "Q15416", "Q100269041"]
+# Wikidata answers for a minute at most, so films are asked for a few years at a time.
+YEARS = [1900, 1935, 1950, 1958, 1965, 1970, 1975, 1979, 1983, 1986, *range(1989, 2027, 2), 2028]
+# A name that's the same in every language is under "mul" alone.
+LABEL = """OPTIONAL{?f rdfs:label ?e. FILTER(LANG(?e)="en")} OPTIONAL{?f rdfs:label ?m. FILTER(LANG(?m)="mul")}
+BIND(STR(COALESCE(?e,?m)) AS ?fl) FILTER(BOUND(?fl))"""
+
+
+def ask(path, query):
+    if not path.exists():
+        for wait in (10, 30, 60, None):
+            request = urllib.request.Request(
+                "https://query.wikidata.org/sparql?" + urllib.parse.urlencode({"query": query}),
+                headers={"Accept": "text/tab-separated-values", "User-Agent": "aiostreams-applebuilds/better-known"},
+            )
+            try:
+                text = urllib.request.urlopen(request, timeout=90).read().decode()
+                # An answer cut short ends in the error.
+                if text.startswith("?") and "Exception" not in text:
+                    path.write_text(text, encoding="utf-8")
+                    break
+            except OSError as error:
+                print(path.name, error, file=sys.stderr)
+            if wait is None:
+                sys.exit(f"no answer for {path.name}")
+            time.sleep(wait)
+        time.sleep(1)
+    for line in path.read_text(encoding="utf-8").split("\n")[1:]:
+        cells = line.split("\t")
+        if len(cells) > 2:
+            yield cells[1].strip('"').replace('\\"', '"'), int(cells[2])
+
+
+def key(name):
+    """As FilmSeries.key: the words, without accents or a first "the"."""
+    plain = "".join(c for c in unicodedata.normalize("NFD", name.lower()) if not unicodedata.combining(c))
+    words = re.findall(r"[^\W_]+", re.sub("['’]", "", plain.replace("&", " and ")))
+    return " ".join(words[1:] if words[:1] == ["the"] and len(words) > 1 else words)
+
+
+def best(titles):
+    known = {}
+    for name, pages in titles:
+        if pages > known.get(key(name), ("", 0))[1]:
+            known[key(name)] = (name, pages)
+    return known
+
+
+folder = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp())
+folder.mkdir(parents=True, exist_ok=True)
+films, shows = [], []
+for start, end in zip(YEARS, YEARS[1:]):
+    films += ask(folder / f"f_{start}.tsv", f"""SELECT ?f ?fl ?l (MIN(YEAR(?d)) AS ?y) WHERE {{ ?f wdt:P577 ?d.
+FILTER(?d>="{start}-01-01T00:00:00Z"^^xsd:dateTime && ?d<"{end}-01-01T00:00:00Z"^^xsd:dateTime)
+?f wikibase:sitelinks ?l. FILTER(?l>=8) VALUES ?t {{{FILMS}}} ?f wdt:P31 ?t. {LABEL} }} GROUP BY ?f ?fl ?l""")
+for kind in SHOWS:
+    shows += ask(folder / f"s_{kind}.tsv", f"""SELECT ?f ?fl ?l (MIN(YEAR(?d)) AS ?y) WHERE {{ ?f wdt:P31 wd:{kind};
+wikibase:sitelinks ?l. FILTER(?l>=8) ?f wdt:P580|wdt:P577|wdt:P1191 ?d. {LABEL} }} GROUP BY ?f ?fl ?l""")
+
+films, shows = best(films), best(shows)
+names = {"films": [], "shows": []}
+for name in sorted(films.keys() & shows.keys()):
+    film, show = films[name][1], shows[name][1]
+    if max(film, show) >= LEAST and max(film, show) >= TIMES * min(film, show):
+        names["films" if film > show else "shows"].append(name)
+if len(names["films"]) < 100 or len(names["shows"]) < 20:
+    sys.exit(f"too few names to be right: {len(names['films'])} films, {len(names['shows'])} shows")
+
+swift = pathlib.Path(__file__).resolve().parent.parent / "Shared" / "BetterKnown.swift"
+swift.write_text(f'''// Written by scripts/better-known.py, from Wikidata (CC0). Don't edit it: run that instead.
+import Foundation
+
+/// The names a film and a show share where one is clearly the better known, at least {TIMES} times over by its pages on the
+/// Wikipedias, so that Siri doesn't ask between Friends and a film of 1912. The servers don't say.
+enum BetterKnown {{
+    static func isShow(_ said: String) -> Bool {{ shows.contains(FilmSeries.key(said)) }}
+    static func isFilm(_ said: String) -> Bool {{ films.contains(FilmSeries.key(said)) }}
+
+    private static func names(_ list: String) -> Set<String> {{ Set(list.split(separator: "\\n").map {{ FilmSeries.key(String($0)) }}) }}
+
+    private static let shows = names("""
+    {chr(10).join(names["shows"]).replace(chr(10), chr(10) + "    ")}
+    """)
+
+    private static let films = names("""
+    {chr(10).join(names["films"]).replace(chr(10), chr(10) + "    ")}
+    """)
+}}
+''', encoding="utf-8")
+print(f"{len(names['films'])} films, {len(names['shows'])} shows")
