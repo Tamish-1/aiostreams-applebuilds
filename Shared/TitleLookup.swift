@@ -48,6 +48,8 @@ struct LibraryTitle: Equatable {
     let showName: String?
     /// A documentary, as a making-of or a reunion is, or a short: not a film of a series, whatever its name.
     var isExtra: Bool {
+        // A show's length is an episode's, and its being a documentary says nothing of a film series.
+        if isShow { return false }
         if let runtime, runtime < 40 * 60 { return true }
         return genres.contains { genre in Self.documentary.contains { TitleLookup.plain(genre).hasPrefix($0) } }
     }
