@@ -287,10 +287,10 @@ final class PlayerChannel {
     /// Any other video on Wi-Fi: ten minutes ahead, in 4 s segments, on disk, as on the Apple TV. The engine's own is
     /// about 40 s, a few hundred MB of a remux, which one slow stretch of the source uses up.
     private static let windowSegments = 150
-    /// More than any iPhone holds, so that only the engine's quarter of the free space bounds those ten minutes, about
-    /// 6 GB of an 80 Mbit/s remux: without it a window of 150 keeps to 2 GiB. 1 TiB rather than Int.max, so nothing the
-    /// engine adds to it can overflow.
-    private static let windowBytes = 1 << 40
+    /// Room for those ten minutes, about 6 GB of an 80 Mbit/s remux, which the engine's own 2 GiB hasn't, and never more
+    /// than its quarter of the free space. Bounded, unlike the Apple TV's: the engine keeps what's been watched too,
+    /// for seeking back, as long as there is room, and a phone has better uses for a quarter of its space.
+    private static let windowBytes = 8 << 30
     /// Tries at one place the panel answered with an error status before the minute is skipped.
     private static let catchUpStatusTries = 2
     /// Tries at one place the panel refused (401, 403, a metered 429) before the failure goes to the page: a
@@ -1682,12 +1682,10 @@ final class PlayerChannel {
         // through. Nor for a downloaded file, which is here already, or live, which can't be read ahead of the broadcast.
         // The engine sizes it as a video loads, so one started on Wi-Fi keeps its ten minutes as the phone leaves it.
         if !options.isLive, !url.isFileURL {
-            let sparing = DownloadQueue.shared.sparesData
-            if !sparing {
+            if !DownloadQueue.shared.sparesData {
                 options.forwardBufferSegments = Self.windowSegments
                 options.sessionCacheByteBudget = Self.windowBytes
             }
-            AppLog.info("player", sparing ? "sparing data: the engine's own 40 s ahead" : "10 minutes ahead")
         }
         if sequential {
             options.sequentialOrigin = true
@@ -1699,6 +1697,11 @@ final class PlayerChannel {
             if archive != nil { options.forwardBufferSegments = Self.catchUpWindowSegments }
             // What this address sends: a catch-up's minutes from where it starts, else the page's length.
             options.declaredDurationSeconds = (archive?.length ?? length).map { max($0 - archiveOffset, 1) }
+        }
+        if !options.isLive, !url.isFileURL {
+            let seconds = options.forwardBufferSegments.map { $0 * 4 }
+            AppLog.info("player", "reads \(seconds.map { "\($0) s" } ?? "the engine's own 40 s") ahead, "
+                + (DownloadQueue.shared.sparesData ? "sparing data" : "not sparing data"))
         }
         let trailer = JSON.flag(message["trailer"]) == true
         let fromEngine = EngineHost.shared.serves(page)
