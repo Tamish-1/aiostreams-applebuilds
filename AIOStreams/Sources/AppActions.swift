@@ -194,10 +194,13 @@ struct SiriShortcuts: AppShortcutsProvider {
     /// Spotlight shows only the first few beside the app. iOS takes ten at most.
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
-            intent: ContinueWatchingIntent(),
-            phrases: ["Continue watching in \(.applicationName)", "Resume \(.applicationName)"],
-            shortTitle: "Continue Watching",
-            systemImageName: "play.circle"
+            intent: OpenCalendarIntent(),
+            phrases: [
+                "Open calendar in \(.applicationName)", "Show calendar in \(.applicationName)",
+                "Go to calendar in \(.applicationName)",
+            ],
+            shortTitle: "Calendar",
+            systemImageName: "calendar"
         )
         AppShortcut(
             intent: OpenFavoritesIntent(),
@@ -216,6 +219,12 @@ struct SiriShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Downloads",
             systemImageName: "arrow.down.circle"
+        )
+        AppShortcut(
+            intent: ContinueWatchingIntent(),
+            phrases: ["Continue watching in \(.applicationName)", "Resume \(.applicationName)"],
+            shortTitle: "Continue Watching",
+            systemImageName: "play.circle"
         )
         AppShortcut(
             intent: SearchIntent(),
@@ -240,15 +249,6 @@ struct SiriShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Playlists",
             systemImageName: "list.bullet"
-        )
-        AppShortcut(
-            intent: OpenCalendarIntent(),
-            phrases: [
-                "Open calendar in \(.applicationName)", "Show calendar in \(.applicationName)",
-                "Go to calendar in \(.applicationName)",
-            ],
-            shortTitle: "Calendar",
-            systemImageName: "calendar"
         )
         AppShortcut(
             intent: OpenActivityIntent(),
