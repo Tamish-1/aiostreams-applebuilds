@@ -13,4 +13,7 @@
 "Open downloads in ${applicationName}" = "Deschide descărcările în ${applicationName}";
 "Show downloads in ${applicationName}" = "Arată descărcările în ${applicationName}";
 "Go to downloads in ${applicationName}" = "Mergi la descărcări în ${applicationName}";
+"Open playlists in ${applicationName}" = "Deschide playlisturile în ${applicationName}";
+"Show playlists in ${applicationName}" = "Arată playlisturile în ${applicationName}";
+"Go to playlists in ${applicationName}" = "Mergi la playlisturi în ${applicationName}";
 "Reload ${applicationName} without custom CSS" = "Reîncarcă ${applicationName} fără CSS personalizat";

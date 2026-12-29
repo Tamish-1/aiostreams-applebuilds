@@ -13,4 +13,7 @@
 "Open downloads in ${applicationName}" = "Abrir transferências no ${applicationName}";
 "Show downloads in ${applicationName}" = "Mostrar transferências no ${applicationName}";
 "Go to downloads in ${applicationName}" = "Ir para transferências no ${applicationName}";
+"Open playlists in ${applicationName}" = "Abrir listas de reprodução no ${applicationName}";
+"Show playlists in ${applicationName}" = "Mostrar listas de reprodução no ${applicationName}";
+"Go to playlists in ${applicationName}" = "Ir para listas de reprodução no ${applicationName}";
 "Reload ${applicationName} without custom CSS" = "Recarregar ${applicationName} sem CSS personalizado";

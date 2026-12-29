@@ -1,3 +1,27 @@
+diff --git a/packages/web/src/app.tsx b/packages/web/src/app.tsx
+index e066a2311..72e1152f3 100644
+--- a/packages/web/src/app.tsx
++++ b/packages/web/src/app.tsx
+@@ -42,6 +42,7 @@ import { currentHost } from './lib/hosts';
+ import { isRtl } from './lib/i18n';
+ import { ShellSetup, shellHost, useShellLinks } from './lib/hosts/shell';
+ import { parseAppLink } from './lib/app-links';
++import { openPlaylists } from './features/playlists/playlists';
+ import { playInPlace } from './lib/playback/session';
+ import { party } from './lib/party/party';
+ import { toast } from '@/lib/toast';
+@@ -208,6 +209,11 @@ function Standalone() {
+       return navigate(link.path, { replace: isShown(link.path) });
+     if (link.kind === 'open') return playInPlace(link.path);
+     if (link.kind === 'party') return party.hold(link.invite);
++    // Over the pages, not a video; kept until they're there, as when the link started the app.
++    if (link.kind === 'playlists') {
++      if (/^#\/play\//.test(window.location.hash)) navigate(to.home);
++      return openPlaylists(link.id);
++    }
+     if (link.kind === 'remote') {
+       const { command, server } = link;
+       if (!server || (base && sameServer(server, base)))
 diff --git a/packages/web/src/app/downloads/page.tsx b/packages/web/src/app/downloads/page.tsx
 index 1cc322452..bdfb3519f 100644
 --- a/packages/web/src/app/downloads/page.tsx
@@ -1479,24 +1503,26 @@ index 000000000..7cb9f89c1
 +  return null;
 +}
 diff --git a/packages/web/src/components/shell/layout.tsx b/packages/web/src/components/shell/layout.tsx
-index b9b3c3f21..7306239b0 100644
+index b9b3c3f21..dba647b71 100644
 --- a/packages/web/src/components/shell/layout.tsx
 +++ b/packages/web/src/components/shell/layout.tsx
-@@ -53,6 +53,8 @@ import { VersionPickerProvider } from '@/features/versions/version-picker';
+@@ -53,6 +53,9 @@ import { VersionPickerProvider } from '@/features/versions/version-picker';
  import { RemoteTarget } from '@/features/remote/remote-target';
  import { RemoteSheet } from '@/features/remote/remote-sheet';
  import { WatchNextSync } from './watch-next';
 +import { FavouritesSync } from './favourites-sync';
 +import { AccountSync } from './account-sync';
++import { PlaylistsSync } from './playlists-sync';
  import { ReminderHost } from '@/features/live-tv/live-reminders';
  import { RandomPick } from '@/components/media/random-pick';
  import { ItemMenuHost } from '@/components/media/item-menu';
-@@ -408,6 +410,8 @@ export function WebLayout() {
+@@ -408,6 +411,9 @@ export function WebLayout() {
                    <RandomPick />
                    <PlaylistsHost />
                    {currentHost().watchNext && <WatchNextSync />}
 +                  {currentHost().showFavourites && <FavouritesSync />}
 +                  {currentHost().libraryAccount && <AccountSync />}
++                  {currentHost().showPlaylists && <PlaylistsSync />}
                    <ItemMenuHost>
                      <GlideLayers name="page">
                        <PageStack className={page} covered={playing} />
@@ -1602,6 +1628,39 @@ index 81195d7c0..77af02ac8 100644
    return stack.map((entry) => (
      <StackPage
        key={entry.id}
+diff --git a/packages/web/src/components/shell/playlists-sync.tsx b/packages/web/src/components/shell/playlists-sync.tsx
+new file mode 100644
+index 000000000..bea6603e8
+--- /dev/null
++++ b/packages/web/src/components/shell/playlists-sync.tsx
+@@ -0,0 +1,27 @@
++import React from 'react';
++import { t } from '@lingui/core/macro';
++import { playlistLink } from '@/lib/app-links';
++import { currentHost } from '@/lib/hosts';
++import { readCredentials } from '@/lib/jellyfin/credentials';
++import { useSession } from '@/lib/jellyfin/session';
++import { usePlaylists } from '@/lib/playlists';
++
++/** Hands the playlists' names to the iPhone's own search (AIOStreams for iOS). */
++export function PlaylistsSync() {
++  const { client, user } = useSession();
++  const { data } = usePlaylists();
++  React.useEffect(() => {
++    // Signed out, the page can fetch them once more as it fades out.
++    if (!data || readCredentials(client.base)?.userId !== user.Id) return;
++    currentHost().showPlaylists?.(
++      data
++        .filter((playlist) => playlist.Id && playlist.Name)
++        .map((playlist) => ({
++          title: playlist.Name!,
++          detail: t`Playlist`,
++          link: playlistLink(playlist.Id!),
++        }))
++    );
++  }, [client, user, data]);
++  return null;
++}
 diff --git a/packages/web/src/components/shell/watch-next.tsx b/packages/web/src/components/shell/watch-next.tsx
 index 2c44836d9..de6e34561 100644
 --- a/packages/web/src/components/shell/watch-next.tsx
@@ -2874,6 +2933,23 @@ index 000000000..77ee3a48a
 +    </p>
 +  );
 +}
+diff --git a/packages/web/src/features/playlists/playlists.tsx b/packages/web/src/features/playlists/playlists.tsx
+index 6bdb8e03a..915466292 100644
+--- a/packages/web/src/features/playlists/playlists.tsx
++++ b/packages/web/src/features/playlists/playlists.tsx
+@@ -130,8 +130,11 @@ export function PlaylistSheet({
+   const [fromList, setFromList] = React.useState(false);
+   const [left, setLeft] = React.useState<string | null>(null);
+   const [opened, setOpened] = React.useState(false);
+-  if (open !== opened) {
++  // Another asked for while one is open, as from the iPhone's search (AIOStreams for iOS).
++  const [asked, setAsked] = React.useState(playlist);
++  if (open !== opened || playlist !== asked) {
+     setOpened(open);
++    setAsked(playlist);
+     if (open) {
+       setShown(playlist ?? null);
+       setFromList(false);
 diff --git a/packages/web/src/features/versions/version-picker.tsx b/packages/web/src/features/versions/version-picker.tsx
 index b5d5a0b56..cd2796a81 100644
 --- a/packages/web/src/features/versions/version-picker.tsx
@@ -2973,10 +3049,28 @@ index 000000000..69686f1fd
 +  };
 +}
 diff --git a/packages/web/src/lib/app-links.ts b/packages/web/src/lib/app-links.ts
-index 095edecad..431c1d195 100644
+index 095edecad..bc19ca8ea 100644
 --- a/packages/web/src/lib/app-links.ts
 +++ b/packages/web/src/lib/app-links.ts
-@@ -81,6 +81,14 @@ export function parseAppLink(raw: string): AppLink | null {
+@@ -12,6 +12,8 @@ export type AppLink =
+   /** A video another app opened with this one, which plays in the player's place. */
+   | { kind: 'open'; path: string }
+   | { kind: 'party'; invite: Invite }
++  /** The playlists, or one of them (AIOStreams for iOS). */
++  | { kind: 'playlists'; id?: string }
+   /** Item ids belong to one server, which `server` names. */
+   | { kind: 'remote'; command: RemoteCommand; server?: string };
+ 
+@@ -23,6 +25,8 @@ export const playLink = (server: string, itemId: string, startMs: number) =>
+ export const itemLink = (server: string, itemId: string) =>
+   `aiostreams://item/${itemId}?server=${encodeURIComponent(server)}`;
+ 
++export const playlistLink = (id: string) => `aiostreams://playlists/${id}`;
++
+ function decode(value: string): string | null {
+   try {
+     return decodeURIComponent(value);
+@@ -81,6 +85,16 @@ export function parseAppLink(raw: string): AppLink | null {
      }
      case 'search':
        return { kind: 'route', path: to.search(param(query, 'q') ?? undefined) };
@@ -2988,6 +3082,8 @@ index 095edecad..431c1d195 100644
 +      return { kind: 'route', path: to.favourites() };
 +    case 'live':
 +      return { kind: 'route', path: to.live() };
++    case 'playlists':
++      return { kind: 'playlists', id: id ?? undefined };
      case 'open': {
        const url = param(query, 'url');
        const start = Number(param(query, 'start'));
@@ -3242,7 +3338,7 @@ index 7480bdfc8..323b571ca 100644
  /** An app that fetches files for the page and keeps them on the device. */
  export interface DownloadsHost {
 diff --git a/packages/web/src/lib/hosts/index.ts b/packages/web/src/lib/hosts/index.ts
-index f6fbb4a37..fe5803166 100644
+index f6fbb4a37..38b4ee087 100644
 --- a/packages/web/src/lib/hosts/index.ts
 +++ b/packages/web/src/lib/hosts/index.ts
 @@ -39,6 +39,8 @@ export interface WatchNextItem {
@@ -3284,12 +3380,16 @@ index f6fbb4a37..fe5803166 100644
    /** The device's media volume and screen brightness, 0 to 1, which swipes on the video set. */
    levels?: {
      read(): Promise<{ volume: number; brightness: number }>;
-@@ -280,6 +296,15 @@ export interface Host {
+@@ -280,6 +296,19 @@ export interface Host {
      hasRows: boolean;
      show(next: WatchNext): void;
    };
 +  /** The favourites, for the iPhone's own search (AIOStreams for iOS). */
 +  showFavourites?(items: FavouriteTitle[]): void;
++  /** The playlists, for the same (AIOStreams for iOS). */
++  showPlaylists?(
++    items: { title: string; detail: string; link: string }[]
++  ): void;
 +  /** Who is signed in, for the app to look titles up for Siri itself (AIOStreams for iOS). */
 +  libraryAccount?(account: {
 +    server: string;
@@ -3406,10 +3506,10 @@ index 8ec8e3c3a..7e428ac22 100644
        return tizenAppHost;
      case 'webos':
 diff --git a/packages/web/src/lib/hosts/shell/ios.ts b/packages/web/src/lib/hosts/shell/ios.ts
-index db494a560..a463654ad 100644
+index db494a560..681b6f743 100644
 --- a/packages/web/src/lib/hosts/shell/ios.ts
 +++ b/packages/web/src/lib/hosts/shell/ios.ts
-@@ -1,78 +1,136 @@
+@@ -1,78 +1,137 @@
  import { t } from '@lingui/core/macro';
 -import type { StatusColumn } from '..';
 -import { youTubeResolver } from '@/lib/hosts/youtube';
@@ -3534,6 +3634,7 @@ index db494a560..a463654ad 100644
 +  // For the iPhone's search and Siri's Continue Watching, which the app keeps.
 +  watchNext: appWatchNext({ imageWidth: 400, hasRows: false }),
 +  showFavourites: (items) => appBridge()?.send({ type: 'favourites', items }),
++  showPlaylists: (items) => appBridge()?.send({ type: 'playlists', items }),
 +  libraryAccount: (account) =>
 +    appBridge()?.send({ type: 'library-account', ...account }),
 +  // The app keeps a crash's report for the next launch, as the other apps do.

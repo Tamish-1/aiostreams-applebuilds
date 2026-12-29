@@ -13,4 +13,7 @@
 "Open downloads in ${applicationName}" = "Buka unduhan di ${applicationName}";
 "Show downloads in ${applicationName}" = "Tampilkan unduhan di ${applicationName}";
 "Go to downloads in ${applicationName}" = "Buka halaman unduhan di ${applicationName}";
+"Open playlists in ${applicationName}" = "Buka playlist di ${applicationName}";
+"Show playlists in ${applicationName}" = "Tampilkan playlist di ${applicationName}";
+"Go to playlists in ${applicationName}" = "Buka halaman playlist di ${applicationName}";
 "Reload ${applicationName} without custom CSS" = "Muat ulang ${applicationName} tanpa CSS khusus";

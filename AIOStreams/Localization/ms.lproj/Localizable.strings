@@ -25,6 +25,7 @@
 /* The app's actions in Siri, Spotlight and the Shortcuts app (AppActions). */
 "Continue Watching" = "Teruskan Menonton";
 "Live TV" = "TV Langsung";
+"Playlists" = "Senarai main";
 "Search for" = "Cari";
 "Search for ${term}" = "Cari ${term}";
 "What do you want to search for?" = "Apa yang anda mahu cari?";

@@ -13,4 +13,7 @@
 "Open downloads in ${applicationName}" = "在${applicationName}中打开下载";
 "Show downloads in ${applicationName}" = "在${applicationName}中显示下载";
 "Go to downloads in ${applicationName}" = "在${applicationName}中前往下载";
+"Open playlists in ${applicationName}" = "在${applicationName}中打开播放列表";
+"Show playlists in ${applicationName}" = "在${applicationName}中显示播放列表";
+"Go to playlists in ${applicationName}" = "在${applicationName}中前往播放列表";
 "Reload ${applicationName} without custom CSS" = "重新加载${applicationName}且不使用自定义 CSS";

@@ -13,4 +13,7 @@
 "Open downloads in ${applicationName}" = "${applicationName} uygulamasında indirilenleri aç";
 "Show downloads in ${applicationName}" = "${applicationName} uygulamasında indirilenleri göster";
 "Go to downloads in ${applicationName}" = "${applicationName} uygulamasında indirilenlere git";
+"Open playlists in ${applicationName}" = "${applicationName} uygulamasında oynatma listelerini aç";
+"Show playlists in ${applicationName}" = "${applicationName} uygulamasında oynatma listelerini göster";
+"Go to playlists in ${applicationName}" = "${applicationName} uygulamasında oynatma listelerine git";
 "Reload ${applicationName} without custom CSS" = "${applicationName} uygulamasını özel CSS olmadan yeniden yükle";

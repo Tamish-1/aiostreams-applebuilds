@@ -2,7 +2,7 @@ import CoreSpotlight
 import UniformTypeIdentifiers
 
 /**
- * What's being watched and the favourites, in the iPhone's own search, which opens a title's page in the app. The index
+ * What's being watched, the favourites and the playlists' names, in the iPhone's own search, which opens a title's page in the app. The index
  * stays on the device. The page sends each list as it changes, and nothing as it signs out, which empties the index.
  */
 @MainActor
@@ -39,6 +39,7 @@ final class Spotlight {
         titles.set(.watching, SpotlightTitles.titles(from: items))
         if JSON.strings(message["rows"]).isEmpty {
             titles.set(.favourites, [])
+            titles.set(.playlists, [])
             LibraryAccountStore.keep(nil)
         }
         changed()
@@ -47,6 +48,12 @@ final class Spotlight {
     /// The page's `favourites`.
     func favourites(_ message: [String: Any]) {
         titles.set(.favourites, SpotlightTitles.titles(from: message["items"]))
+        changed()
+    }
+
+    /// The page's `playlists`: their names alone.
+    func playlists(_ message: [String: Any]) {
+        titles.set(.playlists, SpotlightTitles.titles(from: message["items"]))
         changed()
     }
 

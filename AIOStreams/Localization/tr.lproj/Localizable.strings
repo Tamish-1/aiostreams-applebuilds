@@ -25,6 +25,7 @@
 /* The app's actions in Siri, Spotlight and the Shortcuts app (AppActions). */
 "Continue Watching" = "İzlemeye Devam Et";
 "Live TV" = "Canlı TV";
+"Playlists" = "Oynatma listeleri";
 "Search for" = "Ara";
 "Search for ${term}" = "${term} ara";
 "What do you want to search for?" = "Ne aramak istiyorsun?";

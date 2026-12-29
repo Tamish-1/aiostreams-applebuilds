@@ -25,6 +25,7 @@
 /* The app's actions in Siri, Spotlight and the Shortcuts app (AppActions). */
 "Continue Watching" = "Continuă vizionarea";
 "Live TV" = "TV în direct";
+"Playlists" = "Playlisturi";
 "Search for" = "Caută";
 "Search for ${term}" = "Caută ${term}";
 "What do you want to search for?" = "Ce vrei să cauți?";

@@ -13,4 +13,7 @@
 "Open downloads in ${applicationName}" = "Άνοιξε τις λήψεις στο ${applicationName}";
 "Show downloads in ${applicationName}" = "Δείξε τις λήψεις στο ${applicationName}";
 "Go to downloads in ${applicationName}" = "Πήγαινε στις λήψεις στο ${applicationName}";
+"Open playlists in ${applicationName}" = "Άνοιξε τις λίστες αναπαραγωγής στο ${applicationName}";
+"Show playlists in ${applicationName}" = "Δείξε τις λίστες αναπαραγωγής στο ${applicationName}";
+"Go to playlists in ${applicationName}" = "Πήγαινε στις λίστες αναπαραγωγής στο ${applicationName}";
 "Reload ${applicationName} without custom CSS" = "Επαναφόρτωσε το ${applicationName} χωρίς προσαρμοσμένο CSS";

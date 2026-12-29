@@ -36,6 +36,7 @@ enum AppActions {
         switch name {
         case "favorites", "favourites", "favorite", "favourite": return "favourites"
         case "downloads": return "downloads"
+        case "playlists": return "playlists"
         case "live tv", "live television", "live": return "live"
         default: return nil
         }
@@ -139,6 +140,17 @@ struct OpenDownloadsIntent: AppIntent {
     }
 }
 
+struct OpenPlaylistsIntent: AppIntent {
+    static let title: LocalizedStringResource = "Playlists"
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AppActions.open("playlists")
+        return .result()
+    }
+}
+
 struct ReloadWithoutCSSIntent: AppIntent {
     static let title: LocalizedStringResource = "Reload without custom CSS"
     static let description = IntentDescription("Starts the app's page again with every theme off, for this visit.")
@@ -195,6 +207,15 @@ struct SiriShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Live TV",
             systemImageName: "tv"
+        )
+        AppShortcut(
+            intent: OpenPlaylistsIntent(),
+            phrases: [
+                "Open playlists in \(.applicationName)", "Show playlists in \(.applicationName)",
+                "Go to playlists in \(.applicationName)",
+            ],
+            shortTitle: "Playlists",
+            systemImageName: "list.bullet"
         )
         AppShortcut(
             intent: ReloadWithoutCSSIntent(),

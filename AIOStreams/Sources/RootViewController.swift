@@ -445,6 +445,8 @@ final class RootViewController: UIViewController, @preconcurrency RendererViewLi
             Spotlight.shared.watchNext(message)
         case "favourites":
             Spotlight.shared.favourites(message)
+        case "playlists":
+            Spotlight.shared.playlists(message)
         case "library-account":
             // Not the demo server's (`DemoMode`).
             if DemoMode.address == nil { LibraryAccountStore.keep(LibraryAccount(message)) }

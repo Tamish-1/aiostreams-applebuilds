@@ -25,6 +25,7 @@
 /* The app's actions in Siri, Spotlight and the Shortcuts app (AppActions). */
 "Continue Watching" = "Συνέχεια παρακολούθησης";
 "Live TV" = "Ζωντανή τηλεόραση";
+"Playlists" = "Λίστες αναπαραγωγής";
 "Search for" = "Αναζήτηση για";
 "Search for ${term}" = "Αναζήτηση για ${term}";
 "What do you want to search for?" = "Τι θέλεις να αναζητήσεις;";
