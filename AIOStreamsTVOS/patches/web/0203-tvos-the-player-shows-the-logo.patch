@@ -1,0 +1,115 @@
+diff --git a/packages/web/src/features/player/controls.tsx b/packages/web/src/features/player/controls.tsx
+index e22b89f..28ced31 100644
+--- a/packages/web/src/features/player/controls.tsx
++++ b/packages/web/src/features/player/controls.tsx
+@@ -17,7 +17,7 @@ import {
+ import { LoadingSpinner } from '@aiostreams/ui/loading-spinner';
+ import { cn } from '@aiostreams/ui/core/styling';
+ import { touchScreen, tvLayout } from '@/lib/device';
+-import { clock, clockTime, itemSubtitle, itemTitle } from '@/lib/format';
++import { clock, clockTime, itemSubtitle } from '@/lib/format';
+ import { currentHost } from '@/lib/hosts';
+ import { appleTv } from '@/lib/hosts/shell/bridge';
+ import type { Chapter } from '@/lib/playback/chapters';
+@@ -62,6 +62,7 @@ import {
+ import { usePlayerKeys } from './keys';
+ import { ScreenLock } from './lock';
+ import { PauseScreen } from './pause-screen';
++import { TitleLogo } from './title-logo';
+ import { fitLabel, OptionButtons, type Quality } from './options';
+ import type { PlayingRelease } from '@/lib/subtitles/tracks';
+ import { ScrubStrip } from './scrub-strip';
+@@ -571,9 +572,7 @@ export function PlayerControls({
+           data-ui="player-title"
+           className="min-w-0 text-[length:var(--title)]"
+         >
+-          <p data-name="name" className="truncate font-semibold">
+-            {itemTitle(item)}
+-          </p>
++          <TitleLogo item={item} />
+           {subtitle && (
+             <p
+               data-name="detail"
+diff --git a/packages/web/src/features/player/title-logo.tsx b/packages/web/src/features/player/title-logo.tsx
+new file mode 100644
+index 0000000..1805839
+--- /dev/null
++++ b/packages/web/src/features/player/title-logo.tsx
+@@ -0,0 +1,77 @@
++import React from 'react';
++import { cn } from '@aiostreams/ui/core/styling';
++import { useSession } from '@/lib/jellyfin/session';
++import { logoUrl, posterUrl } from '@/lib/artwork/urls';
++import { itemTitle } from '@/lib/format';
++import { CachedImage } from '@/components/cached-image';
++import type { BaseItemDto } from '@/lib/jellyfin/types';
++
++/** The size a logo is read at. */
++const READ_W = 48;
++const READ_H = 24;
++/** A pixel this dark, of 255, is lost on the bar's black; a logo with this share of them gets a glow. */
++const DARK = 70;
++const DARK_SHARE = 0.25;
++
++/** Whether much of a logo would be lost on black. One that can't be read counts as dark. */
++async function isDark(src: string): Promise<boolean> {
++  try {
++    const bitmap = await createImageBitmap(await (await fetch(src)).blob());
++    const canvas = document.createElement('canvas');
++    canvas.width = READ_W;
++    canvas.height = READ_H;
++    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
++    const { width, height } = bitmap;
++    ctx.drawImage(bitmap, 0, 0, width, height, 0, 0, READ_W, READ_H);
++    bitmap.close();
++    const { data } = ctx.getImageData(0, 0, READ_W, READ_H);
++    let seen = 0;
++    let dark = 0;
++    for (let i = 0; i < data.length; i += 4) {
++      const alpha = data[i + 3];
++      const light =
++        0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
++      seen += alpha;
++      if (light < DARK) dark += alpha;
++    }
++    return seen > 0 && dark / seen > DARK_SHARE;
++  } catch {
++    return true;
++  }
++}
++
++/** The logo of what plays in the top bar, or its title where it has none or it doesn't load (AIOStreamsTVOS). */
++export function TitleLogo({ item }: { item: BaseItemDto }) {
++  const { client } = useSession();
++  // A channel's logo is its poster.
++  const logo =
++    logoUrl(client, item, { maxWidth: 480 }) ??
++    (item.Type === 'TvChannel'
++      ? posterUrl(client, item, { maxWidth: 480 })
++      : null);
++  const [failed, setFailed] = React.useState<string>();
++  const [dark, setDark] = React.useState<string>();
++  const title = itemTitle(item);
++  if (!logo || failed === logo)
++    return (
++      <p data-name="name" className="truncate font-semibold">
++        {title}
++      </p>
++    );
++  return (
++    <CachedImage
++      data-name="logo"
++      src={logo}
++      alt={title}
++      onError={() => setFailed(logo)}
++      onLoad={(e) =>
++        void isDark(e.currentTarget.src).then((is) => is && setDark(logo))
++      }
++      className={cn(
++        'mb-1 h-[2.5em] w-auto max-w-[min(100%,12em)] object-contain object-left rtl:object-right',
++        dark === logo &&
++          'my-1.5 ms-1.5 bg-gray-200 shadow-[0_0_6px_6px] shadow-gray-200'
++      )}
++    />
++  );
++}

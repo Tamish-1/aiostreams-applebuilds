@@ -358,6 +358,9 @@ What changed from the WebKit builds, on this branch:
   screen shows the programme the paused picture is from, its times and its description, where upstream's shows the
   channel's logo or name alone. It keeps to that programme once the next one starts, and follows a rewind. A programme
   played from its start shows its channel and times there too.
+- **The player's top bar shows a logo** (`patches/web/0203-tvos-the-player-shows-the-logo.patch`), the film's, show's or
+  channel's, in place of the title, which stays where there's no logo or it doesn't load.
+  A dark one gets a soft light patch behind it, as it would be lost on the bar's black.
 - **Back in Live TV's guide and channels** goes to the first channel, then to the header, and from there to the
   navigation (`patches/web/0194-tvos-back-in-live-tv-goes-to-the-first-channel.patch`); upstream's goes from any
   channel to the header. The guide keeps the time it's at. A Live TV a link opened is left at once, as before.
