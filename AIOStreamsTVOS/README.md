@@ -707,13 +707,13 @@ with `stream-open`, which the engine answers with a loopback address for the pla
   a few seconds of a remux, and torrents buffered where the desktop app played them through. Upload
   stays as the page sets it; the disk cache is the page's Keep on disk, 2 GB by default on the Apple TV,
   capped at a quarter of the free space.
-- The engine is built from the release in `pins.env` with `native/engine/patches/` applied. Since v1.2.5 it polls with no timeout
+- The engine is built from upstream's release in `pins.env`, as it is: any patch in `native/engine/patches/` would be applied. Since v1.2.5 it polls with no timeout
   while no timer is set; v1.2.4 asked kqueue for one Darwin refuses (`EINVAL`), which stopped the
   usenet engine on its first idle turn and left streams on "Reading the release", and patch `0001`,
   which capped that wait at an hour, is gone with it.
   - A crash in the engine ends its host, not the app: the wrapper says so (`engine-ended`), and the app starts
     another with its settings.
-  - `0002` reads the router's address from the routing table through `sysctl`, where the engine had
+  - Since v1.3.0, which took in patch `0002`, it reads the router's address from the routing table through `sysctl`, where it had
     none on Apple systems, so it can ask the router for a port by NAT-PMP or PCP. It matters only with
     **Incoming connections** on and no VPN; UPnP needs multicast, which a sideloaded app can't use.
 - The app menu's report has a **Torrent and usenet engine log** section: the engine's own lines, the
@@ -1162,7 +1162,7 @@ the page.
 | `TopShelf`     | The Top Shelf extension: Continue Watching and Next Up                 |
 | `Shared`       | What the app and the extension both read: the saved list               |
 | `../Shared`    | In the repository's root: what this app and the iPhone and iPad app are both built with (the subtitle index, first choice, picks and sync lines, picture subtitles' place, AVPlayer's captions, ASS handed to the page, live stream and catch-up addresses, playback health, YouTube trailers, licence texts) |
-| `../native/engine` | In the repository's root, for both apps: AIOStreams' torrent and usenet engine (its `host` crate at the release in `pins.env`, with `native/engine/patches/` applied) behind C functions, in Rust |
+| `../native/engine` | In the repository's root, for both apps: AIOStreams' torrent and usenet engine (its `host` crate at the release in `pins.env`) behind C functions, in Rust |
 | `Packages`     | `AetherHost`: AetherEngine at a pinned commit, for the app to link; `AIOEngine`: the engine's build and its Swift side |
 | `scripts`      | Building the web app into `WebBuild` and the engine into `Packages/AIOEngine` (both git-ignored); adding a release to the sideloading source |
 | `altstore`     | The AltStore-format sideloading source and its icon |

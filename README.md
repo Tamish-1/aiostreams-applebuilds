@@ -122,7 +122,7 @@ The Apple TV app is mickey2266's [AIOStreamsTVOS](https://github.com/mickey2266/
 | Pin | Also |
 | --- | --- |
 | `WEB_COMMIT` | Check that `web/ios-host.patch` and every patch in `AIOStreamsTVOS/patches/web` still apply with `git apply`; redo those that don't. |
-| `ENGINE_TAG`, `ENGINE_COMMIT` | `native/engine/patches` has to apply. `native/engine/Cargo.lock` holds the engine's version too, so a build stops at it once `scripts/build-engine.sh` has checked the new release out: run `cargo update -p host` in `native/engine`, then `python3 scripts/engine-licences.py` for the licence list, and commit both. |
+| `ENGINE_TAG`, `ENGINE_COMMIT` | Any patch in `native/engine/patches` has to apply (there are none now). `native/engine/Cargo.lock` holds the engine's version too, so a build stops at it once `scripts/build-engine.sh` has checked the new release out: run `cargo update -p host` in `native/engine`, then `python3 scripts/engine-licences.py` for the licence list, and commit both. |
 | `AETHER_COMMIT` | Note what it brings in `AIOStreamsTVOS/Packages/AetherHost/Package.swift`. |
 | `RENDERER_REPO`, `RENDERER_RELEASE`, `RENDERER_SHA256` | The hash is `renderer-apple.zip`'s in the release's `SHA256SUMS`. |
 
