@@ -143,24 +143,33 @@ struct TitleLookup {
 
     /// What was asked for by name: the titles called just that, else the server's first few.
     func titles(named said: String, of kinds: [Kind]) async throws -> [LibraryTitle] {
+        Array(try await all(named: said, of: kinds).prefix(Self.most))
+    }
+
+    private func all(named said: String, of kinds: [Kind]) async throws -> [LibraryTitle] {
         let name = said.trimmingCharacters(in: .whitespacesAndNewlines)
         // As the page's Search, which asks for nothing shorter.
         guard name.count >= 2 else { return [] }
         let found = try await search(name, kinds)
+        // First, as "The Lego Movie", "The Truman Show" and "Blade Runner 2049" are called just that.
         let exact = Self.called(name, in: found)
-        if !exact.isEmpty { return Array(exact.prefix(Self.most)) }
+        if !exact.isEmpty { return exact }
         // An episode's words, which `episodes(for:)` is for: whatever else the server finds isn't it.
         if let asked = EpisodeRequest(name) {
             // But for a film with an episode's number and no season's, as "Star Wars Episode 4".
-            return asked.season != nil ? [] : Array(found.filter { !$0.isShow && Self.plain($0.name).contains("episode") }.prefix(Self.most))
+            return asked.season != nil ? [] : found.filter { !$0.isShow && Self.plain($0.name).contains("episode") }
         }
-        // "Dune 1984", which no title is called; "Blade Runner 2049" is one, and found above.
+        // "The Fargo movie", "the show Fargo".
+        if let (rest, kind) = Self.splitKind(name) {
+            let ofKind = kinds.contains(kind) ? try await all(named: rest, of: [kind]) : []
+            if !ofKind.isEmpty || !kinds.contains(kind) { return ofKind }
+        }
+        // "Dune 1984".
         if let (rest, year) = Self.splitYear(name) {
-            let dated = try await search(rest, kinds).filter { $0.year == year }
-            let exact = Self.called(rest, in: dated)
-            if !dated.isEmpty { return Array((exact.isEmpty ? dated : exact).prefix(Self.most)) }
+            let dated = try await all(named: rest, of: kinds).filter { $0.year == year }
+            if !dated.isEmpty { return dated }
         }
-        return Array(found.prefix(Self.most))
+        return found
     }
 
     /// The episode asked for, in each show called that; for a whole season, the one to go on with.
@@ -184,6 +193,7 @@ struct TitleLookup {
         let found = try await titles(named: name, of: [.show])
         let exact = Self.called(name, in: found)
         if !exact.isEmpty { return exact }
+        if let (rest, kind) = Self.splitKind(name), kind == .show { return try await shows(named: rest, exactly: exactly) }
         for end in ["'s", "’s"] where name.lowercased().hasSuffix(end) {
             return try await shows(named: String(name.dropLast(2)), exactly: exactly)
         }
@@ -221,7 +231,10 @@ struct TitleLookup {
         }
         let found = try await titles(named: said, of: [.film, .show])
         if found.isEmpty { return .nothing }
-        return found.count == 1 ? .title(found[0]) : .search(said.trimmingCharacters(in: .whitespacesAndNewlines))
+        if found.count == 1 { return .title(found[0]) }
+        // Search takes a title alone, without "the movie".
+        let words = said.trimmingCharacters(in: .whitespacesAndNewlines)
+        return .search(Self.called(words, in: found).isEmpty ? Self.splitKind(words)?.rest ?? words : words)
     }
 
     /// The id of what stands for those words, as Siri asks for one.
@@ -281,8 +294,8 @@ struct TitleLookup {
     }
 
     private static func called(_ name: String, in titles: [LibraryTitle]) -> [LibraryTitle] {
-        let wanted = plain(name)
-        return wanted.isEmpty ? [] : titles.filter { plain($0.name) == wanted }
+        let wanted = plain(withoutThe(name))
+        return wanted.isEmpty ? [] : titles.filter { plain(withoutThe($0.name)) == wanted }
     }
 
     /// Without case, accents or punctuation, which speech doesn't give.
@@ -292,11 +305,39 @@ struct TitleLookup {
         return String(String.UnicodeScalarView(folded.unicodeScalars.filter(CharacterSet.alphanumerics.contains)))
     }
 
+    /// People leave it out of a title, and put it before one: "the Fargo movie".
+    private static func withoutThe(_ name: String) -> String {
+        name.lowercased().hasPrefix("the ") ? String(name.dropFirst(4)) : name
+    }
+
+    /// "the Fargo movie", "Fargo the TV show" and "the film Fargo": the title, and which kind was said.
+    static func splitKind(_ name: String) -> (rest: String, kind: Kind)? {
+        // English, and what Spanish, Portuguese, Italian, French and German say.
+        let kinds: [(Kind, String)] = [
+            (.film, "movie|film|filme|pel[ií]cula"),
+            (.show, "(?:tv |television )?(?:show|series)|s[eé]rie|serie tv"),
+        ]
+        for (kind, words) in kinds {
+            for pattern in ["^(.*\\S),?\\s+(?:the\\s+)?(?:\(words))$", "^(?:the\\s+)?(?:\(words))\\s+(?:called\\s+|named\\s+)?(\\S.*)$"] {
+                guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
+                      let match = regex.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
+                      let title = Range(match.range(at: 1), in: name) else { continue }
+                let rest = withoutThe(String(name[title]))
+                if !rest.isEmpty, rest.lowercased() != "the" { return (rest, kind) }
+            }
+        }
+        return nil
+    }
+
+    /// The year said last, or first: "Dune 1984", "the 1984 Dune".
     static func splitYear(_ name: String) -> (rest: String, year: Int)? {
-        let words = name.split(separator: " ")
-        guard words.count > 1, let last = words.last?.trimmingCharacters(in: CharacterSet(charactersIn: "()")),
-              last.count == 4, let year = Int(last), (1880...2100).contains(year) else { return nil }
-        return (words.dropLast().joined(separator: " "), year)
+        let words = withoutThe(name).split(separator: " ")
+        guard words.count > 1 else { return nil }
+        for (word, rest) in [(words[words.count - 1], words.dropLast()), (words[0], words.dropFirst())] {
+            let said = word.trimmingCharacters(in: CharacterSet(charactersIn: "()"))
+            if said.count == 4, let year = Int(said), (1880...2100).contains(year) { return (rest.joined(separator: " "), year) }
+        }
+        return nil
     }
 
     static func encoded(_ text: String) -> String {
