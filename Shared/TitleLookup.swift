@@ -1014,7 +1014,9 @@ struct TitleLookup {
         }
         if let ofSeries { return found + [ofSeries] }
         let films = try await films(ofSeries: title)
-        guard shows.isEmpty ? Self.isSeries(title, in: films) || !Self.called(title, in: films).isEmpty : Self.isSeries(title, in: films) else { return found }
+        // With a show, "Name: Something" is one of its specials, as Doctor Who's are listed as films; only a number makes a series.
+        let isNumbered = films.contains { if case .number = Self.part(of: $0.name, in: title) { true } else { false } }
+        guard shows.isEmpty ? Self.isSeries(title, in: films) || !Self.called(title, in: films).isEmpty : isNumbered else { return found }
         return await found + sequels(for: SequelRequest(series: title, pick: asked.pick), in: films)
     }
 
@@ -1037,6 +1039,13 @@ struct TitleLookup {
         let films = found.filter { !$0.isShow }, shows = found.filter(\.isShow)
         guard asked.isOriginal else {
             var again = (films.dropFirst() + shows.dropFirst()).sorted { ($0.year ?? 0) < ($1.year ?? 0) }
+            // Of several films, the newest where a numbered one goes on from it: Dune of 2021, whatever else has the name. Not
+            // Cinderella of 1950, which others came after.
+            if films.count > 2, shows.count < 2 {
+                let series = try await self.films(ofSeries: asked.title)
+                if series.contains(where: { Self.part(of: $0.name, in: asked.title) == .number(2) }),
+                   let start = Self.order(of: asked.title, in: series).first, again.last?.id == start.id { return [start] }
+            }
             // A show made of a film, or a film of a show: the Fargo reboot.
             if again.isEmpty, let first = found.first { again = found.filter { $0.year != first.year } }
             return Array(again.suffix(Self.most))
