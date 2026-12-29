@@ -611,14 +611,14 @@ struct TitleLookup {
     }
 
     /**
-     * Everything that what was said can mean, a few at most: a film, a show, an episode or a live channel. With
-     * `firstOfSeries`, a name several films have is the first of their series, where they are one: Scream is 1996's.
+     * Everything that what was said can mean, a few at most: a film, a show, an episode or a live channel. A name several
+     * films have is the first of their series, where they are one: Scream is 1996's, and Avengers 2012's.
      */
-    func matches(for said: String, firstOfSeries: Bool = false) async throws -> [LibraryTitle] {
+    func matches(for said: String) async throws -> [LibraryTitle] {
         let name = said.trimmingCharacters(in: .whitespacesAndNewlines)
         if Self.isNoName(name) { return Array(Self.called(name, in: try await search(name, [.film, .show])).prefix(Self.most)) }
         // A title called just that comes first, so "Open Season 2" isn't a season's.
-        let mine = try await known(named: name, firstOfSeries: firstOfSeries)
+        let mine = try await known(named: name)
         if !mine.isEmpty { return mine }
         if let asked = EpisodeRequest(name) {
             // A title or a channel can have those words: Open Season 2, Test Pilot, Sky Cinema Premiere.
@@ -644,13 +644,14 @@ struct TitleLookup {
         let exact = Self.called(name, in: named)
         // One that plays a title round the clock, as lists have for many, isn't what the title's name asks for.
         if !sure, !exact.isEmpty, let found = channel, Self.isLoop(found) { channel = nil }
-        if firstOfSeries, channel == nil || !sure && !Self.isNetwork(name), named.count > 1 {
+        if channel == nil || !sure && !Self.isNetwork(name), named.count > 1 {
             let kind = Self.splitKind(name)
             let series = exact.isEmpty && kind?.kind == .film ? kind?.rest ?? name : name
             // A show of that name doesn't matter where the films are a series, as Scream's; one film and a show are a choice.
-            if Self.called(series, in: named).filter({ !$0.isShow }).count > 1 {
-                let first = try await films(for: SequelRequest(series: series, pick: .number(1)), said: series)
-                if first.count == 1 { return first }
+            if Self.called(series, in: named).contains(where: { !$0.isShow }) {
+                let films = try await films(ofSeries: series)
+                let first = Self.sequels(of: series, pick: .number(1), in: films)
+                if first.count == 1, Self.isSeries(series, in: films) { return first }
             }
         }
         if channel == nil, exact.isEmpty, let asked = SequelRequest(numbered: name) {
@@ -670,7 +671,7 @@ struct TitleLookup {
      * What's called that in the first list that has any: Continue Watching and Next Up, Upcoming, the downloads, the favourites. Said
      * with "the movie", "the show" or a year, only what those fit. Empty where the server is to be searched.
      */
-    private func known(named name: String, onlyShows: Bool = false, firstOfSeries: Bool = false) async throws -> [LibraryTitle] {
+    private func known(named name: String, onlyShows: Bool = false) async throws -> [LibraryTitle] {
         guard let known, known.server == account.server else { return [] }
         var ways: [(name: String, kind: Kind?, year: Int?)] = [(name, nil, nil)]
         if let (rest, year) = Self.splitYear(name) { ways.append((rest, nil, year)) }
@@ -685,9 +686,9 @@ struct TitleLookup {
                     (!onlyShows || one.isShow) && (way.kind == nil || one.isShow == (way.kind == .show)) && (way.year == nil || one.year == way.year)
                 }
                 var found = Self.called(way.name, among: fit, \.name)
-                // The last watched of them; and of a series' films, on the Apple TV, the first.
+                // The last watched of them; and of a series' films, the first.
                 if at == 0 { found = Array(found.prefix(1)) }
-                if firstOfSeries, !found.contains(where: \.isShow), let first = found.min(by: { $0.year ?? .max < $1.year ?? .max }) { found = [first] }
+                if !found.contains(where: \.isShow), let first = found.min(by: { $0.year ?? .max < $1.year ?? .max }) { found = [first] }
                 // None where the server no longer has them.
                 let titles = found.isEmpty ? [] : try await titles(ids: found.prefix(Self.most).map(\.id))
                 if !titles.isEmpty { return titles }
@@ -705,17 +706,36 @@ struct TitleLookup {
 
     /// The film asked for in a series. More than one where it isn't sure, for the person to pick.
     private func films(for asked: SequelRequest, said: String) async throws -> [LibraryTitle] {
-        var found = try await search(asked.series, [.film])
-        // What tells the first film from others of its name, where a full page left it out.
-        if !found.contains(where: { Self.part(of: $0.name, in: asked.series) == .number(2) }) {
-            found += try await search("\(asked.series) 2", [.film]).filter { film in !found.contains { $0.id == film.id } }
-        }
+        let found = try await films(ofSeries: asked.series)
         let one = Self.sequels(of: asked.series, pick: asked.pick, in: found)
         // "The Last Starfighter movie" is a film called that, and "the first Purge movie" may be The First Purge.
         guard let (rest, _) = Self.splitKind(said) else { return one }
         let named = Self.called(rest, in: found.isEmpty ? try await search(rest, [.film]) : found)
         if asked.pick != .number(1), !named.isEmpty { return named }
         return one + named.filter { film in !one.contains { $0.id == film.id } }
+    }
+
+    private func films(ofSeries series: String) async throws -> [LibraryTitle] {
+        // Without "The", which the sequels' names may not have: Avengers: Endgame.
+        let series = Self.withoutThe(series)
+        var found = try await search(series, [.film])
+        if !Self.isSeries(series, in: found), let and = Self.ways(series).first(where: { $0.contains("&") }) {
+            found += try await search(and, [.film]).filter { film in !found.contains { $0.id == film.id } }
+        }
+        // What tells the first film from others of its name, where a full page left it out.
+        if found.contains(where: { Self.part(of: $0.name, in: series) == .number(2) }) { return found }
+        let second = try await search("\(series) 2", [.film]).filter { film in !found.contains { $0.id == film.id } }
+        return found + second
+    }
+
+    /// Whether there's more than films of the name alone, which can be remakes or strangers.
+    private static func isSeries(_ series: String, in found: [LibraryTitle]) -> Bool {
+        found.contains { film in
+            switch part(of: film.name, in: series) {
+            case .number, .subtitle: true
+            default: false
+            }
+        }
     }
 
     /// "A random movie" and "the last episode", which name nothing.
@@ -735,13 +755,27 @@ struct TitleLookup {
         }.filter { $0.film.released.map { $0 <= today } ?? true }
         let alone = films.filter { $0.part == .alone }
         let second = films.filter { $0.part == .number(2) }.map(\.year).min()
-        // Where films have numbers, one with other words after the name is another film: Scream Queen.
-        let numbered = films.contains { if case .number = $0.part { true } else { false } }
-        let after = films.filter { $0.part != .alone && !(numbered && $0.part == .words) }
+        // Where films have numbers or subtitles, one with other words after the name is another film: Scream Queen, Avengers Grimm.
+        let marked = films.contains { switch $0.part { case .number, .subtitle: true; default: false } }
+        let after = films.filter { $0.part != .alone && !(marked && $0.part == .words) }
         let next = second ?? after.map(\.year).min()
-        let first = alone.filter { film in next.map { film.year <= $0 } ?? true }.max { $0.year < $1.year }
-        // Two of one name with no second film to tell them by, as The Avengers and Fast & Furious.
-        if pick == .number(1), second == nil, alone.count > 1 { return alone.sorted { $0.year < $1.year }.map(\.film) }
+        var first = alone.filter { film in next.map { film.year <= $0 } ?? true }.max { $0.year < $1.year }
+        if second == nil, alone.count > 1 {
+            // Two of one name with nothing after to tell them by.
+            if next == nil { if pick == .number(1) { return alone.sorted { $0.year < $1.year }.map(\.film) } }
+            // It's the one most of the others soon follow: Avengers is 2012's, not 1998's.
+            let years = alone.map(\.year).sorted()
+            let followers = { (year: Int) in
+                after.filter { $0.year >= year && $0.year <= year + 12 && $0.year < years.first { $0 > year } ?? .max }.count
+            }
+            first = alone.sorted { $0.year < $1.year }.reduce(nil) { best, film in
+                best.map { followers(film.year) > followers($0.year) } ?? true ? film : best
+            }
+            // And back from there as long as no gap is long: to 2001 for Fast & Furious, whose fourth has the first's name.
+            while let one = first, let before = alone.filter({ $0.year < one.year }).max(by: { $0.year < $1.year }), one.year - before.year <= 10 {
+                first = before
+            }
+        }
         let start = first?.year ?? after.map(\.year).min() ?? 0
         let all = (alone + after).filter { $0.year >= start }.sorted { $0.year < $1.year }
         let one: LibraryTitle? = switch pick {
@@ -991,7 +1025,7 @@ struct TitleLookup {
             (.show, "(?:tv |television )?(?:show|series)|s[eé]rie|serie tv"),
         ]
         for (kind, words) in kinds {
-            for pattern in ["^(.*\\S),?\\s+(?:the\\s+)?(?:\(words))$", "^(?:the\\s+)?(?:\(words))\\s+(?:called\\s+|named\\s+)?(\\S.*)$"] {
+            for pattern in ["^(.*?\\S),?\\s+(?:the\\s+)?(?:\(words))$", "^(?:the\\s+)?(?:\(words))\\s+(?:called\\s+|named\\s+)?(\\S.*)$"] {
                 guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
                       let match = regex.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
                       let title = Range(match.range(at: 1), in: name) else { continue }
