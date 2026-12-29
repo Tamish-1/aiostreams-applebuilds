@@ -174,8 +174,8 @@ struct EpisodeRequest: Equatable {
                 pick = .number(first)
             } else if let one = Self.take("\(Self.the)\\b\(Self.episodeWord)\\s+(?:number\\s+)?\(Self.number)\\b", from: &rest)?[0].flatMap(Self.number) {
                 (pick, sure) = (.number(one), season != nil)
-            } else if let parts = Self.take("\(Self.the)\\b(?:(season|series|show)(?:'s)?\\s+)?(?:(finale)|premiere|opener|pilot)(?:\\s+episode)?(?=\\s*$|\\s+(?:of|from|for|in|to)\\b)", from: &rest)
-                ?? (season == nil ? nil : Self.take("\(Self.the)\\b(?:(season)\\s+)?(?:(finale)|premiere|opener)\\b", from: &rest)) {
+            } else if let parts = Self.take("\(Self.the)(?:\(season == nil ? "\\b" : "^\\s*(?:the\\s+)?")(season|series|show)(?:'s)?\\s+)?\\b(?:(finale)|premiere|opener|pilot)(?:\\s+episode)?(?=\\s*$|\\s+(?:of|from|for|in|to)\\b)", from: &rest)
+                ?? (season == nil ? nil : Self.take("(?:^\\s*(?:the\\s+)?(season)\\s+)?\\b(?:(finale)|premiere|opener)\\b", from: &rest)) {
                 sure = parts[0] != nil || season != nil || parts.joined
                 pick = parts[1] == nil ? .number(1) : .last(1)
                 // "The season premiere" is that of the season on now.
@@ -284,32 +284,54 @@ enum Ordinal {
     }
 }
 
-/// "The first Scream movie", "the second film in the Dune series" and "the latest Scream movie", taken apart.
+/// "The first Scream movie", "the second film in the Dune series", "the latest Scream movie" and "a random one", taken apart.
 struct SequelRequest: Equatable {
-    let series: String
-    /// Nil for the latest.
-    let number: Int?
+    enum Pick: Equatable {
+        case number(Int)
+        /// The latest is 1, the one before it 2.
+        case last(Int)
+        case random
+        /// The first not watched.
+        case next
+    }
 
-    init(series: String, number: Int?) {
+    let series: String
+    let pick: Pick
+
+    init(series: String, pick: Pick) {
         self.series = series
-        self.number = number
+        self.pick = pick
     }
 
     init?(_ said: String) {
-        let which = "(?:the\\s+)?(?:very\\s+)?(?:\(Ordinal.pattern)|(original)|(latest|newest|last|new|most recent))"
+        let which = "(?:the\\s+|an?\\s+)?(?:very\\s+)?(?:(\(Ordinal.words)|next)[\\s-]+to[\\s-]+last|(penultimate)|\(Ordinal.pattern)|(original)"
+            + "|(latest|newest|last|final|new|most\\s+recent)|((?:any\\s+)?random|any)|(next(?:\\s+unwatched)?|(?:first\\s+)?unwatched))"
         for pattern in [
             "^\(which)\\s+(\\S.*?)\\s+(?:movie|film)$",
             "^\(which)\\s+(?:movie|film)\\s+(?:of|in|from)\\s+(?:the\\s+)?(\\S.*?)(?:\\s+(?:series|franchise|movies|films|saga|trilogy))?$",
+            "^\(which)\\s+of\\s+(?:the\\s+)?(\\S.*?)\\s+(?:movies|films)$",
         ] {
             guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
                   let match = regex.firstMatch(in: said, range: NSRange(said.startIndex..., in: said)) else { continue }
             let part = { (at: Int) in Range(match.range(at: at), in: said).map { String(said[$0]) } }
-            guard let name = part(4) else { continue }
+            guard let name = part(8) else { continue }
             series = name
-            number = part(1).flatMap(Ordinal.number) ?? (part(2) == nil ? nil : 1)
+            if let number = part(3).flatMap(Ordinal.number) { pick = .number(number) }
+            else if part(4) != nil { pick = .number(1) }
+            else if part(5) != nil { pick = .last(1) }
+            else if part(6) != nil { pick = .random }
+            else if part(7) != nil { pick = .next }
+            else { pick = .last(part(1).flatMap(Ordinal.number) ?? 2) }
             return
         }
         return nil
+    }
+
+    /// "John Wick 4", for a film that isn't called just that.
+    init?(numbered said: String) {
+        let words = said.split(separator: " ")
+        guard words.count > 1, let number = Int(TitleLookup.digits(String(words[words.count - 1]))), (2...30).contains(number) else { return nil }
+        self.init(series: words.dropLast().joined(separator: " "), pick: .number(number))
     }
 }
 
@@ -326,7 +348,9 @@ struct ChannelRequest: Equatable {
         guard words.count - from >= 2 else { return nil }
         let rest: [String]
         if lower[from] == "channel" {
-            rest = Array(words[(from + (lower[from + 1] == "number" ? 2 : 1))...])
+            // "The Channel 5 channel".
+            let end = lower.last == "channel" && words.count - from > 2 ? words.count - 1 : words.count
+            rest = Array(words[min(end, from + (lower[from + 1] == "number" ? 2 : 1))..<end])
         } else if lower.last == "channel" {
             rest = Array(words[from..<(words.count - 1)])
         } else { return nil }
@@ -335,6 +359,17 @@ struct ChannelRequest: Equatable {
         let number = rest.count == 1 ? EpisodeRequest.words.firstIndex(of: name.lowercased()).map { String($0 + 1) } ?? name : name
         isNumber = number.range(of: "^\\d+([.-]\\d+)?$", options: .regularExpression) != nil
         channel = isNumber ? number : name
+    }
+}
+
+extension ChannelRequest {
+    /// "ABC live" and "ABC on live TV" without that; nil where it wasn't said. Saturday Night Live is a title first.
+    static func withoutLive(_ said: String) -> String? {
+        for pattern in ["\\s+(?:on\\s+)?live(?:\\s+tv)?$", "^(?:the\\s+)?live\\s+"] {
+            let rest = said.replacingOccurrences(of: pattern, with: "", options: [.regularExpression, .caseInsensitive])
+            if rest != said, !rest.isEmpty { return rest }
+        }
+        return nil
     }
 }
 
@@ -357,14 +392,15 @@ struct TitleLookup {
         let name = said.trimmingCharacters(in: .whitespacesAndNewlines)
         // As the page's Search, which asks for nothing shorter.
         guard name.count >= 2 else { return [] }
-        let found = try await search(name, kinds)
+        var found = try await search(name, kinds)
+        if Self.called(name, in: found).isEmpty { found = await otherwise(name, kinds) + found }
         // First, as "The Lego Movie", "The Truman Show" and "Blade Runner 2049" are called just that.
         let exact = Self.called(name, in: found)
         if !exact.isEmpty { return exact }
         // An episode's words, which `episodes(for:)` is for: whatever else the server finds isn't it.
         if let asked = EpisodeRequest(name) {
             // But for a film with an episode's number and no season's, as "Star Wars Episode 4".
-            return asked.sure ? [] : found.filter { !$0.isShow && Self.plain($0.name).contains("episode") }
+            return asked.sure ? [] : Self.films(of: asked, in: found)
         }
         // "The Fargo movie", "the show Fargo".
         if let (rest, kind) = Self.splitKind(name) {
@@ -377,6 +413,63 @@ struct TitleLookup {
             if !dated.isEmpty { return dated }
         }
         return found
+    }
+
+    /// The films and shows with that name and no other, said with "the movie" or a year too.
+    private func justCalled(_ name: String) async throws -> [LibraryTitle] {
+        let found = Self.called(name, in: try await search(name, [.film, .show]))
+        if !found.isEmpty { return found }
+        if let (rest, kind) = Self.splitKind(name) { return Self.called(rest, in: try await search(rest, [kind])) }
+        if let (rest, year) = Self.splitYear(name) {
+            return Self.called(rest, in: try await search(rest, [.film, .show])).filter { $0.year == year }
+        }
+        return await otherwise(name, [.film, .show])
+    }
+
+    /// What is called that with the other ways to write a number, as HBO Two, Rocky 4 and Open Season Three are, or "and".
+    private func otherwise(_ name: String, _ kinds: [Kind]) async -> [LibraryTitle] {
+        var found: [LibraryTitle] = []
+        for way in Self.ways(name) where found.isEmpty {
+            // One of these failing is no more than one that finds nothing.
+            found = Self.called(name, in: await (try? search(way, kinds)) ?? [])
+        }
+        return found
+    }
+
+    static func ways(_ name: String) -> [String] {
+        let words = name.split(separator: " ").map(String.init)
+        let written = { (as: (Int) -> String?) in
+            words.enumerated().map { at, word in at == 0 ? word : Int(digits(word)).flatMap(`as`) ?? word }.joined(separator: " ")
+        }
+        let and = name.replacingOccurrences(of: "\\s+and\\s+", with: " & ", options: [.regularExpression, .caseInsensitive])
+        let all = [written { String($0) }, written { $0 >= 1 && $0 <= EpisodeRequest.words.count ? EpisodeRequest.words[$0 - 1] : nil },
+                   written { $0 >= 1 && $0 <= romans.count ? romans[$0 - 1].uppercased() : nil }, and]
+        return all.enumerated().filter { $0.element.lowercased() != name.lowercased() && all.firstIndex(of: $0.element) == $0.offset }.map(\.element)
+    }
+
+    private static let romans = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"]
+
+    /// A number in words or Roman numerals in digits; any other word as it is.
+    static func digits(_ word: String) -> String {
+        let word = word.lowercased()
+        return (EpisodeRequest.words.firstIndex(of: word) ?? romans.firstIndex(of: word)).map { String($0 + 1) } ?? word
+    }
+
+    /// The film a number of an episode is, as in "Star Wars Episode 4", which its name has as IV.
+    private static func films(of asked: EpisodeRequest, in found: [LibraryTitle]) -> [LibraryTitle] {
+        guard asked.season == nil, case .number(let number) = asked.pick else { return [] }
+        let show = plain(withoutThe(asked.show))
+        return found.filter { film in
+            guard !film.isShow, !film.isEpisode, plain(withoutThe(film.name)).hasPrefix(show) else { return false }
+            let words = film.name.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+            guard let at = words.firstIndex(of: "episode"), at + 1 < words.count else { return false }
+            return digits(words[at + 1]) == String(number)
+        }
+    }
+
+    private func films(of asked: EpisodeRequest) async throws -> [LibraryTitle] {
+        guard asked.season == nil, case .number = asked.pick else { return [] }
+        return Self.films(of: asked, in: try await search("\(asked.show) Episode", [.film]))
     }
 
     /// The episode asked for, in each show called that.
@@ -448,7 +541,12 @@ struct TitleLookup {
         for end in ["'s", "’s"] where name.lowercased().hasSuffix(end) {
             return try await shows(named: String(name.dropLast(2)), exactly: exactly)
         }
-        return exactly ? [] : Array(found.prefix(1))
+        // Its guess is taken where most of the words are in it, or none and it has no other, as one listed by its original name: Star Wars isn't Star Trek.
+        if exactly { return [] }
+        let wanted = Set(Self.words(Self.withoutThe(name)))
+        let near = found.first { Set(Self.words($0.name)).intersection(wanted).count * 2 > wanted.count }
+        let other = found.count == 1 && Set(Self.words(found[0].name)).isDisjoint(with: wanted)
+        return near.map { [$0] } ?? (other ? found : [])
     }
 
     /// Those of one season, or all.
@@ -468,11 +566,17 @@ struct TitleLookup {
      */
     func matches(for said: String, firstOfSeries: Bool = false) async throws -> [LibraryTitle] {
         let name = said.trimmingCharacters(in: .whitespacesAndNewlines)
+        if Self.isNoName(name) { return Array(Self.called(name, in: try await search(name, [.film, .show])).prefix(Self.most)) }
         if let asked = EpisodeRequest(name) {
-            // What may be a title is one where the server has it: Test Pilot.
-            let named = asked.sure ? [] : Self.called(name, in: try await search(name, [.film, .show]))
-            let found = named.isEmpty ? try await episodes(for: asked) : named
-            return Array((found.isEmpty ? try await titles(named: name, of: [.film, .show]) : found).prefix(Self.most))
+            // A title or a channel can have those words: Open Season 2, Test Pilot, Sky Cinema Premiere.
+            async let title = try? justCalled(name)
+            async let live = asked.sure ? nil : try? channels(named: name).0
+            async let episodes = episodes(for: asked)
+            let called = await title ?? []
+            if !called.isEmpty { return Array(called.prefix(Self.most)) }
+            if let channel = await live { return [channel] }
+            let found = try await episodes
+            return Array((found.isEmpty ? try await films(of: asked) : found).prefix(Self.most))
         }
         if let asked = SequelRequest(name) {
             let found = try await films(for: asked, said: name)
@@ -490,17 +594,21 @@ struct TitleLookup {
             let series = exact.isEmpty && kind?.kind == .film ? kind?.rest ?? name : name
             // A show of that name doesn't matter where the films are a series, as Scream's; one film and a show are a choice.
             if Self.called(series, in: named).filter({ !$0.isShow }).count > 1 {
-                let first = try await films(for: SequelRequest(series: series, number: 1), said: series)
+                let first = try await films(for: SequelRequest(series: series, pick: .number(1)), said: series)
                 if first.count == 1 { return first }
             }
+        }
+        if channel == nil, exact.isEmpty, let asked = SequelRequest(numbered: name) {
+            let film = Self.sequels(of: asked.series, pick: asked.pick, in: try await search(asked.series, [.film]))
+            if !film.isEmpty { return film }
         }
         guard let channel else {
             // A channel that isn't there isn't whatever else the server finds, but may be a title: Channel Zero.
             return Array((ChannelRequest(name) == nil ? named : exact).prefix(Self.most))
         }
         // "Channel 7", and a network's name: films are called ABC and Fox too, though not many ask for those.
-        if sure || (exact.isEmpty && Self.splitKind(name) == nil) || Self.isNetwork(name) { return [channel] }
-        return exact.isEmpty ? Array(named.prefix(Self.most)) : Array((exact + [channel]).prefix(Self.most))
+        if sure || exact.isEmpty || Self.isNetwork(name) { return [channel] }
+        return Array((exact + [channel]).prefix(Self.most))
     }
 
     /// The film asked for in a series. More than one where it isn't sure, for the person to pick.
@@ -510,11 +618,18 @@ struct TitleLookup {
         if !found.contains(where: { Self.part(of: $0.name, in: asked.series) == .number(2) }) {
             found += try await search("\(asked.series) 2", [.film]).filter { film in !found.contains { $0.id == film.id } }
         }
-        let one = Self.sequels(of: asked.series, number: asked.number, in: found)
+        let one = Self.sequels(of: asked.series, pick: asked.pick, in: found)
         // "The Last Starfighter movie" is a film called that, and "the first Purge movie" may be The First Purge.
         guard let (rest, _) = Self.splitKind(said) else { return one }
         let named = Self.called(rest, in: found.isEmpty ? try await search(rest, [.film]) : found)
+        if asked.pick != .number(1), !named.isEmpty { return named }
         return one + named.filter { film in !one.contains { $0.id == film.id } }
+    }
+
+    /// "A random movie" and "the last episode", which name nothing.
+    private static func isNoName(_ said: String) -> Bool {
+        said.range(of: "^(?:(?:the|an?|any|some|my)\\s+)?(?:(?:random|last|latest|newest|new|next|first|final)\\s+)?(?:movie|film|show|series|season|episode)$",
+                   options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     /**
@@ -522,7 +637,7 @@ struct TitleLookup {
      * number or with a subtitle. Of those with the name alone, as Scream is from 1981, 1996 and 2022, the first is the last
      * before the second film.
      */
-    static func sequels(of series: String, number: Int?, in found: [LibraryTitle], today: Date = Date()) -> [LibraryTitle] {
+    static func sequels(of series: String, pick: SequelRequest.Pick, in found: [LibraryTitle], today: Date = Date()) -> [LibraryTitle] {
         let films = found.compactMap { film in
             film.isShow || film.year == nil ? nil : part(of: film.name, in: series).map { (film: film, part: $0, year: film.year ?? 0) }
         }.filter { $0.film.released.map { $0 <= today } ?? true }
@@ -534,13 +649,17 @@ struct TitleLookup {
         let next = second ?? after.map(\.year).min()
         let first = alone.filter { film in next.map { film.year <= $0 } ?? true }.max { $0.year < $1.year }
         // Two of one name with no second film to tell them by, as The Avengers and Fast & Furious.
-        if number == 1, second == nil, alone.count > 1 { return alone.sorted { $0.year < $1.year }.map(\.film) }
+        if pick == .number(1), second == nil, alone.count > 1 { return alone.sorted { $0.year < $1.year }.map(\.film) }
         let start = first?.year ?? after.map(\.year).min() ?? 0
         let all = (alone + after).filter { $0.year >= start }.sorted { $0.year < $1.year }
-        guard let number else { return all.last.map { [$0.film] } ?? [] }
-        if number == 1 { return (first ?? all.first).map { [$0.film] } ?? [] }
-        if let one = all.first(where: { $0.part == .number(number) }) { return [one.film] }
-        return all.count >= number ? [all[number - 1].film] : []
+        let one: LibraryTitle? = switch pick {
+        case .number(1): (first ?? all.first)?.film
+        case .number(let number): all.first { $0.part == .number(number) }?.film ?? (all.count >= number && number > 0 ? all[number - 1].film : nil)
+        case .last(let back): all.count >= back ? all[all.count - back].film : nil
+        case .random: all.randomElement()?.film
+        case .next: (all.first { !$0.film.watched } ?? all.first)?.film
+        }
+        return one.map { [$0] } ?? []
     }
 
     enum SeriesPart: Equatable { case alone, number(Int), subtitle, words }
@@ -575,13 +694,18 @@ struct TitleLookup {
     }
 
     /// The channel of that name or number, and whether a channel was asked for in so many words.
-    func channels(named name: String) async throws -> (LibraryTitle?, sure: Bool) {
+    func channels(named said: String) async throws -> (LibraryTitle?, sure: Bool) {
+        // "The Channel 5 channel" is Channel 5.
+        let name = said.replacingOccurrences(
+            of: "^((?:the\\s+)?channel\\s.*\\S)\\s+channel$", with: "$1", options: [.regularExpression, .caseInsensitive])
         let asked = ChannelRequest(name)
         // One that is called that comes first: Channel 4, Disney Channel. Without "the", which a server would look for too.
         async let byName = search(Self.withoutThe(name), [.channel])
         let other = asked == nil ? [] : try await search(asked!.channel, [.channel]).filter(\.isChannel)
         let found = try await byName.filter(\.isChannel)
         if let one = Self.best(of: found.filter { Self.isChannel($0, called: name) }) { return (one, asked != nil) }
+        if let one = Self.best(of: await otherwise(Self.withoutThe(name), [.channel]).filter(\.isChannel)) { return (one, asked != nil) }
+        if let bare = ChannelRequest.withoutLive(name) { return (try await channels(named: bare).0, asked != nil) }
         guard let asked else { return (nil, false) }
         let meant = asked.isNumber
             ? other.filter { $0.channelNumber == asked.channel }
@@ -604,7 +728,8 @@ struct TitleLookup {
         bare = bare.replacingOccurrences(
             of: "(?i)[\\[(]?\\b(?:fhd|uhd|hd|sd|4k|8k|hevc|h\\.?26[45]|raw|1080[pi]|720p|2160p|50 ?fps|60 ?fps)\\b[\\])]?", with: " ",
             options: .regularExpression)
-        return plain(withoutThe(bare.trimmingCharacters(in: .whitespaces))) == wanted
+        bare = bare.replacingOccurrences(of: "\\b24\\s*[/x-]\\s*7\\b", with: " ", options: .regularExpression)
+        return plain(withoutThe(bare.trimmingCharacters(in: .whitespaces))) == wanted || numbered(withoutThe(bare)) == numbered(withoutThe(name))
     }
 
     private static let networks: Set<String> = [
@@ -622,7 +747,15 @@ struct TitleLookup {
         let words = said.trimmingCharacters(in: .whitespacesAndNewlines)
         var manner: [String] = []
         if let asked = EpisodeRequest(words) { manner.append(asked.manner) }
-        if let asked = SequelRequest(words) { manner.append(asked.number.map { "number \($0) of a series" } ?? "the latest of a series") }
+        if let asked = SequelRequest(words) {
+            let which = switch asked.pick {
+            case .number(let number): "number \(number) of a series"
+            case .last(let back): back == 1 ? "the latest of a series" : "the latest of a series but \(back - 1)"
+            case .random: "a random one of a series"
+            case .next: "the next of a series"
+            }
+            manner.append(which)
+        }
         if ChannelRequest(words) != nil { manner.append("a channel") }
         if let (_, kind) = splitKind(words) { manner.append(kind == .film ? "a film" : "a show") }
         if splitYear(words) != nil { manner.append("a year") }
@@ -632,9 +765,10 @@ struct TitleLookup {
     /// The words to search the app for where several are meant: a title alone, without "the movie".
     static func searchWords(for said: String, found: [LibraryTitle]) -> String {
         let words = said.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !called(words, in: found).isEmpty { return words }
         if let asked = EpisodeRequest(words) { return asked.show }
         if let asked = SequelRequest(words) { return asked.series }
-        return called(words, in: found).isEmpty ? splitKind(words)?.rest ?? words : words
+        return splitKind(words)?.rest ?? words
     }
 
     /// The id of what stands for those words, as Siri asks for one.
@@ -699,9 +833,21 @@ struct TitleLookup {
         return URL(string: "aiostreams://\(route)/\(Self.encoded(id))?server=\(Self.encoded(account.server))\(start)")
     }
 
-    private static func called(_ name: String, in titles: [LibraryTitle]) -> [LibraryTitle] {
-        let wanted = plain(withoutThe(name))
-        return wanted.isEmpty ? [] : titles.filter { plain(withoutThe($0.name)) == wanted }
+    static func called(_ name: String, in titles: [LibraryTitle]) -> [LibraryTitle] {
+        let wanted = plain(withoutThe(name)), bare = numbered(withoutThe(name))
+        guard !wanted.isEmpty else { return [] }
+        let exact = titles.filter { plain(withoutThe($0.name)) == wanted }
+        return exact.isEmpty ? titles.filter { $0.isChannel ? isChannel($0, called: name) : numbered(withoutThe($0.name)) == bare } : exact
+    }
+
+    static func words(_ text: String) -> [String] {
+        text.replacingOccurrences(of: "&", with: " and ").replacingOccurrences(of: "['’]", with: "", options: .regularExpression)
+            .split { $0.isWhitespace || $0.isPunctuation || $0.isSymbol }.map { plain(String($0)) }.filter { !$0.isEmpty }
+    }
+
+    /// As `plain`, with a number after the first word the same in words, digits and Roman numerals.
+    private static func numbered(_ text: String) -> String {
+        words(text).enumerated().map { $0.offset == 0 ? $0.element : digits($0.element) }.joined(separator: " ")
     }
 
     /// Without case, accents or punctuation, which speech doesn't give.
@@ -728,7 +874,8 @@ struct TitleLookup {
                 guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
                       let match = regex.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)),
                       let title = Range(match.range(at: 1), in: name) else { continue }
-                let rest = withoutThe(String(name[title]))
+                let rest = withoutThe(String(name[title])).replacingOccurrences(
+                    of: "\\s+the$", with: "", options: [.regularExpression, .caseInsensitive])
                 if !rest.isEmpty, rest.lowercased() != "the" { return (rest, kind) }
             }
         }
