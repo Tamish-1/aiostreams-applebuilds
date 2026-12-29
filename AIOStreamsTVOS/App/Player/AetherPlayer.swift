@@ -2867,8 +2867,8 @@ final class AetherPlayer {
         // The page's Upscaling line, as the Android app sends it.
         if let summary = upscalingSummary { stats["upscaling"] = summary }
         // What the TV can show, as Android lists its display's HDR types. tvOS reports no HDR10+ capability,
-        // so HDR10+ is listed while it's the mode playing. Dolby Vision profiles are the Apple TV's decoder's:
-        // every Apple TV 4K decodes profiles 5 and 8 itself, whatever the TV.
+        // so HDR10+ is listed while it's the mode playing. No `dolbyVisionProfiles`, for the page's DV decoder
+        // line: every Apple TV 4K decodes the same ones, 5 and 8, so it said nothing.
         let display = AetherEngine.displayCapabilities
         var hdrTypes: [Int] = []
         if display.supportsDolbyVision { hdrTypes.append(1) }
@@ -2876,7 +2876,6 @@ final class AetherPlayer {
         if display.supportsHLG { hdrTypes.append(3) }
         if let playing = Self.hdrType(engine.videoFormat), !hdrTypes.contains(playing) { hdrTypes.append(playing) }
         stats["hdrTypes"] = hdrTypes.sorted()
-        stats["dolbyVisionProfiles"] = [5, 8]
         if let audio = activeAudio {
             stats["audioMime"] = Self.audioMime(audio)
             stats["channels"] = audio.channels
