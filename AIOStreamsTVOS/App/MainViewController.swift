@@ -164,7 +164,7 @@ final class MainViewController: UIViewController, PressWatcher {
             load: load
         ))
         let place = place.flatMap { $0.scheme?.lowercased() == WebApp.scheme ? $0 : nil }
-        web.loadURL(cssOff ? WebApp.safeURL : (place ?? WebApp.startURL))
+        web.load(cssOff ? WebApp.safeURL : (place ?? WebApp.startURL))
         focusPage()
     }
 
