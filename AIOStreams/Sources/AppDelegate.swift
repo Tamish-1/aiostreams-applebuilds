@@ -18,6 +18,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         // Sound plays with the ringer switch on silent, and on in the background.
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         AppLog.info("app", "started \(AppInfo.version) on \(AppInfo.deviceModel) iOS \(UIDevice.current.systemVersion)")
+        // The video engine's log, from its first line; the last run's is put by for its crash.
+        VideoEngineLog.start()
         // The last run's crash, before the page starts and the renderer's log moves on.
         Crashes.start()
         // The subtitle font file kept at an earlier launch, which iOS forgot as the app quit.
@@ -77,7 +79,18 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         for context in connectionOptions.urlContexts {
             root.openLink(context.url)
         }
+        // So does a shortcut's; without custom CSS, the page starts so, as it hasn't yet.
+        if let item = connectionOptions.shortcutItem { _ = take(item) }
+        for activity in connectionOptions.userActivities {
+            if let link = Spotlight.link(of: activity) { root.openLink(link) }
+        }
         DownloadStatus.shared.openLink = { [weak root] url in root?.openLink(url) }
+        AppActions.perform = { [weak root] action in
+            switch action {
+            case .link(let url): root?.openLink(url)
+            case .reloadWithoutCSS: root?.reload(customCSS: false)
+            }
+        }
         noteOpened("launch", activities: connectionOptions.userActivities)
     }
 
@@ -102,12 +115,33 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
         noteOpened("activity", activities: [userActivity])
+        if let link = Spotlight.link(of: userActivity) { root?.openLink(link) }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
         for context in URLContexts {
             root?.openLink(context.url)
         }
+    }
+
+    /// A shortcut from the app's icon, with the app already running.
+    func windowScene(
+        _ windowScene: UIWindowScene,
+        performActionFor shortcutItem: UIApplicationShortcutItem,
+        completionHandler: @escaping (Bool) -> Void
+    ) {
+        completionHandler(take(shortcutItem))
+    }
+
+    private func take(_ item: UIApplicationShortcutItem) -> Bool {
+        guard let root, let shortcut = IconShortcut(rawValue: item.type) else { return false }
+        AppLog.info("app", "shortcut: \(shortcut.rawValue)")
+        if let link = shortcut.link {
+            root.openLink(link)
+        } else {
+            root.reload(customCSS: shortcut == .withCSS)
+        }
+        return true
     }
 
     /// Time iOS gives the app after it leaves the screen, so the page finishes what it's doing,

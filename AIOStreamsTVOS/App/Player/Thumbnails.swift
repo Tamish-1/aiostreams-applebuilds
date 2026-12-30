@@ -54,15 +54,21 @@ final class Thumbnails {
      * buffered since the last seek, and from earlier asks kept. Nothing opens it a second time.
      */
     private var buffered = false
-    /// The newest ask not yet answered, in rounded milliseconds, and the picture showing then.
-    private var wanted: (ms: Int64, showing: Int64?)?
+    /// A position asked for, in rounded milliseconds, the picture showing then, and when it was asked.
+    private typealias Ask = (ms: Int64, showing: Int64?, at: CFTimeInterval)
+    /// The newest ask not yet answered.
+    private var wanted: Ask?
+    /// The position last asked for, answered or not.
+    private var newest: Int64?
     private var working = false
     /// Positions that gave no picture after every try, and when: not tried again for `failedFor`.
     private var failed: [Int64: CFTimeInterval] = [:]
     /// Tries that gave no picture, by position.
     private var tries: [Int64: Int] = [:]
-    /// Whether this file has given a picture yet, when it first gave none, and if it was found to have none.
+    /// Whether this file has given a picture yet, the tries that gave none before it did and when the first was, and
+    /// if it was found to have none.
     private var madeOne = false
+    private var misses = 0
     private var firstMiss: CFTimeInterval?
     private var hasNone = false
     private var retry: DispatchWorkItem?
@@ -108,6 +114,9 @@ final class Thumbnails {
         // can be had, that is the answer (`pump`).
         var ms = Int64(max(0, positionMs) / 1000) * 1000
         if let archive { ms = min(ms, Int64(archive.minutes * 60 - 1) * 1000) }
+        newest = ms
+        // Asked for again within the second, it'd be made and sent twice.
+        retry?.cancel()
         let showing = showingMs.map { Int64($0.rounded()) }
         if ThumbnailStore.has(path(ms)) {
             wanted = nil
@@ -121,7 +130,7 @@ final class Thumbnails {
             failed[ms] = nil
             tries[ms] = nil
         }
-        wanted = (ms, showing)
+        wanted = (ms, showing, CACurrentMediaTime())
         pump()
     }
 
@@ -137,9 +146,11 @@ final class Thumbnails {
         buffered = false
         url = nil
         wanted = nil
+        newest = nil
         failed = [:]
         tries = [:]
         madeOne = false
+        misses = 0
         firstMiss = nil
         hasNone = false
     }
@@ -159,6 +170,8 @@ final class Thumbnails {
             let seconds = Double(ask.ms) / 1000
             let began = CACurrentMediaTime()
             var picture: CGImage?
+            // The extractor stood back for playback rather than failing.
+            var yielded = false
             // The picture is kept and sent under this: the ask's own second, or for an archive's minute, the minute's.
             var keep = ask.ms
             if let extractor {
@@ -168,7 +181,11 @@ final class Thumbnails {
                     picture = await engine.scrubThumbnail(atSeconds: seconds, maxWidth: Self.width)
                 }
                 if picture == nil {
-                    picture = await extractor.thumbnail(at: seconds, maxWidth: Self.width)
+                    switch await extractor.thumbnailOutcome(at: seconds, maxWidth: Self.width) {
+                    case .image(let made): picture = made
+                    case .yielded: yielded = true
+                    case .unavailable: break
+                    }
                 }
             } else if let archive {
                 // What the player holds since the last seek: the picture at the second, with no connection.
@@ -225,10 +242,18 @@ final class Thumbnails {
                         if !ThumbnailStore.has(self.path(minute)) { ThumbnailStore.keep(self.path(minute), jpeg) }
                     }
                 }
-                // A newer ask went past this one; it's kept for when the row comes back to it.
-                if self.wanted == nil, keep != ask.showing { self.answer(keep) }
+                // Sent though a newer ask went past it, as upstream's Apple app does: the page asks for the next
+                // chapter's after `ROW_WAIT_MS` and still takes this one. Held back, a file whose pictures each took
+                // longer showed none until the page had been through them all, some 2 minutes. Not past
+                // `answerable`, when the page would give it to another chapter; it's kept for the next ask.
+                // Asked for again while it was made, this answers both: a second answer would go astray too.
+                if self.wanted?.ms == ask.ms { self.wanted = nil }
+                // The seek bar's (`showing`) goes only while it's the newest: over a kept one sent since, it'd stay.
+                let sends = self.newest == ask.ms
+                    || ask.showing == nil && CACurrentMediaTime() - ask.at < Self.answerable
+                if sends, keep != ask.showing { self.answer(keep) }
             } else {
-                self.missed(ask)
+                self.missed(ask, yielded: yielded, timedOut: took >= Self.slow)
             }
             self.pump()
         }
@@ -239,9 +264,11 @@ final class Thumbnails {
      * (after it starts, and after each seek, until the buffer has held for 3 s), and an open can
      * fail on the network. Answered `src: null`, the page took the file to have none and asked for
      * nothing more until the setting was turned off and on. So the newest ask is tried again, and
-     * the page is told there are none only once the file has given nothing for a while.
+     * the page is told there are none only once the file has given nothing for a while. A try the
+     * extractor stood back from (`yielded`) says nothing of the file, so it counts for neither the
+     * position nor the file: a slow start could turn a whole video's pictures off.
      */
-    private func missed(_ ask: (ms: Int64, showing: Int64?)) {
+    private func missed(_ ask: Ask, yielded: Bool, timedOut: Bool) {
         // A live channel has none outside what it keeps now; that isn't the channel having none.
         if engine.isLive { return }
         // A catch-up is the same, but one retry lets its one-minute read reach a position just ahead of the
@@ -264,24 +291,34 @@ final class Thumbnails {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: item)
             return
         }
+        if yielded { return tryAgain(ask) }
         let now = CACurrentMediaTime()
-        if firstMiss == nil { firstMiss = now }
+        // One that ran out of time (the engine stops a picture's reading after 8 s) says the link is busy, not that
+        // the file has none: a remux's 10 minutes ahead fill it for the first minutes.
+        if !timedOut {
+            if firstMiss == nil { firstMiss = now }
+            misses += 1
+        }
         let count = (tries[ask.ms] ?? 0) + 1
         tries[ask.ms] = count
         NSLog("[thumbnails] none at %lld ms (try %d)", ask.ms, count)
-        if !madeOne, count >= Self.triesBeforeNone, now - (firstMiss ?? now) >= Self.secondsBeforeNone {
+        if !madeOne, misses >= Self.missesBeforeNone, now - (firstMiss ?? now) >= Self.secondsBeforeNone {
             NSLog("[thumbnails] the file gave none for %.0f s; telling the page it has none", now - (firstMiss ?? now))
             EngineLogBook.note("[thumbnails] the file gave none")
             hasNone = true
             wanted = nil
             return answer(nil)
         }
-        if count >= Self.triesPerPosition, madeOne {
+        if count >= Self.triesPerPosition {
             failed[ask.ms] = now
             EngineLogBook.note("[thumbnails] none at \(ask.ms / 1000) s after \(count) tries")
             return
         }
-        // Only the newest ask is tried again; a newer one already waiting goes first.
+        tryAgain(ask)
+    }
+
+    /// Only the newest ask is tried again; a newer one already waiting goes first.
+    private func tryAgain(_ ask: Ask) {
         guard wanted == nil else { return }
         retry?.cancel()
         let item = DispatchWorkItem { [weak self] in
@@ -320,7 +357,9 @@ final class Thumbnails {
         idle?.cancel()
         let item = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, !self.working, let extractor = self.extractor else { return }
+                guard let self, let extractor = self.extractor else { return }
+                // One still being made: asked again later.
+                if self.working { return self.stayOpen() }
                 self.extractor = nil
                 Task { await extractor.shutdown() }
                 // The next ask opens it again (`want`), for the same file: its pictures are kept.
@@ -336,16 +375,20 @@ final class Thumbnails {
     nonisolated private static let quality = 0.75
     /// A position given no picture is tried again this long after.
     private static let retrySeconds: TimeInterval = 1
-    /// Once the file has given a picture, a position is given up after this many tries.
+    /// A position is given up after this many tries.
     private static let triesPerPosition = 5
     /// And tried again when asked for this long after: the tries can all fall while playback is short of data.
     private static let failedFor: TimeInterval = 8
-    /// A picture that took longer is noted in the log: the page has moved on from it by then (`ROW_WAIT_MS`).
+    /// A picture a newer ask went past is sent until this long after its own: the page forgets an ask after 15 s
+    /// (`ANSWERABLE_MS`), and takes an answer to it for another's.
+    private static let answerable: TimeInterval = 14
+    /// A picture that took longer is noted in the log: the page has asked for the next by then (`ROW_WAIT_MS`).
     private static let slow: TimeInterval = 5
-    /// Until it has, the page is told the file has none after this many tries at one position,
-    /// this long after the first gave none: longer than the extractor yields after a seek.
-    private static let triesBeforeNone = 8
-    private static let secondsBeforeNone: TimeInterval = 10
+    /// Until the file has given a picture, the page is told it has none after this many tries, wherever they were,
+    /// this long after the first: a server that refuses a second connection isn't asked on and on, and a short
+    /// break in the network doesn't turn a video's pictures off.
+    private static let missesBeforeNone = 10
+    private static let secondsBeforeNone: TimeInterval = 30
 
     nonisolated private static func jpeg(_ image: CGImage) -> Data? {
         let out = NSMutableData()

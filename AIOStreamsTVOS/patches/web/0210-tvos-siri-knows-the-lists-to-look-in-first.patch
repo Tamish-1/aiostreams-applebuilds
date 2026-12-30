@@ -1,0 +1,166 @@
+diff --git a/packages/web/src/components/shell/layout.tsx b/packages/web/src/components/shell/layout.tsx
+index 8aa44cc..5ffaf38 100644
+--- a/packages/web/src/components/shell/layout.tsx
++++ b/packages/web/src/components/shell/layout.tsx
+@@ -54,6 +54,7 @@ import { RemoteTarget } from '@/features/remote/remote-target';
+ import { RemoteSheet } from '@/features/remote/remote-sheet';
+ import { NoWatchNext, WatchNextSync } from './watch-next';
+ import { AccountSync } from './account-sync';
++import { SiriTitlesSync } from './siri-titles';
+ import { ReminderHost } from '@/features/live-tv/live-reminders';
+ import { RandomPick } from '@/components/media/random-pick';
+ import { ItemMenuHost } from '@/components/media/item-menu';
+@@ -424,6 +425,7 @@ export function WebLayout() {
+                     <NoWatchNext />
+                   )}
+                   {currentHost().libraryAccount && <AccountSync />}
++                  {currentHost().siriTitles && <SiriTitlesSync />}
+                   <ItemMenuHost>
+                     <GlideLayers name="page">
+                       <PageStack className={page} covered={playing} />
+diff --git a/packages/web/src/components/shell/siri-titles.tsx b/packages/web/src/components/shell/siri-titles.tsx
+new file mode 100644
+index 0000000..bf113aa
+--- /dev/null
++++ b/packages/web/src/components/shell/siri-titles.tsx
+@@ -0,0 +1,91 @@
++import React from 'react';
++import { useQuery } from '@tanstack/react-query';
++import { useDownloadList } from '@/lib/downloads';
++import { currentHost, type SiriTitle } from '@/lib/hosts';
++import { readCredentials } from '@/lib/jellyfin/credentials';
++import {
++  mergeRows,
++  useKey,
++  useNextUp,
++  useResume,
++  useUpcoming,
++} from '@/lib/jellyfin/queries';
++import { useSession } from '@/lib/jellyfin/session';
++import type { BaseItemDto, BaseItemDtoQueryResult } from '@/lib/jellyfin/types';
++
++const MOST = 200;
++
++/** The favourites, the last added first. */
++export function useFavouriteTitles() {
++  const { client, user } = useSession();
++  return useQuery({
++    queryKey: [...useKey(), 'items', 'favourites-sync'],
++    meta: { cache: 'home' },
++    queryFn: () =>
++      client.get<BaseItemDtoQueryResult>('/Items', {
++        userId: user.Id,
++        Filters: 'IsFavorite',
++        // eslint-disable-next-line lingui/no-unlocalized-strings -- Jellyfin's item types
++        IncludeItemTypes: 'Movie,Series',
++        Recursive: true,
++        SortBy: 'DateCreated,SortName',
++        SortOrder: 'Descending',
++        Limit: MOST,
++      }),
++    staleTime: 5 * 60_000,
++  });
++}
++
++/** Each movie, and each episode's show, once. */
++function titlesOf(items: BaseItemDto[]): SiriTitle[] {
++  const titles = new Map<string, SiriTitle>();
++  for (const item of items) {
++    const episode = item.Type === 'Episode';
++    const id = episode ? item.SeriesId : item.Id;
++    const name = episode ? item.SeriesName : item.Name;
++    if (!id || !name || titles.has(id)) continue;
++    titles.set(id, {
++      id,
++      name,
++      show: episode || item.Type === 'Series',
++      year: (!episode && item.ProductionYear) || undefined,
++    });
++  }
++  return [...titles.values()];
++}
++
++/** Tells the app what "Play" to Siri means before it searches the server (AIOStreamsTVOS). */
++export function SiriTitlesSync() {
++  const { client, user } = useSession();
++  const resume = useResume().data?.Items;
++  const nextUp = useNextUp().data?.Items;
++  const upcoming = useUpcoming().data?.Items;
++  const favourites = useFavouriteTitles().data?.Items;
++  const downloads = useDownloadList();
++  // Not at each byte of a download: only as what is done changes.
++  const done = JSON.stringify(
++    titlesOf(
++      downloads
++        .filter(
++          (d) =>
++            d.state === 'done' && d.base === client.base && d.userId === user.Id
++        )
++        .map((d) => d.item)
++        .reverse()
++    )
++  );
++  React.useEffect(() => {
++    // Signed out, the page can draw once more as it fades out.
++    if (readCredentials(client.base)?.userId !== user.Id) return;
++    currentHost().siriTitles?.({
++      server: client.base,
++      watching: resume && nextUp && titlesOf(mergeRows(resume, nextUp)),
++      // Shows alone: a movie that isn't out can have an older one's name.
++      upcoming:
++        upcoming && titlesOf(upcoming.filter((i) => i.Type === 'Episode')),
++      downloads: JSON.parse(done) as SiriTitle[],
++      favourites: favourites && titlesOf(favourites),
++    });
++  }, [client, user, resume, nextUp, upcoming, favourites, done]);
++  return null;
++}
+diff --git a/packages/web/src/lib/hosts/index.ts b/packages/web/src/lib/hosts/index.ts
+index 9b38ac3..1fadf0d 100644
+--- a/packages/web/src/lib/hosts/index.ts
++++ b/packages/web/src/lib/hosts/index.ts
+@@ -28,6 +28,23 @@ export interface NowPlaying {
+   paused: boolean;
+ }
+ 
++/** A movie, or the show of an episode, as Siri is told of it (AIOStreamsTVOS). */
++export interface SiriTitle {
++  id: string;
++  name: string;
++  show: boolean;
++  year?: number;
++}
++
++export interface SiriTitles {
++  /** Ids belong to one server. */
++  server: string;
++  watching?: SiriTitle[];
++  upcoming?: SiriTitle[];
++  downloads?: SiriTitle[];
++  favourites?: SiriTitle[];
++}
++
+ /** A title on the system's own row of what to watch next. */
+ export interface WatchNextItem {
+   id: string;
+@@ -303,6 +320,8 @@ export interface Host {
+     hasRows: boolean;
+     show(next: WatchNext): void;
+   };
++  /** What "Play" to Siri means first, in this order; a list still loading is left out (AIOStreamsTVOS). */
++  siriTitles?(lists: SiriTitles): void;
+   /** Who is signed in, for the app to look titles up for Siri itself (AIOStreamsTVOS). */
+   libraryAccount?(account: {
+     server: string;
+diff --git a/packages/web/src/lib/hosts/shell/tvos.ts b/packages/web/src/lib/hosts/shell/tvos.ts
+index 86e8423..40cbab5 100644
+--- a/packages/web/src/lib/hosts/shell/tvos.ts
++++ b/packages/web/src/lib/hosts/shell/tvos.ts
+@@ -63,6 +63,7 @@ export const tvosHost = appHost({
+   // Whose library Siri looks titles up in, which the app keeps (AIOStreamsTVOS).
+   libraryAccount: (account) =>
+     appBridge()?.send({ type: 'library-account', ...account }),
++  siriTitles: (lists) => appBridge()?.send({ type: 'siri-titles', ...lists }),
+   // The page's subtitle font file, which the app registers for its player (AIOStreamsTVOS).
+   subtitleFont: keepSubtitleFont,
+   // The crash dialog's Save report, which the app opens on a phone (AIOStreamsTVOS).

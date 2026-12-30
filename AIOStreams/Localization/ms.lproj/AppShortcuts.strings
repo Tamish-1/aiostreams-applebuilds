@@ -1,0 +1,25 @@
+/* What Siri takes for the app's actions (AppActions). Each has to have the app's name in it. */
+
+"Continue watching in ${applicationName}" = "Teruskan menonton di ${applicationName}";
+"Resume ${applicationName}" = "Sambung ${applicationName}";
+"Search ${applicationName}" = "Cari ${applicationName}";
+"Search in ${applicationName}" = "Cari di ${applicationName}";
+"Open Live TV in ${applicationName}" = "Buka TV langsung di ${applicationName}";
+"Show Live TV in ${applicationName}" = "Tunjukkan TV langsung di ${applicationName}";
+"Go to Live TV in ${applicationName}" = "Pergi ke TV langsung di ${applicationName}";
+"Open favorites in ${applicationName}" = "Buka kegemaran di ${applicationName}";
+"Show favorites in ${applicationName}" = "Tunjukkan kegemaran di ${applicationName}";
+"Go to favorites in ${applicationName}" = "Pergi ke kegemaran di ${applicationName}";
+"Open downloads in ${applicationName}" = "Buka muat turun di ${applicationName}";
+"Show downloads in ${applicationName}" = "Tunjukkan muat turun di ${applicationName}";
+"Go to downloads in ${applicationName}" = "Pergi ke muat turun di ${applicationName}";
+"Open playlists in ${applicationName}" = "Buka senarai main di ${applicationName}";
+"Show playlists in ${applicationName}" = "Tunjukkan senarai main di ${applicationName}";
+"Go to playlists in ${applicationName}" = "Pergi ke senarai main di ${applicationName}";
+"Open calendar in ${applicationName}" = "Buka kalendar di ${applicationName}";
+"Show calendar in ${applicationName}" = "Tunjukkan kalendar di ${applicationName}";
+"Go to calendar in ${applicationName}" = "Pergi ke kalendar di ${applicationName}";
+"Open activity in ${applicationName}" = "Buka aktiviti di ${applicationName}";
+"Show activity in ${applicationName}" = "Tunjukkan aktiviti di ${applicationName}";
+"Go to activity in ${applicationName}" = "Pergi ke aktiviti di ${applicationName}";
+"Reload ${applicationName} without custom CSS" = "Muat semula ${applicationName} tanpa CSS tersuai";

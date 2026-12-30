@@ -1,0 +1,25 @@
+/* What Siri takes for the app's actions (AppActions). Each has to have the app's name in it. */
+
+"Continue watching in ${applicationName}" = "${applicationName} uygulamasında izlemeye devam et";
+"Resume ${applicationName}" = "${applicationName} uygulamasını sürdür";
+"Search ${applicationName}" = "${applicationName} ara";
+"Search in ${applicationName}" = "${applicationName} uygulamasında ara";
+"Open Live TV in ${applicationName}" = "${applicationName} uygulamasında canlı TV'yi aç";
+"Show Live TV in ${applicationName}" = "${applicationName} uygulamasında canlı TV'yi göster";
+"Go to Live TV in ${applicationName}" = "${applicationName} uygulamasında canlı TV'ye git";
+"Open favorites in ${applicationName}" = "${applicationName} uygulamasında favorileri aç";
+"Show favorites in ${applicationName}" = "${applicationName} uygulamasında favorileri göster";
+"Go to favorites in ${applicationName}" = "${applicationName} uygulamasında favorilere git";
+"Open downloads in ${applicationName}" = "${applicationName} uygulamasında indirilenleri aç";
+"Show downloads in ${applicationName}" = "${applicationName} uygulamasında indirilenleri göster";
+"Go to downloads in ${applicationName}" = "${applicationName} uygulamasında indirilenlere git";
+"Open playlists in ${applicationName}" = "${applicationName} uygulamasında oynatma listelerini aç";
+"Show playlists in ${applicationName}" = "${applicationName} uygulamasında oynatma listelerini göster";
+"Go to playlists in ${applicationName}" = "${applicationName} uygulamasında oynatma listelerine git";
+"Open calendar in ${applicationName}" = "${applicationName} uygulamasında takvimi aç";
+"Show calendar in ${applicationName}" = "${applicationName} uygulamasında takvimi göster";
+"Go to calendar in ${applicationName}" = "${applicationName} uygulamasında takvime git";
+"Open activity in ${applicationName}" = "${applicationName} uygulamasında faaliyeti aç";
+"Show activity in ${applicationName}" = "${applicationName} uygulamasında faaliyeti göster";
+"Go to activity in ${applicationName}" = "${applicationName} uygulamasında faaliyete git";
+"Reload ${applicationName} without custom CSS" = "${applicationName} uygulamasını özel CSS olmadan yeniden yükle";

@@ -1,0 +1,25 @@
+/* What Siri takes for the app's actions (AppActions). Each has to have the app's name in it. */
+
+"Continue watching in ${applicationName}" = "Continuar a ver no ${applicationName}";
+"Resume ${applicationName}" = "Retomar ${applicationName}";
+"Search ${applicationName}" = "Pesquisar ${applicationName}";
+"Search in ${applicationName}" = "Pesquisar no ${applicationName}";
+"Open Live TV in ${applicationName}" = "Abrir TV em direto no ${applicationName}";
+"Show Live TV in ${applicationName}" = "Mostrar TV em direto no ${applicationName}";
+"Go to Live TV in ${applicationName}" = "Ir para TV em direto no ${applicationName}";
+"Open favorites in ${applicationName}" = "Abrir favoritos no ${applicationName}";
+"Show favorites in ${applicationName}" = "Mostrar favoritos no ${applicationName}";
+"Go to favorites in ${applicationName}" = "Ir para favoritos no ${applicationName}";
+"Open downloads in ${applicationName}" = "Abrir transferências no ${applicationName}";
+"Show downloads in ${applicationName}" = "Mostrar transferências no ${applicationName}";
+"Go to downloads in ${applicationName}" = "Ir para transferências no ${applicationName}";
+"Open playlists in ${applicationName}" = "Abrir listas de reprodução no ${applicationName}";
+"Show playlists in ${applicationName}" = "Mostrar listas de reprodução no ${applicationName}";
+"Go to playlists in ${applicationName}" = "Ir para listas de reprodução no ${applicationName}";
+"Open calendar in ${applicationName}" = "Abrir calendário no ${applicationName}";
+"Show calendar in ${applicationName}" = "Mostrar calendário no ${applicationName}";
+"Go to calendar in ${applicationName}" = "Ir para calendário no ${applicationName}";
+"Open activity in ${applicationName}" = "Abrir atividade no ${applicationName}";
+"Show activity in ${applicationName}" = "Mostrar atividade no ${applicationName}";
+"Go to activity in ${applicationName}" = "Ir para atividade no ${applicationName}";
+"Reload ${applicationName} without custom CSS" = "Recarregar ${applicationName} sem CSS personalizado";

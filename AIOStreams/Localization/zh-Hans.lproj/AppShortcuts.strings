@@ -1,0 +1,25 @@
+/* What Siri takes for the app's actions (AppActions). Each has to have the app's name in it. */
+
+"Continue watching in ${applicationName}" = "在${applicationName}中继续观看";
+"Resume ${applicationName}" = "继续${applicationName}";
+"Search ${applicationName}" = "搜索${applicationName}";
+"Search in ${applicationName}" = "在${applicationName}中搜索";
+"Open Live TV in ${applicationName}" = "在${applicationName}中打开电视直播";
+"Show Live TV in ${applicationName}" = "在${applicationName}中显示电视直播";
+"Go to Live TV in ${applicationName}" = "在${applicationName}中前往电视直播";
+"Open favorites in ${applicationName}" = "在${applicationName}中打开收藏";
+"Show favorites in ${applicationName}" = "在${applicationName}中显示收藏";
+"Go to favorites in ${applicationName}" = "在${applicationName}中前往收藏";
+"Open downloads in ${applicationName}" = "在${applicationName}中打开下载";
+"Show downloads in ${applicationName}" = "在${applicationName}中显示下载";
+"Go to downloads in ${applicationName}" = "在${applicationName}中前往下载";
+"Open playlists in ${applicationName}" = "在${applicationName}中打开播放列表";
+"Show playlists in ${applicationName}" = "在${applicationName}中显示播放列表";
+"Go to playlists in ${applicationName}" = "在${applicationName}中前往播放列表";
+"Open calendar in ${applicationName}" = "在${applicationName}中打开日历";
+"Show calendar in ${applicationName}" = "在${applicationName}中显示日历";
+"Go to calendar in ${applicationName}" = "在${applicationName}中前往日历";
+"Open activity in ${applicationName}" = "在${applicationName}中打开活动";
+"Show activity in ${applicationName}" = "在${applicationName}中显示活动";
+"Go to activity in ${applicationName}" = "在${applicationName}中前往活动";
+"Reload ${applicationName} without custom CSS" = "重新加载${applicationName}且不使用自定义 CSS";

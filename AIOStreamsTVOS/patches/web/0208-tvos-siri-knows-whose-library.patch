@@ -1,0 +1,77 @@
+diff --git a/packages/web/src/components/shell/account-sync.tsx b/packages/web/src/components/shell/account-sync.tsx
+new file mode 100644
+index 0000000..8454cf3
+--- /dev/null
++++ b/packages/web/src/components/shell/account-sync.tsx
+@@ -0,0 +1,19 @@
++import React from 'react';
++import { currentHost } from '@/lib/hosts';
++import { readCredentials } from '@/lib/jellyfin/credentials';
++import { useSession } from '@/lib/jellyfin/session';
++
++/** Tells the app whose library Siri looks titles up in (AIOStreamsTVOS). */
++export function AccountSync() {
++  const { client, user } = useSession();
++  React.useEffect(() => {
++    // Signed out, the page can draw once more as it fades out.
++    if (readCredentials(client.base)?.userId !== user.Id) return;
++    currentHost().libraryAccount?.({
++      server: client.base,
++      user: user.Id!,
++      authorization: client.authorization,
++    });
++  }, [client, user]);
++  return null;
++}
+diff --git a/packages/web/src/components/shell/layout.tsx b/packages/web/src/components/shell/layout.tsx
+index e5bb345..8aa44cc 100644
+--- a/packages/web/src/components/shell/layout.tsx
++++ b/packages/web/src/components/shell/layout.tsx
+@@ -53,6 +53,7 @@ import { VersionPickerProvider } from '@/features/versions/version-picker';
+ import { RemoteTarget } from '@/features/remote/remote-target';
+ import { RemoteSheet } from '@/features/remote/remote-sheet';
+ import { NoWatchNext, WatchNextSync } from './watch-next';
++import { AccountSync } from './account-sync';
+ import { ReminderHost } from '@/features/live-tv/live-reminders';
+ import { RandomPick } from '@/components/media/random-pick';
+ import { ItemMenuHost } from '@/components/media/item-menu';
+@@ -422,6 +423,7 @@ export function WebLayout() {
+                   ) : (
+                     <NoWatchNext />
+                   )}
++                  {currentHost().libraryAccount && <AccountSync />}
+                   <ItemMenuHost>
+                     <GlideLayers name="page">
+                       <PageStack className={page} covered={playing} />
+diff --git a/packages/web/src/lib/hosts/index.ts b/packages/web/src/lib/hosts/index.ts
+index 33cc8f7..22c9736 100644
+--- a/packages/web/src/lib/hosts/index.ts
++++ b/packages/web/src/lib/hosts/index.ts
+@@ -296,6 +296,13 @@ export interface Host {
+     hasRows: boolean;
+     show(next: WatchNext): void;
+   };
++  /** Who is signed in, for the app to look titles up for Siri itself (AIOStreamsTVOS). */
++  libraryAccount?(account: {
++    server: string;
++    user: string;
++    /** The `Authorization` header its requests carry. */
++    authorization: string;
++  }): void;
+   /** The app's player keeps its own copy of the font file subtitles draw in; null drops it. */
+   subtitleFont?(
+     file: { name: string; data: ArrayBuffer } | null
+diff --git a/packages/web/src/lib/hosts/shell/tvos.ts b/packages/web/src/lib/hosts/shell/tvos.ts
+index 2c6062e..86e8423 100644
+--- a/packages/web/src/lib/hosts/shell/tvos.ts
++++ b/packages/web/src/lib/hosts/shell/tvos.ts
+@@ -60,6 +60,9 @@ export const tvosHost = appHost({
+   nowPlaying: appNowPlaying,
+   // Continue Watching and Next Up as the app's Top Shelf has always been sent them (AIOStreamsTVOS).
+   watchNext: appWatchNext({ imageWidth: 400, hasRows: false }),
++  // Whose library Siri looks titles up in, which the app keeps (AIOStreamsTVOS).
++  libraryAccount: (account) =>
++    appBridge()?.send({ type: 'library-account', ...account }),
+   // The page's subtitle font file, which the app registers for its player (AIOStreamsTVOS).
+   subtitleFont: keepSubtitleFont,
+   // The crash dialog's Save report, which the app opens on a phone (AIOStreamsTVOS).

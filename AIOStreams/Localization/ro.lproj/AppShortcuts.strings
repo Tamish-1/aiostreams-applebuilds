@@ -1,0 +1,25 @@
+/* What Siri takes for the app's actions (AppActions). Each has to have the app's name in it. */
+
+"Continue watching in ${applicationName}" = "Continuă vizionarea în ${applicationName}";
+"Resume ${applicationName}" = "Reia ${applicationName}";
+"Search ${applicationName}" = "Caută ${applicationName}";
+"Search in ${applicationName}" = "Caută în ${applicationName}";
+"Open Live TV in ${applicationName}" = "Deschide TV în direct în ${applicationName}";
+"Show Live TV in ${applicationName}" = "Arată TV în direct în ${applicationName}";
+"Go to Live TV in ${applicationName}" = "Mergi la TV în direct în ${applicationName}";
+"Open favorites in ${applicationName}" = "Deschide favoritele în ${applicationName}";
+"Show favorites in ${applicationName}" = "Arată favoritele în ${applicationName}";
+"Go to favorites in ${applicationName}" = "Mergi la favorite în ${applicationName}";
+"Open downloads in ${applicationName}" = "Deschide descărcările în ${applicationName}";
+"Show downloads in ${applicationName}" = "Arată descărcările în ${applicationName}";
+"Go to downloads in ${applicationName}" = "Mergi la descărcări în ${applicationName}";
+"Open playlists in ${applicationName}" = "Deschide playlisturile în ${applicationName}";
+"Show playlists in ${applicationName}" = "Arată playlisturile în ${applicationName}";
+"Go to playlists in ${applicationName}" = "Mergi la playlisturi în ${applicationName}";
+"Open calendar in ${applicationName}" = "Deschide calendarul în ${applicationName}";
+"Show calendar in ${applicationName}" = "Arată calendarul în ${applicationName}";
+"Go to calendar in ${applicationName}" = "Mergi la calendar în ${applicationName}";
+"Open activity in ${applicationName}" = "Deschide activitatea în ${applicationName}";
+"Show activity in ${applicationName}" = "Arată activitatea în ${applicationName}";
+"Go to activity in ${applicationName}" = "Mergi la activitate în ${applicationName}";
+"Reload ${applicationName} without custom CSS" = "Reîncarcă ${applicationName} fără CSS personalizat";

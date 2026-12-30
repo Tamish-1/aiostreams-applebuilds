@@ -72,6 +72,22 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<!-- What Siri also hears the app's name as, as the iPhone and iPad app's. -->
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>AIO Streams</string>
+			<key>INAlternativeAppNamePronunciationHint</key>
+			<string>A I O streams</string>
+		</dict>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>AIO</string>
+			<key>INAlternativeAppNamePronunciationHint</key>
+			<string>A I O</string>
+		</dict>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>AIOStreams connects to media servers on your local network, and opens its log for a phone on it when you ask.</string>
 </dict>

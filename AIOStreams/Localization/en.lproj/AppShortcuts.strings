@@ -1,0 +1,25 @@
+/* What Siri takes for the app's actions (AppActions). Each has to have the app's name in it. */
+
+"Continue watching in ${applicationName}" = "Continue watching in ${applicationName}";
+"Resume ${applicationName}" = "Resume ${applicationName}";
+"Search ${applicationName}" = "Search ${applicationName}";
+"Search in ${applicationName}" = "Search in ${applicationName}";
+"Open Live TV in ${applicationName}" = "Open Live TV in ${applicationName}";
+"Show Live TV in ${applicationName}" = "Show Live TV in ${applicationName}";
+"Go to Live TV in ${applicationName}" = "Go to Live TV in ${applicationName}";
+"Open favorites in ${applicationName}" = "Open favorites in ${applicationName}";
+"Show favorites in ${applicationName}" = "Show favorites in ${applicationName}";
+"Go to favorites in ${applicationName}" = "Go to favorites in ${applicationName}";
+"Open downloads in ${applicationName}" = "Open downloads in ${applicationName}";
+"Show downloads in ${applicationName}" = "Show downloads in ${applicationName}";
+"Go to downloads in ${applicationName}" = "Go to downloads in ${applicationName}";
+"Open playlists in ${applicationName}" = "Open playlists in ${applicationName}";
+"Show playlists in ${applicationName}" = "Show playlists in ${applicationName}";
+"Go to playlists in ${applicationName}" = "Go to playlists in ${applicationName}";
+"Open calendar in ${applicationName}" = "Open calendar in ${applicationName}";
+"Show calendar in ${applicationName}" = "Show calendar in ${applicationName}";
+"Go to calendar in ${applicationName}" = "Go to calendar in ${applicationName}";
+"Open activity in ${applicationName}" = "Open activity in ${applicationName}";
+"Show activity in ${applicationName}" = "Show activity in ${applicationName}";
+"Go to activity in ${applicationName}" = "Go to activity in ${applicationName}";
+"Reload ${applicationName} without custom CSS" = "Reload ${applicationName} without custom CSS";

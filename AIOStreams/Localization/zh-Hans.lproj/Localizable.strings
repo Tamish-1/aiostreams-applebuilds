@@ -13,6 +13,30 @@
 "Keep waiting" = "继续等待";
 "Reset" = "重置";
 
+/* The app icon's shortcuts (IconShortcuts), and custom CSS turned off after a crash. */
+"Search" = "搜索";
+"Favorites" = "收藏";
+"Downloads" = "下载";
+"Reload without custom CSS" = "重新加载（不使用自定义 CSS）";
+"Reload with custom CSS" = "重新加载（使用自定义 CSS）";
+"Custom CSS is off" = "自定义 CSS 已关闭";
+"AIOStreams closed last time as it was starting, so custom CSS, if you have any, is off for now. Fix or clear it in Settings, then hold the app's icon and choose Reload with custom CSS." = "AIOStreams 上次在启动时关闭了，因此自定义 CSS（如果有）暂时关闭。请在设置中修复或清除它，然后长按应用图标并选择“重新加载（使用自定义 CSS）”。";
+
+/* The app's actions in Siri, Spotlight and the Shortcuts app (AppActions). */
+"Continue Watching" = "继续观看";
+"Live TV" = "电视直播";
+"Playlists" = "播放列表";
+"Calendar" = "日历";
+"Activity" = "活动";
+"Search for" = "搜索内容";
+"Search for ${term}" = "搜索${term}";
+"What do you want to search for?" = "你想搜索什么？";
+"There's nothing to continue watching." = "没有可继续观看的内容。";
+"Open AIOStreams and sign in first." = "请先打开 AIOStreams 并登录。";
+"Plays the last film or show you were watching, from where you stopped." = "从上次停止的位置播放你最近观看的影片或剧集。";
+"Searches for a film, a show or a person." = "搜索影片、剧集或人物。";
+"Starts the app's page again with every theme off, for this visit." = "在本次访问中不使用任何主题重新启动应用页面。";
+
 /* Downloads: the notification when they finish, and iOS's progress card while they run (DownloadStatus). */
 "Downloaded" = "已下载";
 "%lld downloads finished" = "%lld 个下载已完成";

@@ -1,0 +1,76 @@
+diff --git a/packages/web/src/features/player/controls.tsx b/packages/web/src/features/player/controls.tsx
+index e22b89f..28ced31 100644
+--- a/packages/web/src/features/player/controls.tsx
++++ b/packages/web/src/features/player/controls.tsx
+@@ -17,7 +17,7 @@ import {
+ import { LoadingSpinner } from '@aiostreams/ui/loading-spinner';
+ import { cn } from '@aiostreams/ui/core/styling';
+ import { touchScreen, tvLayout } from '@/lib/device';
+-import { clock, clockTime, itemSubtitle, itemTitle } from '@/lib/format';
++import { clock, clockTime, itemSubtitle } from '@/lib/format';
+ import { currentHost } from '@/lib/hosts';
+ import { appleTv } from '@/lib/hosts/shell/bridge';
+ import type { Chapter } from '@/lib/playback/chapters';
+@@ -62,6 +62,7 @@ import {
+ import { usePlayerKeys } from './keys';
+ import { ScreenLock } from './lock';
+ import { PauseScreen } from './pause-screen';
++import { TitleLogo } from './title-logo';
+ import { fitLabel, OptionButtons, type Quality } from './options';
+ import type { PlayingRelease } from '@/lib/subtitles/tracks';
+ import { ScrubStrip } from './scrub-strip';
+@@ -571,9 +572,7 @@ export function PlayerControls({
+           data-ui="player-title"
+           className="min-w-0 text-[length:var(--title)]"
+         >
+-          <p data-name="name" className="truncate font-semibold">
+-            {itemTitle(item)}
+-          </p>
++          <TitleLogo item={item} />
+           {subtitle && (
+             <p
+               data-name="detail"
+diff --git a/packages/web/src/features/player/title-logo.tsx b/packages/web/src/features/player/title-logo.tsx
+new file mode 100644
+index 0000000..6ef3196
+--- /dev/null
++++ b/packages/web/src/features/player/title-logo.tsx
+@@ -0,0 +1,38 @@
++import React from 'react';
++import { useSession } from '@/lib/jellyfin/session';
++import { logoUrl, posterUrl } from '@/lib/artwork/urls';
++import { itemTitle } from '@/lib/format';
++import { CachedImage } from '@/components/cached-image';
++import type { BaseItemDto } from '@/lib/jellyfin/types';
++
++/** The logo of what plays in the top bar, or its title where it has none or it doesn't load (AIOStreamsTVOS). */
++export function TitleLogo({ item }: { item: BaseItemDto }) {
++  const { client } = useSession();
++  // A channel's logo is its poster.
++  const logo =
++    logoUrl(client, item, { maxWidth: 480 }) ??
++    (item.Type === 'TvChannel'
++      ? posterUrl(client, item, { maxWidth: 480 })
++      : null);
++  const [failed, setFailed] = React.useState<string>();
++  const title = itemTitle(item);
++  if (!logo || failed === logo)
++    return (
++      <p data-name="name" className="truncate font-semibold">
++        {title}
++      </p>
++    );
++  return (
++    // Named as the title's line is, so custom CSS that hides, sizes or moves the title does the
++    // same to the logo, which is inline for a line's alignment to hold for it.
++    <p data-name="name">
++      <CachedImage
++        data-name="logo"
++        src={logo}
++        alt={title}
++        onError={() => setFailed(logo)}
++        className="mb-1 inline-block h-[2.5em] w-auto align-top max-w-[min(100%,12em)] object-contain object-left rtl:object-right"
++      />
++    </p>
++  );
++}

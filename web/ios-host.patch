@@ -1,8 +1,32 @@
+diff --git a/packages/web/src/app.tsx b/packages/web/src/app.tsx
+index e066a2311..72e1152f3 100644
+--- a/packages/web/src/app.tsx
++++ b/packages/web/src/app.tsx
+@@ -42,6 +42,7 @@ import { currentHost } from './lib/hosts';
+ import { isRtl } from './lib/i18n';
+ import { ShellSetup, shellHost, useShellLinks } from './lib/hosts/shell';
+ import { parseAppLink } from './lib/app-links';
++import { openPlaylists } from './features/playlists/playlists';
+ import { playInPlace } from './lib/playback/session';
+ import { party } from './lib/party/party';
+ import { toast } from '@/lib/toast';
+@@ -208,6 +209,11 @@ function Standalone() {
+       return navigate(link.path, { replace: isShown(link.path) });
+     if (link.kind === 'open') return playInPlace(link.path);
+     if (link.kind === 'party') return party.hold(link.invite);
++    // Over the pages, not a video; kept until they're there, as when the link started the app.
++    if (link.kind === 'playlists') {
++      if (/^#\/play\//.test(window.location.hash)) navigate(to.home);
++      return openPlaylists(link.id);
++    }
+     if (link.kind === 'remote') {
+       const { command, server } = link;
+       if (!server || (base && sameServer(server, base)))
 diff --git a/packages/web/src/app/downloads/page.tsx b/packages/web/src/app/downloads/page.tsx
-index 1cc322452..bdfb3519f 100644
+index e665ee925..1c398923d 100644
 --- a/packages/web/src/app/downloads/page.tsx
 +++ b/packages/web/src/app/downloads/page.tsx
-@@ -53,6 +53,8 @@ function status(download: Download, speed: number | undefined): string {
+@@ -54,6 +54,8 @@ function status(download: Download, speed: Speed | undefined): string {
      case 'needs-version':
        return t`No version was found to match. Pick one.`;
      case 'queued':
@@ -11,14 +35,14 @@ index 1cc322452..bdfb3519f 100644
        return bytes ? t`Waiting · ${of}` : t`Waiting`;
      case 'paused':
        return t`Paused · ${of}`;
-@@ -63,6 +65,9 @@ function status(download: Download, speed: number | undefined): string {
+@@ -64,6 +66,9 @@ function status(download: Download, speed: Speed | undefined): string {
      case 'sent':
        return t`In the app's downloads`;
      case 'downloading':
 +      // A transfer the app holds for Wi-Fi says so, rather than 0 B with no speed.
 +      if (download.waitingFor === 'wifi')
 +        return bytes ? t`Waiting for Wi-Fi · ${of}` : t`Waiting for Wi-Fi`;
-       return speed ? `${of} · ${formatSpeed(speed)}` : of;
+       return speed?.now ? `${of} · ${formatSpeed(speed.now)}` : of;
    }
  }
 diff --git a/packages/web/src/app/link/page.tsx b/packages/web/src/app/link/page.tsx
@@ -37,8 +61,100 @@ index d50473a8d..9319a8791 100644
    });
    const position = useLatest(() => player.playhead.positionMs);
    React.useEffect(
+diff --git a/packages/web/src/app/live-tv/_components/channel-details.tsx b/packages/web/src/app/live-tv/_components/channel-details.tsx
+index eeaf6ef2b..0dfb2720e 100644
+--- a/packages/web/src/app/live-tv/_components/channel-details.tsx
++++ b/packages/web/src/app/live-tv/_components/channel-details.tsx
+@@ -25,6 +25,7 @@ import {
+ } from '@/features/live-tv/live-tv';
+ import type { BaseItemDto } from '@/lib/jellyfin/types';
+ import { CachedImage } from '@/components/cached-image';
++import { OverviewInfo } from '@/components/media/overview';
+ 
+ const LATER = 4;
+ 
+@@ -211,6 +212,49 @@ export function ChannelDetails({
+ const sameDay = (a: number, b: number) =>
+   new Date(a).toDateString() === new Date(b).toDateString();
+ 
++/** A programme's whole description, from a long press's menu (iOS app). */
++export function ProgrammeInfo({
++  channel,
++  programme,
++  now,
++  open,
++  onClose,
++}: {
++  channel: BaseItemDto;
++  programme: BaseItemDto;
++  now: number;
++  open: boolean;
++  onClose(): void;
++}) {
++  const { client } = useSession();
++  const art = posterUrl(client, programme, { maxWidth: 640 });
++  const code = programme.IsSeries
++    ? episodeCode(programme.ParentIndexNumber, programme.IndexNumber)
++    : '';
++  const day =
++    programme.StartDate && !sameDay(startOf(programme), now)
++      ? dayLabel(programme.StartDate)
++      : '';
++  return (
++    <OverviewInfo
++      open={open}
++      onOpenChange={(on) => !on && onClose()}
++      title={programme.Name ?? channel.Name ?? ''}
++      line={[
++        channel.Name,
++        code,
++        day,
++        timeRange(programme),
++        programme.Genres?.slice(0, 3).join(', '),
++      ]
++        .filter(Boolean)
++        .join(' · ')}
++      overview={programme.Overview}
++      image={art ? [art] : []}
++    />
++  );
++}
++
+ /** The programme the guide is on, which may air later. */
+ export function ProgrammeDetails({
+   channel,
+@@ -248,7 +292,7 @@ export function ProgrammeDetails({
+     <section
+       data-ui="programme-details"
+       data-airing={airing || undefined}
+-      // Above the guide on a short screen, a line of title and no overview leave room for the buttons.
++      // A line of title and two of overview leave room for the buttons on every iPad (iOS app).
+       className={cn(
+         'flex min-h-0 min-w-0 flex-col gap-2 overflow-hidden [&>*]:flex-none',
+         className
+@@ -263,10 +307,7 @@ export function ProgrammeDetails({
+         )}
+         {channel.Name}
+       </p>
+-      <h2
+-        data-name="programme"
+-        className="line-clamp-2 text-2xl font-bold [@media(max-height:52rem)]:line-clamp-1"
+-      >
++      <h2 data-name="programme" className="line-clamp-1 text-2xl font-bold">
+         {programme?.Name ?? channel.Name}
+       </h2>
+       {programme && (
+@@ -287,7 +328,7 @@ export function ProgrammeDetails({
+       {programme?.Overview && (
+         <p
+           data-name="overview"
+-          className="line-clamp-3 max-w-2xl text-sm text-gray-300 [@media(max-height:52rem)]:hidden"
++          className="line-clamp-2 max-w-2xl text-sm text-gray-300"
+         >
+           {programme.Overview}
+         </p>
 diff --git a/packages/web/src/app/live-tv/_components/guide.tsx b/packages/web/src/app/live-tv/_components/guide.tsx
-index 013983b71..8b9bc9bda 100644
+index 013983b71..7b4dff6e3 100644
 --- a/packages/web/src/app/live-tv/_components/guide.tsx
 +++ b/packages/web/src/app/live-tv/_components/guide.tsx
 @@ -6,15 +6,29 @@ import { useSession } from '@/lib/jellyfin/session';
@@ -85,16 +201,17 @@ index 013983b71..8b9bc9bda 100644
            </div>
            {PLACEHOLDER_ROWS[i % PLACEHOLDER_ROWS.length].map((length, j) => (
              <div
-@@ -137,6 +153,8 @@ export function Guide({
+@@ -137,6 +153,9 @@ export function Guide({
    playingId,
    onFocus,
    onPlay,
 +  onWatchLive,
 +  onFromStart,
++  onDetails,
    onRange,
    onLeaveUp,
    reminded,
-@@ -151,6 +169,10 @@ export function Guide({
+@@ -151,6 +170,12 @@ export function Guide({
    playingId?: string;
    onFocus(focus: GuideFocus): void;
    onPlay(channel: BaseItemDto, programme?: BaseItemDto): void;
@@ -102,10 +219,12 @@ index 013983b71..8b9bc9bda 100644
 +  onWatchLive?(channel: BaseItemDto): void;
 +  /** Plays a programme on now from its start, offered in a long press's menu (iOS app). */
 +  onFromStart?(programme: BaseItemDto): void;
++  /** Shows a programme's description, offered in a long press's menu (iOS app). */
++  onDetails?(channel: BaseItemDto, programme: BaseItemDto): void;
    onRange(first: number, last: number): void;
    /** Up from the first row, which the page sends on to what is above. */
    onLeaveUp(): void;
-@@ -158,6 +180,8 @@ export function Guide({
+@@ -158,6 +183,8 @@ export function Guide({
    className?: string;
  }) {
    const scroller = React.useRef<HTMLDivElement>(null);
@@ -114,7 +233,7 @@ index 013983b71..8b9bc9bda 100644
    const [view, setView] = React.useState({
      top: 0,
      left: 0,
-@@ -238,7 +262,7 @@ export function Guide({
+@@ -238,7 +265,7 @@ export function Guide({
      if (!el || !el.clientHeight) return;
      const top = focus.row * ROW;
      const margin = EDGE_ROWS * ROW;
@@ -123,7 +242,7 @@ index 013983b71..8b9bc9bda 100644
      if (top - margin < el.scrollTop) el.scrollTop = Math.max(0, top - margin);
      else if (top + ROW + margin > el.scrollTop + visible)
        el.scrollTop = Math.ceil((top + ROW + margin - visible) / ROW) * ROW;
-@@ -323,6 +347,36 @@ export function Guide({
+@@ -323,6 +350,38 @@ export function Guide({
      );
    }
  
@@ -149,6 +268,8 @@ index 013983b71..8b9bc9bda 100644
 +        item: channel,
 +        ...(onWatchLive && { watchLive: () => onWatchLive(channel) }),
 +        ...(again && { fromStart: () => onFromStart!(again) }),
++        ...(onDetails &&
++          programme && { onDetails: () => onDetails(channel, programme) }),
 +      },
 +      box ? { clientX: box.left + 24, clientY: box.bottom } : point
 +    );
@@ -160,7 +281,7 @@ index 013983b71..8b9bc9bda 100644
    const nowX = now >= dayStart && now < dayEnd ? xOf(now, dayStart) : null;
    return (
      <div
-@@ -337,9 +391,15 @@ export function Guide({
+@@ -337,9 +396,15 @@ export function Guide({
        aria-rowcount={total}
        // One surface with the sticky channels and times that hide what scrolls under them.
        className={cn(
@@ -177,7 +298,7 @@ index 013983b71..8b9bc9bda 100644
        onKeyDown={onKeyDown}
        onClick={(e) => {
          const at = pointed(e.target);
-@@ -349,17 +409,18 @@ export function Guide({
+@@ -349,17 +414,18 @@ export function Guide({
          onPlay(channel, programmeAt(schedules.get(channel.Id!), at.at));
        }}
        onContextMenu={(e) => {
@@ -203,7 +324,7 @@ index 013983b71..8b9bc9bda 100644
        >
          <Ruler
            dayStart={dayStart}
-@@ -382,6 +443,7 @@ export function Guide({
+@@ -382,6 +448,7 @@ export function Guide({
            />
          )}
        </div>
@@ -211,7 +332,7 @@ index 013983b71..8b9bc9bda 100644
      </div>
    );
  }
-@@ -571,7 +633,12 @@ const GuideRow = React.memo(function GuideRow({
+@@ -571,7 +638,12 @@ const GuideRow = React.memo(function GuideRow({
                  <span className="absolute end-1 top-1 size-2 rounded-full bg-brand-500" />
                )}
              </div>
@@ -226,7 +347,7 @@ index 013983b71..8b9bc9bda 100644
              </span>
            </>
 diff --git a/packages/web/src/app/live-tv/page.tsx b/packages/web/src/app/live-tv/page.tsx
-index 7b0049d54..cefa2d363 100644
+index 7b0049d54..327739fac 100644
 --- a/packages/web/src/app/live-tv/page.tsx
 +++ b/packages/web/src/app/live-tv/page.tsx
 @@ -36,6 +36,7 @@ import { lastVersions } from '@/lib/playback/sources';
@@ -245,9 +366,11 @@ index 7b0049d54..cefa2d363 100644
  import { PillTabs } from '@/components/pill-tabs';
  import type { MenuSection } from '@/components/option-menu';
  import { TitlePicker } from '@/components/shell/title-picker';
-@@ -65,7 +67,13 @@ import {
+@@ -64,8 +66,15 @@ import {
+   ChannelDetails,
    Preview,
    ProgrammeDetails,
++  ProgrammeInfo,
  } from './_components/channel-details';
 -import { Guide, GuidePlaceholder, programmeAt } from './_components/guide';
 +import {
@@ -260,7 +383,7 @@ index 7b0049d54..cefa2d363 100644
  
  const WIDE = '(min-width: 1024px)';
  const OWN_GROUPS = new Set([FAVOURITES, RECENT, ALL]);
-@@ -77,11 +85,22 @@ const GUIDE_DAYS = 7;
+@@ -77,11 +86,22 @@ const GUIDE_DAYS = 7;
  /** Moving through the list waits this long before the details follow. */
  const DETAILS_DELAY_MS = 150;
  
@@ -283,7 +406,7 @@ index 7b0049d54..cefa2d363 100644
  
  const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0);
  
-@@ -132,6 +151,8 @@ export function LiveTvPage({
+@@ -132,6 +152,8 @@ export function LiveTvPage({
    const docked = !!playback?.mini;
    const playingId = docked ? playback.itemId : undefined;
    const wide = useMediaQuery(WIDE);
@@ -292,7 +415,7 @@ index 7b0049d54..cefa2d363 100644
    const picker = useVersionPicker();
  
    // The grid wants a wide screen, and is a TV's only once measured on one.
-@@ -146,7 +167,7 @@ export function LiveTvPage({
+@@ -146,7 +168,7 @@ export function LiveTvPage({
      (view.data as { aiostreams?: { guide?: boolean } } | null | undefined)
        ?.aiostreams?.guide === true ||
      !!lineupStart.data?.pages[0]?.Items?.some((c) => c.CurrentProgram);
@@ -301,7 +424,7 @@ index 7b0049d54..cefa2d363 100644
    const guideRange = useGuideRange().data;
    const reminders = useReminders();
    const reminded = React.useMemo(
-@@ -259,7 +280,32 @@ export function LiveTvPage({
+@@ -259,7 +281,32 @@ export function LiveTvPage({
        });
      else picker.play(channel);
    };
@@ -334,7 +457,7 @@ index 7b0049d54..cefa2d363 100644
      if (docked && playingId === channel.Id) expandPlayback();
      else play(channel);
    };
-@@ -309,6 +355,8 @@ export function LiveTvPage({
+@@ -309,10 +356,20 @@ export function LiveTvPage({
      numbers.type(e.key);
    };
    const fromStart = (programme: BaseItemDto) => {
@@ -343,7 +466,19 @@ index 7b0049d54..cefa2d363 100644
      if (canPreview())
        playDocked({ itemId: programme.Id!, sourceId: '', startMs: 0 });
      else picker.play(programme);
-@@ -321,8 +369,13 @@ export function LiveTvPage({
+   };
++  // Kept while its dialog closes, so that doesn't empty as it fades (iOS app).
++  const [info, setInfo] = React.useState<{
++    channel: BaseItemDto;
++    programme: BaseItemDto;
++    open: boolean;
++  } | null>(null);
++  const showInfo = (channel: BaseItemDto, programme: BaseItemDto) =>
++    setInfo({ channel, programme, open: true });
+   const remind = (programme: BaseItemDto) => {
+     const time = (programme.StartDate && airTime(programme.StartDate)) ?? '';
+     if (reminders.toggle(programme))
+@@ -321,8 +378,13 @@ export function LiveTvPage({
    };
    // One on now plays its channel, an earlier one from its start where the
    // channel keeps it, and a later one sets a reminder.
@@ -358,7 +493,20 @@ index 7b0049d54..cefa2d363 100644
        watch(channel);
      else if (startOf(programme) > now) remind(programme);
      else if (caughtUp(programme)) fromStart(programme);
-@@ -384,7 +437,7 @@ export function LiveTvPage({
+@@ -378,13 +440,20 @@ export function LiveTvPage({
+       <Trans>No channels in this group.</Trans>
+     </p>
+   );
++  const infoShown = info && (
++    <ProgrammeInfo
++      {...info}
++      now={now}
++      onClose={() => setInfo({ ...info, open: false })}
++    />
++  );
+   const numberShown = numbers.typed && (
+     <NumberEntry typed={numbers.typed} className="fixed z-50" />
+   );
    // Another day opens at the same time of day.
    const nowOn = (offset: number) =>
      new Date(now).setDate(new Date(now).getDate() + offset);
@@ -367,7 +515,7 @@ index 7b0049d54..cefa2d363 100644
      <PillTabs
        pick="press"
        name="live-view"
-@@ -394,7 +447,7 @@ export function LiveTvPage({
+@@ -394,7 +463,7 @@ export function LiveTvPage({
        ]}
        value={shownView}
        onChange={(next) => {
@@ -376,7 +524,22 @@ index 7b0049d54..cefa2d363 100644
          if (playingRow >= 0) place(playingRow, nowOn(dayOffset));
          rememberView(next);
          navigate(to.live({ group: requested, view: next }), {
-@@ -455,24 +508,29 @@ export function LiveTvPage({
+@@ -420,7 +489,13 @@ export function LiveTvPage({
+       }
+       beside={
+         groupName && (
+-          <span className="text-[--muted]">
++          // Beside a long group's name on an upright iPad it would take a line of its own (iOS app).
++          <span
++            className={cn(
++              'text-[--muted]',
++              guide && !COMPACT_GUIDE && 'max-lg:hidden'
++            )}
++          >
+             <Trans>Live TV</Trans>
+           </span>
+         )
+@@ -455,24 +530,31 @@ export function LiveTvPage({
          ref={root}
          data-ui="live-tv"
          data-view="guide"
@@ -385,6 +548,7 @@ index 7b0049d54..cefa2d363 100644
          onKeyDown={onDigit}
        >
          {numberShown}
++        {infoShown}
 +        {/* A phone hides the strip below, and the header with it. */}
 +        {COMPACT_GUIDE && header}
          <div
@@ -392,7 +556,8 @@ index 7b0049d54..cefa2d363 100644
            // Never less than the header and a programme's details with their buttons take.
 -          className="flex h-[max(min(40%,22rem),17rem)] flex-none gap-6"
 +          className={cn(
-+            'flex h-[max(min(40%,22rem),17rem)] flex-none gap-6',
++            // As tall as an iPad's title, description and buttons take, the rest being the guide's (iOS app).
++            'flex min-h-80 flex-none gap-6',
 +            COMPACT_GUIDE && 'hidden'
 +          )}
          >
@@ -410,8 +575,14 @@ index 7b0049d54..cefa2d363 100644
                  onWatch={() => watch(shown)}
                  onFromStart={() => programme && fromStart(programme)}
                  reminded={reminders.has(programme?.Id)}
-@@ -488,11 +546,20 @@ export function LiveTvPage({
-             className="h-full w-auto flex-none"
+@@ -485,14 +567,25 @@ export function LiveTvPage({
+             programme={programme}
+             playing={docked}
+             onPress={() => (docked ? expandPlayback() : shown && watch(shown))}
+-            className="h-full w-auto flex-none"
++            // Half the width at most, which upright or in a window left the details a sliver, and no taller
++            // than the strip (iOS app).
++            className="w-[min(50%-1.5rem,35.5rem)] flex-none self-start"
            />
          </div>
 +        {COMPACT_GUIDE && docked && <PhoneNowPlaying />}
@@ -433,7 +604,7 @@ index 7b0049d54..cefa2d363 100644
                <Guide
                  className="min-h-0 flex-1"
                  channels={channels}
-@@ -501,9 +568,11 @@ export function LiveTvPage({
+@@ -501,9 +594,12 @@ export function LiveTvPage({
                  dayStart={dayStart}
                  now={now}
                  placed={focusFrom}
@@ -443,10 +614,11 @@ index 7b0049d54..cefa2d363 100644
                  onPlay={playFromGuide}
 +                onWatchLive={watchLive}
 +                onFromStart={fromStart}
++                onDetails={showInfo}
                  onRange={onRange}
                  onLeaveUp={leaveUp}
                  reminded={reminded}
-@@ -525,15 +594,18 @@ export function LiveTvPage({
+@@ -525,15 +621,19 @@ export function LiveTvPage({
      empty || (
        <ChannelList
          className="min-h-0 flex-1"
@@ -463,10 +635,11 @@ index 7b0049d54..cefa2d363 100644
          onPlay={watch}
 +        onWatchLive={watchLive}
 +        onFromStart={fromStart}
++        onDetails={showInfo}
          onRange={onRange}
        />
      )
-@@ -544,15 +616,18 @@ export function LiveTvPage({
+@@ -544,15 +644,19 @@ export function LiveTvPage({
        ref={root}
        data-ui="live-tv"
        data-view="list"
@@ -475,6 +648,7 @@ index 7b0049d54..cefa2d363 100644
        onKeyDown={onDigit}
      >
        {numberShown}
++      {infoShown}
        {header}
 -      {!wide && docked && (
 -        <Preview playing onPress={expandPlayback} className="flex-none" />
@@ -490,7 +664,7 @@ index 7b0049d54..cefa2d363 100644
          <div
            data-nav-start
            className="flex min-h-0 min-w-0 flex-1 flex-col lg:max-w-md xl:max-w-xl"
-@@ -581,7 +656,7 @@ export function LiveTvPage({
+@@ -581,7 +685,7 @@ export function LiveTvPage({
                  channel={shown}
                  programmes={shownProgrammes}
                  now={now}
@@ -499,7 +673,7 @@ index 7b0049d54..cefa2d363 100644
                  onWatch={() => watch(shown)}
                />
              )}
-@@ -591,3 +666,25 @@ export function LiveTvPage({
+@@ -591,3 +695,25 @@ export function LiveTvPage({
      </div>
    );
  }
@@ -526,10 +700,18 @@ index 7b0049d54..cefa2d363 100644
 +  );
 +}
 diff --git a/packages/web/src/app/player/page.tsx b/packages/web/src/app/player/page.tsx
-index 4d0a415c4..dd6837a45 100644
+index 4d0a415c4..b8fb0c4cc 100644
 --- a/packages/web/src/app/player/page.tsx
 +++ b/packages/web/src/app/player/page.tsx
-@@ -1016,7 +1016,9 @@ function Player({
+@@ -55,6 +55,7 @@ import {
+   usePlayerFullscreen,
+ } from '@/lib/playback/fullscreen';
+ import { usePlayer } from '@/lib/playback/use-player';
++import { useBelowTitle } from '@/features/player/below-title';
+ import type { EngineFactory, StatsRow } from '@/lib/playback/engine';
+ import { videoEngine } from '@/lib/playback/video';
+ import { playsWithWebGpu } from '@/lib/playback/player-choice';
+@@ -1016,7 +1017,9 @@ function Player({
      onLiveFailed: playlistItemId ? undefined : nextLiveVersion,
      onFailover: playlistItemId ? undefined : nextVersion,
      stream: engine?.stream,
@@ -540,6 +722,66 @@ index 4d0a415c4..dd6837a45 100644
      prefs,
      subtitleStyle,
      launched,
+@@ -1396,12 +1399,20 @@ function PageSubtitle({
+ function PlayerStats({ rows }: { rows: Live<StatsRow[] | undefined> }) {
+   const shown = useLive(rows);
+   if (!shown?.length) return null;
++  return <StatsPanel rows={shown} />;
++}
++
++function StatsPanel({ rows }: { rows: StatsRow[] }) {
++  const panel = React.useRef<HTMLDListElement>(null);
++  const down = useBelowTitle(panel);
+   return (
+     <dl
++      ref={panel}
+       data-ui="player-stats"
++      style={{ marginTop: down || undefined }}
+       className="pointer-events-none fixed start-[calc(1rem+env(safe-area-inset-left))] top-[calc(4.5rem+env(safe-area-inset-top))] grid max-w-[calc(100vw-2rem)] grid-cols-[auto_1fr] gap-x-3 rounded-lg bg-black/60 px-3 py-2 font-mono text-xs leading-relaxed text-white/90"
+     >
+-      {shown.map(({ label, value }, i) => (
++      {rows.map(({ label, value }, i) => (
+         <React.Fragment key={i}>
+           <dt className="text-white/60">{label}</dt>
+           <dd>{value}</dd>
+diff --git a/packages/web/src/app/search/page.tsx b/packages/web/src/app/search/page.tsx
+index ef4929360..6d97125ee 100644
+--- a/packages/web/src/app/search/page.tsx
++++ b/packages/web/src/app/search/page.tsx
+@@ -62,6 +62,15 @@ function nameWords(text: string): string[] {
+   );
+ }
+ 
++/** "Channel 7", "channel ABC" and "ABC channel" find what the channels are listed as: 7 and ABC (AIOStreams for iOS). */
++const channelTerm = (query: string) =>
++  /^channel\s+(?:number\s+)?(\S.*)$/i.exec(query)?.[1] ??
++  /^(.*\S)\s+channel$/i.exec(query)?.[1] ??
++  query;
++
++/** A channel's number, where nothing else is searched for by one character. */
++const isDigit = (query: string) => /^\d$/.test(query);
++
+ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+   const { client, user } = useSession();
+   const [term, setTerm] = React.useState(initialTerm);
+@@ -83,7 +92,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+   const shows = useSearch(query, 'Series', !combine);
+   const people = useSearch(query, 'Person');
+   const live = useLiveTvShown();
+-  const channels = useSearch(query, 'TvChannel', live);
++  const channels = useSearch(channelTerm(query), 'TvChannel', live);
+   // A server's own library also finds these, where catalogs list none.
+   const { stock } = useServerInfo();
+   const collections = useSearch(query, 'BoxSet', stock);
+@@ -124,7 +133,7 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+       ? (suggestions.data?.SearchHints ?? [])
+       : [];
+   useKeyboardCompletions(hints.map((h) => h.Name ?? '').filter(Boolean));
+-  const searching = query.length >= 2;
++  const searching = query.length >= 2 || isDigit(query);
+   // The kinds answer at different speeds, so a row never shows the last term.
+   const movieItems = movies.isPlaceholderData ? [] : (movies.data?.Items ?? []);
+   const showItems = shows.isPlaceholderData ? [] : (shows.data?.Items ?? []);
 diff --git a/packages/web/src/app/settings/about.tsx b/packages/web/src/app/settings/about.tsx
 index dbf77ce29..800f3c0c0 100644
 --- a/packages/web/src/app/settings/about.tsx
@@ -872,7 +1114,7 @@ index 574d11f96..7ebe43529 100644
          holds,
          Content: AppSettingsSection,
 diff --git a/packages/web/src/app/settings/player.tsx b/packages/web/src/app/settings/player.tsx
-index 20e6a1cf9..4118695f9 100644
+index 20e6a1cf9..e9fc2cc75 100644
 --- a/packages/web/src/app/settings/player.tsx
 +++ b/packages/web/src/app/settings/player.tsx
 @@ -46,7 +46,10 @@ import {
@@ -894,17 +1136,18 @@ index 20e6a1cf9..4118695f9 100644
        {options.includes('mpv-folder') && (
          <SettingsCard name="mpv" title="mpv">
            <SettingsRow
-@@ -173,6 +177,9 @@ function PlayerCard() {
+@@ -173,6 +177,10 @@ function PlayerCard() {
    const [engine, setEngine] = useSetting(settings.player.engine);
    const browserEngine = engine === 'browser' ? engine : 'webgpu';
    const [cacheSize, setCacheSize] = useSetting(settings.player.cacheSize);
 +  const [softwareCache, setSoftwareCache] = useSetting(
 +    settings.player.softwareCache
 +  );
++  const [dataSaver, setDataSaver] = useSetting(settings.app.dataSaver);
    const [back, setBack] = useSetting(settings.player.back);
    const [pipWindow, setPipWindow] = useSetting(
      settings.player.pictureInPicture
-@@ -313,6 +320,20 @@ function PlayerCard() {
+@@ -313,6 +321,29 @@ function PlayerCard() {
            onValueChange={(v) => setCacheSize(v as CacheSize)}
          />
        )}
@@ -922,10 +1165,19 @@ index 20e6a1cf9..4118695f9 100644
 +          onValueChange={(v) => setSoftwareCache(v as SoftwareCache)}
 +        />
 +      )}
++      {currentHost().name === 'ios-app' && own && (
++        <Switch
++          side="right"
++          label={t`Mobile data saver`}
++          help={t`On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data.`}
++          value={dataSaver}
++          onValueChange={setDataSaver}
++        />
++      )}
        {canMinimise() && own && (
          <Select
            label={t`Back in the player`}
-@@ -369,6 +390,31 @@ function LeavingCard() {
+@@ -369,6 +400,31 @@ function LeavingCard() {
    );
  }
  
@@ -957,7 +1209,7 @@ index 20e6a1cf9..4118695f9 100644
  function ControlsCard() {
    const [seekStep, setSeekStep] = useSetting(settings.controls.seekStep);
    const [volumeStep, setVolumeStep] = useSetting(settings.controls.volumeStep);
-@@ -410,6 +456,7 @@ function ControlsCard() {
+@@ -410,6 +466,7 @@ function ControlsCard() {
          onValueChange={(v) => setHoldRate(Number(v))}
        />
        {!currentHost().tv && <GestureSettings />}
@@ -965,7 +1217,7 @@ index 20e6a1cf9..4118695f9 100644
        <Switch
          side="right"
          label={t`Show the time`}
-@@ -428,6 +475,36 @@ function ControlsCard() {
+@@ -428,6 +485,36 @@ function ControlsCard() {
    );
  }
  
@@ -1002,7 +1254,7 @@ index 20e6a1cf9..4118695f9 100644
  function VideoCard() {
    const host = currentHost();
    const shell = !!shellHost();
-@@ -439,6 +516,9 @@ function VideoCard() {
+@@ -439,6 +526,9 @@ function VideoCard() {
      settings.video.hardwareDecoding
    );
    const [dolbyVision, setDolbyVision] = useSetting(settings.video.dolbyVision);
@@ -1012,7 +1264,7 @@ index 20e6a1cf9..4118695f9 100644
    const [upscaling, setUpscaling] = useSetting(settings.video.upscaling);
    const [superResolution, setSuperResolution] = useSetting(
      settings.video.superResolution
-@@ -478,6 +558,15 @@ function VideoCard() {
+@@ -478,6 +568,15 @@ function VideoCard() {
            onValueChange={setDolbyVision}
          />
        )}
@@ -1028,7 +1280,7 @@ index 20e6a1cf9..4118695f9 100644
        {(shell ? canUpscale() : webGpu) && (
          <Switch
            side="right"
-@@ -487,6 +576,7 @@ function VideoCard() {
+@@ -487,6 +586,7 @@ function VideoCard() {
            onValueChange={setUpscaling}
          />
        )}
@@ -1036,7 +1288,7 @@ index 20e6a1cf9..4118695f9 100644
        {info?.superResolution && (
          <Switch
            side="right"
-@@ -649,3 +739,30 @@ function MpvConfigCard() {
+@@ -649,3 +749,30 @@ function MpvConfigCard() {
      </SettingsCard>
    );
  }
@@ -1068,7 +1320,7 @@ index 20e6a1cf9..4118695f9 100644
 +  );
 +}
 diff --git a/packages/web/src/bridge/index.ts b/packages/web/src/bridge/index.ts
-index df0eda1c0..e2cd3b573 100644
+index d02934655..6a0f585c6 100644
 --- a/packages/web/src/bridge/index.ts
 +++ b/packages/web/src/bridge/index.ts
 @@ -31,6 +31,10 @@ export interface AppFacts {
@@ -1149,6 +1401,31 @@ index 167424aad..5283c0be9 100644
        {playable && !channel && (
          <ContextMenuItem
            data-name="add-to-playlist"
+diff --git a/packages/web/src/components/shell/account-sync.tsx b/packages/web/src/components/shell/account-sync.tsx
+new file mode 100644
+index 000000000..385cd1b38
+--- /dev/null
++++ b/packages/web/src/components/shell/account-sync.tsx
+@@ -0,0 +1,19 @@
++import React from 'react';
++import { currentHost } from '@/lib/hosts';
++import { readCredentials } from '@/lib/jellyfin/credentials';
++import { useSession } from '@/lib/jellyfin/session';
++
++/** Tells the app whose library Siri looks titles up in (AIOStreams for iOS). */
++export function AccountSync() {
++  const { client, user } = useSession();
++  React.useEffect(() => {
++    // Signed out, the page can draw once more as it fades out.
++    if (readCredentials(client.base)?.userId !== user.Id) return;
++    currentHost().libraryAccount?.({
++      server: client.base,
++      user: user.Id!,
++      authorization: client.authorization,
++    });
++  }, [client, user]);
++  return null;
++}
 diff --git a/packages/web/src/components/shell/crash-report.tsx b/packages/web/src/components/shell/crash-report.tsx
 index 40f3e3632..36f1ba7ff 100644
 --- a/packages/web/src/components/shell/crash-report.tsx
@@ -1183,6 +1460,65 @@ index 40f3e3632..36f1ba7ff 100644
            <Button
              intent="gray-outline"
              className="rounded-full"
+diff --git a/packages/web/src/components/shell/favourites-sync.tsx b/packages/web/src/components/shell/favourites-sync.tsx
+new file mode 100644
+index 000000000..9b120aff3
+--- /dev/null
++++ b/packages/web/src/components/shell/favourites-sync.tsx
+@@ -0,0 +1,27 @@
++import React from 'react';
++import { itemLink } from '@/lib/app-links';
++import { posterUrl } from '@/lib/artwork/urls';
++import { itemTitle } from '@/lib/format';
++import { currentHost } from '@/lib/hosts';
++import { readCredentials } from '@/lib/jellyfin/credentials';
++import { useSession } from '@/lib/jellyfin/session';
++import { useFavouriteTitles } from './siri-titles';
++
++/** Hands the favourites to the iPhone's own search, the last added first (AIOStreams for iOS). */
++export function FavouritesSync() {
++  const { client, user } = useSession();
++  const { data } = useFavouriteTitles();
++  React.useEffect(() => {
++    // Signed out, the page can fetch them once more as it fades out.
++    if (!data || readCredentials(client.base)?.userId !== user.Id) return;
++    currentHost().showFavourites?.(
++      (data.Items ?? []).map((item) => ({
++        title: itemTitle(item),
++        year: item.ProductionYear ?? undefined,
++        poster: posterUrl(client, item, { maxWidth: 200 }) ?? undefined,
++        link: itemLink(client.base, item.Id!),
++      }))
++    );
++  }, [client, user, data]);
++  return null;
++}
+diff --git a/packages/web/src/components/shell/layout.tsx b/packages/web/src/components/shell/layout.tsx
+index b9b3c3f21..03e7a2296 100644
+--- a/packages/web/src/components/shell/layout.tsx
++++ b/packages/web/src/components/shell/layout.tsx
+@@ -53,6 +53,10 @@ import { VersionPickerProvider } from '@/features/versions/version-picker';
+ import { RemoteTarget } from '@/features/remote/remote-target';
+ import { RemoteSheet } from '@/features/remote/remote-sheet';
+ import { WatchNextSync } from './watch-next';
++import { FavouritesSync } from './favourites-sync';
++import { AccountSync } from './account-sync';
++import { SiriTitlesSync } from './siri-titles';
++import { PlaylistsSync } from './playlists-sync';
+ import { ReminderHost } from '@/features/live-tv/live-reminders';
+ import { RandomPick } from '@/components/media/random-pick';
+ import { ItemMenuHost } from '@/components/media/item-menu';
+@@ -408,6 +412,10 @@ export function WebLayout() {
+                   <RandomPick />
+                   <PlaylistsHost />
+                   {currentHost().watchNext && <WatchNextSync />}
++                  {currentHost().showFavourites && <FavouritesSync />}
++                  {currentHost().libraryAccount && <AccountSync />}
++                  {currentHost().siriTitles && <SiriTitlesSync />}
++                  {currentHost().showPlaylists && <PlaylistsSync />}
+                   <ItemMenuHost>
+                     <GlideLayers name="page">
+                       <PageStack className={page} covered={playing} />
 diff --git a/packages/web/src/components/shell/page-scroll.tsx b/packages/web/src/components/shell/page-scroll.tsx
 index 1fa84b308..34f261881 100644
 --- a/packages/web/src/components/shell/page-scroll.tsx
@@ -1285,8 +1621,163 @@ index 81195d7c0..77af02ac8 100644
    return stack.map((entry) => (
      <StackPage
        key={entry.id}
+diff --git a/packages/web/src/components/shell/playlists-sync.tsx b/packages/web/src/components/shell/playlists-sync.tsx
+new file mode 100644
+index 000000000..bea6603e8
+--- /dev/null
++++ b/packages/web/src/components/shell/playlists-sync.tsx
+@@ -0,0 +1,27 @@
++import React from 'react';
++import { t } from '@lingui/core/macro';
++import { playlistLink } from '@/lib/app-links';
++import { currentHost } from '@/lib/hosts';
++import { readCredentials } from '@/lib/jellyfin/credentials';
++import { useSession } from '@/lib/jellyfin/session';
++import { usePlaylists } from '@/lib/playlists';
++
++/** Hands the playlists' names to the iPhone's own search (AIOStreams for iOS). */
++export function PlaylistsSync() {
++  const { client, user } = useSession();
++  const { data } = usePlaylists();
++  React.useEffect(() => {
++    // Signed out, the page can fetch them once more as it fades out.
++    if (!data || readCredentials(client.base)?.userId !== user.Id) return;
++    currentHost().showPlaylists?.(
++      data
++        .filter((playlist) => playlist.Id && playlist.Name)
++        .map((playlist) => ({
++          title: playlist.Name!,
++          detail: t`Playlist`,
++          link: playlistLink(playlist.Id!),
++        }))
++    );
++  }, [client, user, data]);
++  return null;
++}
+diff --git a/packages/web/src/components/shell/siri-titles.tsx b/packages/web/src/components/shell/siri-titles.tsx
+new file mode 100644
+index 000000000..1709b0fdc
+--- /dev/null
++++ b/packages/web/src/components/shell/siri-titles.tsx
+@@ -0,0 +1,91 @@
++import React from 'react';
++import { useQuery } from '@tanstack/react-query';
++import { useDownloadList } from '@/lib/downloads';
++import { currentHost, type SiriTitle } from '@/lib/hosts';
++import { readCredentials } from '@/lib/jellyfin/credentials';
++import {
++  mergeRows,
++  useKey,
++  useNextUp,
++  useResume,
++  useUpcoming,
++} from '@/lib/jellyfin/queries';
++import { useSession } from '@/lib/jellyfin/session';
++import type { BaseItemDto, BaseItemDtoQueryResult } from '@/lib/jellyfin/types';
++
++const MOST = 200;
++
++/** The favourites, the last added first. */
++export function useFavouriteTitles() {
++  const { client, user } = useSession();
++  return useQuery({
++    queryKey: [...useKey(), 'items', 'favourites-sync'],
++    meta: { cache: 'home' },
++    queryFn: () =>
++      client.get<BaseItemDtoQueryResult>('/Items', {
++        userId: user.Id,
++        Filters: 'IsFavorite',
++        // eslint-disable-next-line lingui/no-unlocalized-strings -- Jellyfin's item types
++        IncludeItemTypes: 'Movie,Series',
++        Recursive: true,
++        SortBy: 'DateCreated,SortName',
++        SortOrder: 'Descending',
++        Limit: MOST,
++      }),
++    staleTime: 5 * 60_000,
++  });
++}
++
++/** Each movie, and each episode's show, once. */
++function titlesOf(items: BaseItemDto[]): SiriTitle[] {
++  const titles = new Map<string, SiriTitle>();
++  for (const item of items) {
++    const episode = item.Type === 'Episode';
++    const id = episode ? item.SeriesId : item.Id;
++    const name = episode ? item.SeriesName : item.Name;
++    if (!id || !name || titles.has(id)) continue;
++    titles.set(id, {
++      id,
++      name,
++      show: episode || item.Type === 'Series',
++      year: (!episode && item.ProductionYear) || undefined,
++    });
++  }
++  return [...titles.values()];
++}
++
++/** Tells the app what "Play" to Siri means before it searches the server (AIOStreams for iOS). */
++export function SiriTitlesSync() {
++  const { client, user } = useSession();
++  const resume = useResume().data?.Items;
++  const nextUp = useNextUp().data?.Items;
++  const upcoming = useUpcoming().data?.Items;
++  const favourites = useFavouriteTitles().data?.Items;
++  const downloads = useDownloadList();
++  // Not at each byte of a download: only as what is done changes.
++  const done = JSON.stringify(
++    titlesOf(
++      downloads
++        .filter(
++          (d) =>
++            d.state === 'done' && d.base === client.base && d.userId === user.Id
++        )
++        .map((d) => d.item)
++        .reverse()
++    )
++  );
++  React.useEffect(() => {
++    // Signed out, the page can draw once more as it fades out.
++    if (readCredentials(client.base)?.userId !== user.Id) return;
++    currentHost().siriTitles?.({
++      server: client.base,
++      watching: resume && nextUp && titlesOf(mergeRows(resume, nextUp)),
++      // Shows alone: a movie that isn't out can have an older one's name.
++      upcoming:
++        upcoming && titlesOf(upcoming.filter((i) => i.Type === 'Episode')),
++      downloads: JSON.parse(done) as SiriTitle[],
++      favourites: favourites && titlesOf(favourites),
++    });
++  }, [client, user, resume, nextUp, upcoming, favourites, done]);
++  return null;
++}
+diff --git a/packages/web/src/components/shell/watch-next.tsx b/packages/web/src/components/shell/watch-next.tsx
+index 2c44836d9..de6e34561 100644
+--- a/packages/web/src/components/shell/watch-next.tsx
++++ b/packages/web/src/components/shell/watch-next.tsx
+@@ -3,7 +3,7 @@ import { t } from '@lingui/core/macro';
+ import { itemLink, playLink } from '@/lib/app-links';
+ import { itemTitle, ticksToMs } from '@/lib/format';
+ import { currentHost, type WatchNext, type WatchNextItem } from '@/lib/hosts';
+-import { landscapeUrl } from '@/lib/artwork/urls';
++import { landscapeUrl, posterUrl } from '@/lib/artwork/urls';
+ import { readCredentials } from '@/lib/jellyfin/credentials';
+ import {
+   mergeRows,
+@@ -50,6 +50,11 @@ export function WatchNextSync() {
+           episode: (episode && item.IndexNumber) || undefined,
+           description: item.Overview || undefined,
+           image: landscapeUrl(client, item, { maxWidth }) ?? undefined,
++          // For the iPhone's search (AIOStreams for iOS).
++          poster:
++            currentHost().name === 'ios-app'
++              ? (posterUrl(client, item, { maxWidth: 200 }) ?? undefined)
++              : undefined,
+           positionMs,
+           durationMs: ticksToMs(item.RunTimeTicks) || undefined,
+           playedAt: playedAt || undefined,
 diff --git a/packages/web/src/features/live-tv/channel-list.tsx b/packages/web/src/features/live-tv/channel-list.tsx
-index e200de1b8..e9864ead5 100644
+index e200de1b8..9a787f9c7 100644
 --- a/packages/web/src/features/live-tv/channel-list.tsx
 +++ b/packages/web/src/features/live-tv/channel-list.tsx
 @@ -6,12 +6,22 @@ import { useSession } from '@/lib/jellyfin/session';
@@ -1313,19 +1804,20 @@ index e200de1b8..e9864ead5 100644
  /** Rows drawn past each edge, so a quick scroll shows no gap. */
  export const OVERSCAN = 6;
  /** Rows of programmes asked for together. */
-@@ -102,8 +112,11 @@ export function ChannelList({
+@@ -102,8 +112,12 @@ export function ChannelList({
    playingId,
    onActive,
    onPlay,
 +  onWatchLive,
 +  onFromStart,
++  onDetails,
    onRange,
    onLeaveUp = () => void move('up'),
 +  underBars = false,
    className,
  }: {
    channels: BaseItemDto[];
-@@ -115,12 +128,20 @@ export function ChannelList({
+@@ -115,12 +129,22 @@ export function ChannelList({
    playingId?: string;
    onActive?(index: number): void;
    onPlay(channel: BaseItemDto): void;
@@ -1333,6 +1825,8 @@ index e200de1b8..e9864ead5 100644
 +  onWatchLive?(channel: BaseItemDto): void;
 +  /** Plays a programme on now from its start, offered in a long press's menu (iOS app). */
 +  onFromStart?(programme: BaseItemDto): void;
++  /** Shows a programme's description, offered in a long press's menu (iOS app). */
++  onDetails?(channel: BaseItemDto, programme: BaseItemDto): void;
    onRange(first: number, last: number): void;
    /** Up from the first row, which goes to what is above where not given. */
    onLeaveUp?: () => void;
@@ -1346,7 +1840,7 @@ index e200de1b8..e9864ead5 100644
    const [view, setView] = React.useState({ top: 0, height: 0 });
    const openMenu = useOpenItemMenu();
    const [focus, setFocus] = useKeyFocus(placed, (next) => onActive?.(next.row));
-@@ -157,9 +178,10 @@ export function ChannelList({
+@@ -157,9 +181,10 @@ export function ChannelList({
      if (!el || !el.clientHeight) return;
      const top = active * ROW_HEIGHT;
      const margin = EDGE_ROWS * ROW_HEIGHT;
@@ -1359,7 +1853,7 @@ index e200de1b8..e9864ead5 100644
    }, [active]);
  
    const pageRows = Math.max(1, Math.floor(view.height / ROW_HEIGHT) - 1);
-@@ -238,6 +260,40 @@ export function ChannelList({
+@@ -238,6 +263,42 @@ export function ChannelList({
      );
    }
  
@@ -1389,6 +1883,8 @@ index e200de1b8..e9864ead5 100644
 +        item: channel,
 +        ...(onWatchLive && { watchLive: () => onWatchLive(channel) }),
 +        ...(again && { fromStart: () => onFromStart!(again) }),
++        ...(onDetails &&
++          airing && { onDetails: () => onDetails(channel, airing) }),
 +      },
 +      at
 +    );
@@ -1400,7 +1896,7 @@ index e200de1b8..e9864ead5 100644
    return (
      <div
        ref={scroller}
-@@ -250,9 +306,13 @@ export function ChannelList({
+@@ -250,9 +311,13 @@ export function ChannelList({
          channels[active] ? `channel-${channels[active].Id}` : undefined
        }
        className={cn(
@@ -1415,7 +1911,7 @@ index e200de1b8..e9864ead5 100644
        onKeyDown={onKeyDown}
        onClick={(e) => {
          const index = rowAt(e.target);
-@@ -262,25 +322,15 @@ export function ChannelList({
+@@ -262,25 +327,15 @@ export function ChannelList({
          onPlay(channel);
        }}
        onContextMenu={(e) => {
@@ -1466,19 +1962,95 @@ index d2c708fc6..aa635b0b9 100644
  /** The days the server's guide covers, back as far as channels keep programmes. */
  export function useGuideRange() {
    const { client } = useSession();
+diff --git a/packages/web/src/features/player/below-title.ts b/packages/web/src/features/player/below-title.ts
+new file mode 100644
+index 000000000..2f0c779fe
+--- /dev/null
++++ b/packages/web/src/features/player/below-title.ts
+@@ -0,0 +1,42 @@
++import React from 'react';
++
++/** Between the title and what is moved below it, in pixels. */
++const GAP = 8;
++
++/**
++ * How far the statistics move down for the player's title, or its logo, not to cover them. It's
++ * measured, as a logo and custom CSS make the title any size, and holds while the controls are
++ * hidden, so the statistics stay where they are as those come and go (iOS app).
++ */
++export function useBelowTitle(panel: React.RefObject<HTMLElement | null>) {
++  const [down, setDown] = React.useState(0);
++  const measure = React.useCallback(() => {
++    const own = panel.current?.getBoundingClientRect();
++    if (!own?.width) return;
++    setDown((moved) => {
++      const top = own.top - (parseFloat(panel.current!.style.marginTop) || 0);
++      let bottom = top;
++      for (const part of document.querySelectorAll(
++        "[data-ui='player-title'] [data-name]"
++      )) {
++        const at = part.getBoundingClientRect();
++        // One moved elsewhere isn't over their first lines; the line under a tall logo would be.
++        if (!at.height || at.top > bottom) continue;
++        if (at.right <= own.left || at.left >= own.right) continue;
++        bottom = Math.max(bottom, at.bottom + GAP);
++      }
++      const next = Math.ceil(bottom - top);
++      return next === moved ? moved : next;
++    });
++  }, [panel]);
++  // With each new set of numbers, and as soon as the title changes size, as when its logo loads.
++  React.useLayoutEffect(measure);
++  React.useEffect(() => {
++    const title = document.querySelector("[data-ui='player-title']");
++    if (!title) return;
++    const observer = new ResizeObserver(measure);
++    observer.observe(title);
++    return () => observer.disconnect();
++  }, [measure]);
++  return down;
++}
 diff --git a/packages/web/src/features/player/controls.tsx b/packages/web/src/features/player/controls.tsx
-index 3c56c974a..1733b117e 100644
+index 3c56c974a..054100747 100644
 --- a/packages/web/src/features/player/controls.tsx
 +++ b/packages/web/src/features/player/controls.tsx
-@@ -19,6 +19,7 @@ import { cn } from '@aiostreams/ui/core/styling';
+@@ -17,8 +17,9 @@ import {
+ import { LoadingSpinner } from '@aiostreams/ui/loading-spinner';
+ import { cn } from '@aiostreams/ui/core/styling';
  import { touchScreen, tvLayout } from '@/lib/device';
- import { clock, clockTime, itemSubtitle, itemTitle } from '@/lib/format';
+-import { clock, clockTime, itemSubtitle, itemTitle } from '@/lib/format';
++import { clock, clockTime, itemSubtitle } from '@/lib/format';
  import { currentHost } from '@/lib/hosts';
 +import type { Chapter } from '@/lib/playback/chapters';
  import type { PlayerController } from '@/lib/playback/controller';
  import { settings, useSetting } from '@/lib/settings';
  import { delayNotice, syncNotice } from '@/lib/subtitles/delay';
-@@ -78,6 +79,7 @@ import {
+@@ -38,7 +39,13 @@ import {
+ import { ChaptersSheet } from './chapters';
+ import { EpisodesSheet } from './episodes';
+ import { NumberEntry, useNumberEntry } from '@/features/live-tv/channel-number';
+-import { ChannelsSheet, LiveBar, useBehindLive, useLiveChannel } from './live';
++import {
++  ChannelsSheet,
++  LiveBar,
++  useBehindLive,
++  useLiveChannel,
++  useProgrammeAt,
++} from './live';
+ import { PlaylistSheet } from '@/features/playlists/playlists';
+ import {
+   Notice,
+@@ -58,7 +65,8 @@ import {
+ } from './hooks';
+ import { usePlayerKeys } from './keys';
+ import { ScreenLock } from './lock';
+-import { PauseScreen } from './pause-screen';
++import { InfoCloser, PauseScreen } from './pause-screen';
++import { TitleLogo } from './title-logo';
+ import { fitLabel, OptionButtons, type Quality } from './options';
+ import type { PlayingRelease } from '@/lib/subtitles/tracks';
+ import { ScrubStrip } from './scrub-strip';
+@@ -78,6 +86,7 @@ import {
  const IDLE_MS = 5000;
  const BRIEF_IDLE_MS = 1500;
  export const NO_SEGMENTS: Segment[] = [];
@@ -1486,7 +2058,59 @@ index 3c56c974a..1733b117e 100644
  
  /** Presses closer than this are a held key's repeats. */
  const HELD_GAP_MS = 250;
-@@ -240,8 +242,11 @@ export function PlayerControls({
+@@ -159,8 +168,17 @@ export function PlayerControls({
+   const [chapters, setChapters] = React.useState(false);
+   const [listing, setListing] = React.useState(false);
+   const [channels, setChannels] = React.useState(false);
+-  const channel = useLiveChannel(item, live);
++  // The pause screen's details over what plays, from the info button or the title (iOS app).
++  const [info, setInfo] = React.useState(false);
++  const onNow = useLiveChannel(item, live);
+   const behind = useBehindLive(player);
++  // Behind live, the programme on screen rather than the one on now (iOS app).
++  const programme = useProgrammeAt(
++    item,
++    live ? behind.shownAt : undefined,
++    onNow?.programme
++  );
++  const channel = onNow && { ...onNow, programme };
+   const [scrub] = React.useState(() =>
+     createLive<{
+       fromMs: number;
+@@ -197,7 +215,7 @@ export function PlayerControls({
+     const pauseScreen = pauseScreenFits && idle;
+     const visible =
+       !!player.external ||
+-      (ready && !locked && (busy || (shownNow && !pauseScreen)));
++      (ready && !locked && !info && (busy || (shownNow && !pauseScreen)));
+     return { visible, pauseScreen };
+   };
+   // The video appears without the controls, unless it opens paused.
+@@ -216,6 +234,23 @@ export function PlayerControls({
+     wasPaused.current = state.paused;
+   }, [ready, state.paused, soon, rest]);
+ 
++  const showsInfo = !player.external && steps !== 'trailer';
++  const openInfo = () => {
++    setInfo(true);
++    hide();
++  };
++  const closeInfo = () => {
++    setInfo(false);
++    // The pause screen would say the same in its place, as if nothing had closed.
++    if (state.paused) wake();
++  };
++  // The controls a key brings up, or a scrub or a list opened, take the info's place (iOS app).
++  React.useEffect(() => {
++    if (!info) return;
++    if (busy) setInfo(false);
++    return rest.shown.subscribe(() => rest.shown.get() && setInfo(false));
++  }, [info, busy, rest]);
++
+   const [flash, showFlash] = useToggleFlash();
+   const [seekFlash, showSeekFlash] = useSeekFlash();
+   const [notice, showNotice] = useNotice();
+@@ -240,8 +275,11 @@ export function PlayerControls({
      return () => stops.forEach((stop) => stop());
    }, [scrub, seekingTo, shownAt]);
    const [seekPicture, setSeekPicture] = React.useState(true);
@@ -1499,7 +2123,7 @@ index 3c56c974a..1733b117e 100644
      setSeekPicture(picture);
      burstSeek(deltaMs);
      showSeekFlash(deltaMs);
-@@ -251,6 +256,7 @@ export function PlayerControls({
+@@ -251,6 +289,7 @@ export function PlayerControls({
    const held = React.useRef({ at: 0, repeats: 0 });
    const skippedFrom = React.useRef(0);
    const remoteStep = (deltaMs: number, repeat: boolean) => {
@@ -1507,7 +2131,7 @@ index 3c56c974a..1733b117e 100644
      const { state, playhead, thumbnails, togglePlay } = latest.current;
      const now = performance.now();
      const h = held.current;
-@@ -271,12 +277,13 @@ export function PlayerControls({
+@@ -271,12 +310,13 @@ export function PlayerControls({
        last?.fromMs ??
        (state.paused ? playhead.positionMs : skippedFrom.current);
      const to = Math.max(
@@ -1523,7 +2147,7 @@ index 3c56c974a..1733b117e 100644
        resume: last ? last.resume : !state.paused,
      });
      return true;
-@@ -423,7 +430,7 @@ export function PlayerControls({
+@@ -423,7 +463,7 @@ export function PlayerControls({
      // A remote's arrows skip with the controls hidden, and the seek bar's with them up.
      back: !touch &&
        !tv &&
@@ -1532,7 +2156,7 @@ index 3c56c974a..1733b117e 100644
          name: 'back',
          label: plural(stepSeconds, {
            one: 'Back # second',
-@@ -434,7 +441,7 @@ export function PlayerControls({
+@@ -434,7 +474,7 @@ export function PlayerControls({
        },
      forward: !touch &&
        !tv &&
@@ -1541,7 +2165,40 @@ index 3c56c974a..1733b117e 100644
          name: 'forward',
          label: plural(stepSeconds, {
            one: 'Forward # second',
-@@ -683,14 +690,40 @@ export function PlayerControls({
+@@ -512,6 +552,8 @@ export function PlayerControls({
+       bottomBar={bottomBar}
+       player={player}
+       item={item}
++      info={info}
++      programme={programme}
+       paused={state.paused}
+       waiting={state.waiting && !state.error}
+       onPointerType={(type) => setTouch(!tv && type === 'touch')}
+@@ -529,11 +571,19 @@ export function PlayerControls({
+         </ControlButton>
+         <div
+           data-ui="player-title"
+-          className="min-w-0 text-[length:var(--title)]"
++          // Here rather than on the button, so a line custom CSS moves away still takes a tap.
++          onClick={showsInfo ? openInfo : undefined}
++          className="relative min-w-0 text-[length:var(--title)]"
+         >
+-          <p data-name="name" className="truncate font-semibold">
+-            {itemTitle(item)}
+-          </p>
++          {!tv && showsInfo && (
++            <button
++              type="button"
++              data-ui="player-about"
++              aria-label={t`Details`}
++              className="absolute -inset-2"
++            />
++          )}
++          <TitleLogo item={item} />
+           {subtitle && (
+             <p
+               data-name="detail"
+@@ -683,14 +733,41 @@ export function PlayerControls({
              feed={strip}
              at={shownAt}
              stepMs={seekStep * 1000}
@@ -1554,6 +2211,7 @@ index 3c56c974a..1733b117e 100644
          {channel ? (
            <LiveBar
              channel={channel}
++            at={behind.shownAt}
              behindMs={behind.behindMs}
 +            behind={behind.behind}
              onGoLive={behind.goLive}
@@ -1583,6 +2241,68 @@ index 3c56c974a..1733b117e 100644
            />
          ) : (
            <>
+@@ -742,6 +819,7 @@ export function PlayerControls({
+           <OptionButtons
+             player={player}
+             onMenu={onMenu}
++            onInfo={showsInfo ? openInfo : undefined}
+             onVersions={onVersions}
+             onEpisodes={listsEpisodes ? () => setEpisodes(true) : undefined}
+             onChapters={listsChapters ? () => setChapters(true) : undefined}
+@@ -805,6 +883,8 @@ export function PlayerControls({
+         />
+       )}
+ 
++      {info && <InfoCloser onClose={closeInfo} />}
++
+       {locked && (
+         <ScreenLock
+           onUnlock={() => {
+@@ -827,6 +907,8 @@ function ControlsLayer({
+   bottomBar,
+   player,
+   item,
++  info,
++  programme,
+   paused,
+   waiting,
+   onPointerType,
+@@ -843,6 +925,9 @@ function ControlsLayer({
+   bottomBar: React.RefObject<HTMLDivElement | null>;
+   player: PlayerController;
+   item: BaseItemDto;
++  /** A channel's: the programme on screen (iOS app). */
++  programme?: BaseItemDto;
++  info: boolean;
+   paused: boolean;
+   waiting: boolean;
+   onPointerType(type: string): void;
+@@ -858,6 +943,9 @@ function ControlsLayer({
+   useFocusInside(root, visible, rest.wake);
+   useWindowLeave(rest.leave);
+   useLiftSubtitles(player, bottomBar, visible);
++  // Kept once opened, so it fades away as it closes.
++  const [infoOpened, setInfoOpened] = React.useState(false);
++  if (info && !infoOpened) setInfoOpened(true);
+   // A touch on hidden controls leaves them hidden, focus included.
+   const quietTouch = React.useRef(false);
+   return (
+@@ -889,7 +977,14 @@ function ControlsLayer({
+         }}
+       >
+         {under}
+-        {paused && <PauseScreen item={item} shown={pauseScreen} />}
++        {(paused || infoOpened) && (
++          <PauseScreen
++            item={item}
++            programme={programme}
++            shown={pauseScreen || info}
++            playing={!paused}
++          />
++        )}
+         {children}
+       </div>
+     </ControlsShown.Provider>
 diff --git a/packages/web/src/features/player/gestures.ts b/packages/web/src/features/player/gestures.ts
 index ff9c6fb18..5f17f39e6 100644
 --- a/packages/web/src/features/player/gestures.ts
@@ -1636,7 +2356,7 @@ index ff9c6fb18..5f17f39e6 100644
          p.kind = p.swipe ? 'levels' : 'none';
        } else {
 diff --git a/packages/web/src/features/player/live.tsx b/packages/web/src/features/player/live.tsx
-index 8cf7907fa..05bd65071 100644
+index 8cf7907fa..3327b255b 100644
 --- a/packages/web/src/features/player/live.tsx
 +++ b/packages/web/src/features/player/live.tsx
 @@ -19,6 +19,7 @@ import { party } from '@/lib/party/party';
@@ -1647,7 +2367,50 @@ index 8cf7907fa..05bd65071 100644
  import type { BaseItemDto } from '@/lib/jellyfin/types';
  import { ChannelList, useRowSchedules } from '@/features/live-tv/channel-list';
  
-@@ -128,29 +129,58 @@ export function useBehindLive(player: PlayerController) {
+@@ -103,6 +104,42 @@ export function useLiveChannel(
+   };
+ }
+ 
++const HALF_HOUR_MS = 30 * 60_000;
++
++/**
++ * The programme a channel was showing at `at`, which the guide from now on may no longer
++ * hold (iOS app).
++ */
++export function useProgrammeAt(
++  channel: BaseItemDto,
++  at: number | undefined,
++  airing: BaseItemDto | undefined
++): BaseItemDto | undefined {
++  const covers = (p: BaseItemDto | undefined) =>
++    p && at !== undefined ? airingAt([p], at) : undefined;
++  const known = covers(airing);
++  const from = Math.floor((at ?? 0) / HALF_HOUR_MS) * HALF_HOUR_MS;
++  const schedules = useSchedules([[channel.Id!]], {
++    from,
++    to: from + HALF_HOUR_MS,
++    enabled: at !== undefined && !known,
++  });
++  // Kept while the guide it's in is asked for, as what's on now moves on.
++  const last = React.useRef<BaseItemDto>(undefined);
++  const found =
++    at === undefined
++      ? undefined
++      : (known ??
++        airingAt(schedules.get(channel.Id!) ?? [], at) ??
++        covers(
++          last.current?.ChannelId === channel.Id ? last.current : undefined
++        ));
++  React.useEffect(() => {
++    last.current = found;
++  }, [found]);
++  return found;
++}
++
+ /** How far a pause left a live source behind its edge, by the clock. */
+ export function useBehindLive(player: PlayerController) {
+   const { paused, reconnecting } = player.state;
+@@ -128,29 +165,75 @@ export function useBehindLive(player: PlayerController) {
      if (reconnecting) join();
    }, [reconnecting, join]);
    const now = useNow(1000, pausedAt !== null);
@@ -1666,12 +2429,27 @@ index 8cf7907fa..05bd65071 100644
 -    behindMs: behindMs + (pausedAt === null ? 0 : Math.max(0, now - pausedAt)),
 -    goLive,
 -  };
++  // When the picture shown was live (iOS app). A pause's is taken as it starts, as the window's end may not be
++  // told while it lasts; a seek inside the window moves it.
++  const windowed = !!range;
++  const base = React.useMemo(
++    () => (paused ? Date.now() - (range ? range.endMs : behindMs) : 0),
++    // eslint-disable-next-line react-hooks/exhaustive-deps -- as the pause starts
++    [paused, windowed]
++  );
++  const heldAt = (behindMs: number) =>
++    paused ? base + (windowed ? atSecond * 1000 : 0) : Date.now() - behindMs;
 +  if (range) {
 +    const ms = Math.max(0, range.endMs - atSecond * 1000);
-+    return { behindMs: ms, behind: ms >= WINDOW_BEHIND_MS, goLive };
++    return {
++      behindMs: ms,
++      behind: ms >= WINDOW_BEHIND_MS,
++      goLive,
++      shownAt: heldAt(ms),
++    };
 +  }
 +  const ms = behindMs + (pausedAt === null ? 0 : Math.max(0, now - pausedAt));
-+  return { behindMs: ms, behind: ms >= 1000, goLive };
++  return { behindMs: ms, behind: ms >= 1000, goLive, shownAt: heldAt(ms) };
  }
  
 -/** In place of the seek bar: the programme on now, and how far it has aired. */
@@ -1689,30 +2467,33 @@ index 8cf7907fa..05bd65071 100644
 +  "relative z-10 before:absolute before:-inset-x-2 before:-bottom-2 before:-top-4 before:content-['']";
 +
 +/**
-+ * In place of the seek bar: the programme on now, and how far it has aired. A
++ * In place of the seek bar: the programme on screen, behind live too (iOS app), and how far it has aired. A
 + * channel the player keeps a rewind window of shows a seek bar over that window
 + * in place of the programme's progress (`seekBar`).
 + */
  export function LiveBar({
    channel,
++  at,
    behindMs,
 +  behind,
    onGoLive,
 +  seekBar,
  }: {
    channel: LiveChannel;
++  /** When the picture shown was live. */
++  at: number;
    behindMs: number;
 +  behind: boolean;
    onGoLive(): void;
 +  seekBar?: React.ReactNode;
  }) {
-   const now = useNow();
+-  const now = useNow();
    const { programme } = channel;
 -  const behind = behindMs >= 1000;
    const from = programme?.StartDate ? airTime(programme.StartDate) : null;
    const to = programme?.EndDate ? airTime(programme.EndDate) : null;
    return (
-@@ -166,7 +196,7 @@ export function LiveBar({
+@@ -166,7 +249,7 @@ export function LiveBar({
            onClick={onGoLive}
            className={cn(
              'flex flex-none items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wide',
@@ -1721,7 +2502,7 @@ index 8cf7907fa..05bd65071 100644
            )}
          >
            <span
-@@ -191,7 +221,10 @@ export function LiveBar({
+@@ -191,7 +274,10 @@ export function LiveBar({
            <button
              type="button"
              data-ui="live-from-start"
@@ -1733,7 +2514,7 @@ index 8cf7907fa..05bd65071 100644
              onClick={() => channel.fromStart(programme!)}
            >
              <Trans>From the start</Trans>
-@@ -203,14 +236,16 @@ export function LiveBar({
+@@ -203,14 +289,16 @@ export function LiveBar({
            </span>
          )}
        </div>
@@ -1750,7 +2531,7 @@ index 8cf7907fa..05bd65071 100644
 +          <div
 +            className="h-full bg-white"
 +            style={{
-+              width: `${programme ? airedShare(programme, now) * 100 : 100}%`,
++              width: `${programme ? airedShare(programme, at) * 100 : 100}%`,
 +            }}
 +          />
 +        </div>
@@ -1784,10 +2565,53 @@ index a2637ec68..99076ad54 100644
    React.useEffect(() => {
      if (!queues) return;
 diff --git a/packages/web/src/features/player/options.tsx b/packages/web/src/features/player/options.tsx
-index d21c4b14f..a44bfe6b4 100644
+index d21c4b14f..b39ad0a48 100644
 --- a/packages/web/src/features/player/options.tsx
 +++ b/packages/web/src/features/player/options.tsx
-@@ -923,7 +923,8 @@ export function OptionButtons({
+@@ -15,6 +15,7 @@ import {
+   LuFilePlus,
+   LuGalleryVerticalEnd,
+   LuGauge,
++  LuInfo,
+   LuLayers,
+   LuListOrdered,
+   LuListVideo,
+@@ -669,6 +670,7 @@ export interface Quality {
+ export function OptionButtons({
+   player,
+   onMenu,
++  onInfo,
+   onVersions,
+   onEpisodes,
+   onChapters,
+@@ -685,6 +687,8 @@ export function OptionButtons({
+   player: PlayerController;
+   onMenu(open: boolean): void;
+   onParty?: () => void;
++  /** Shows what's playing, as the pause screen does (iOS app). */
++  onInfo?: () => void;
+   onVersions?: () => void;
+   onEpisodes?: () => void;
+   onChapters?: () => void;
+@@ -729,6 +733,17 @@ export function OptionButtons({
+   }, [anyOpen, reportMenu]);
+   return (
+     <div className="ms-auto flex items-center sm:gap-1">
++      {onInfo && (
++        // A phone held upright has no room for it, where a tap on the title opens the same (iOS app).
++        <ControlButton
++          name="info"
++          label={t`Details`}
++          className="max-sm:hidden"
++          onClick={onInfo}
++        >
++          <LuInfo />
++        </ControlButton>
++      )}
+       {onPlaylist && (
+         <ControlButton name="playlist" label={t`Playlist`} onClick={onPlaylist}>
+           <LuListVideo />
+@@ -923,7 +938,8 @@ export function OptionButtons({
            <LuPictureInPicture />
          </ControlButton>
        )}
@@ -1797,6 +2621,222 @@ index d21c4b14f..a44bfe6b4 100644
          <ControlButton
            name="fullscreen"
            label={state.fullscreen ? t`Exit full screen` : t`Full screen`}
+diff --git a/packages/web/src/features/player/pause-screen.tsx b/packages/web/src/features/player/pause-screen.tsx
+index 90597b04f..af02deed8 100644
+--- a/packages/web/src/features/player/pause-screen.tsx
++++ b/packages/web/src/features/player/pause-screen.tsx
+@@ -3,7 +3,8 @@ import React from 'react';
+ import { cn } from '@aiostreams/ui/core/styling';
+ import { useSession } from '@/lib/jellyfin/session';
+ import { logoUrl } from '@/lib/artwork/urls';
+-import { itemTitle } from '@/lib/format';
++import { airTime, dayLabel, itemTitle } from '@/lib/format';
++import { useAction } from '@/lib/input';
+ import { CachedImage } from '@/components/cached-image';
+ import type { BaseItemDto } from '@/lib/jellyfin/types';
+ 
+@@ -18,77 +19,143 @@ function episodeLine(item: BaseItemDto): string {
+     .join(' · ');
+ }
+ 
+-/** What's playing, over the dimmed picture while it stays paused. */
++/** When a programme airs, with its day where that isn't today's (iOS app). */
++function airLine(p: BaseItemDto): string {
++  const from = p.StartDate && airTime(p.StartDate);
++  const to = p.EndDate && airTime(p.EndDate);
++  if (!from) return '';
++  const today =
++    new Date(p.StartDate!).toDateString() === new Date().toDateString();
++  return [today ? null : dayLabel(p.StartDate!), to ? `${from} – ${to}` : from]
++    .filter(Boolean)
++    .join(' · ');
++}
++
++/*
++ * A theme can add words of its own to the pause screen, as "Paused", which aren't so as the video plays on
++ * (iOS app). Named over and over to win over a theme's own rules.
++ */
++const PLAYING = "[data-ui='pause-screen'][data-playing]".repeat(4);
++const NO_THEME_WORDS = `${[PLAYING, `${PLAYING}>div:last-child`]
++  .flatMap((of) => [`${of}::before`, `${of}::after`])
++  .join()}{display:none!important}`;
++
++/** What's playing, over the dimmed picture while it stays paused, or as it plays from the info button (iOS app). */
+ export function PauseScreen({
+-  item,
++  item: playing,
++  programme: onScreen,
+   shown,
++  playing: goesOn = false,
+ }: {
+   item: BaseItemDto;
++  /** A channel's: the programme on screen (iOS app). */
++  programme?: BaseItemDto;
+   shown: boolean;
++  /** Shown by the info button as the video plays on, rather than by a pause (iOS app). */
++  playing?: boolean;
+ }) {
+   const { client } = useSession();
++  // A channel's programme rather than the channel, whose name goes above it (iOS app).
++  const item = onScreen ?? playing;
++  const programme = item.Type === 'Program';
++  const channel = programme
++    ? (item.ChannelName ?? (item !== playing ? playing.Name : null))
++    : null;
+   const logo = logoUrl(client, item, { maxWidth: 640 });
+   const [failedLogo, setFailedLogo] = React.useState<string>();
+   const title = itemTitle(item);
+   const episode = item.Type === 'Episode';
+-  const line = episode ? episodeLine(item) : '';
++  const line = episode
++    ? episodeLine(item)
++    : programme
++      ? [item.IsSeries && episodeLine(item), airLine(item)]
++          .filter(Boolean)
++          .join(' · ')
++      : '';
+   return (
+-    <div
+-      data-ui="pause-screen"
+-      data-visible={shown || undefined}
+-      aria-hidden={!shown}
+-      className={cn(
+-        'pointer-events-none absolute inset-0 flex items-center bg-black/30 transition-opacity duration-700 ease-out',
+-        shown ? 'opacity-100' : 'opacity-0'
+-      )}
+-    >
+-      <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/60 to-transparent rtl:bg-gradient-to-l" />
+-      <div className="relative max-w-[min(42rem,70vw)] space-y-3 ps-[max(1.5rem,8vw)]">
+-        {logo && failedLogo !== logo ? (
+-          <CachedImage
+-            data-ui="pause-logo"
+-            src={logo}
+-            alt={title}
+-            onError={() => setFailedLogo(logo)}
+-            className="max-h-[16vh] w-auto max-w-[min(100%,24rem)] object-contain object-left rtl:object-right"
+-          />
+-        ) : (
+-          <p
+-            data-ui="pause-title"
+-            className="text-balance text-3xl font-bold sm:text-5xl"
+-          >
+-            {title}
+-          </p>
+-        )}
+-        {episode && (line || item.Name) && (
+-          <div className="space-y-1 pt-2">
+-            {line && (
+-              <p
+-                data-ui="pause-episode"
+-                className="text-sm font-medium text-white/70 sm:text-base"
+-              >
+-                {line}
+-              </p>
+-            )}
+-            {item.Name && (
+-              <p
+-                data-ui="pause-episode-title"
+-                className="text-xl font-semibold sm:text-2xl"
+-              >
+-                {item.Name}
+-              </p>
+-            )}
+-          </div>
+-        )}
+-        {item.Overview && (
+-          <p
+-            data-ui="pause-overview"
+-            className="line-clamp-4 text-sm text-gray-200 sm:text-base"
+-          >
+-            {item.Overview}
+-          </p>
++    <>
++      {goesOn && <style>{NO_THEME_WORDS}</style>}
++      <div
++        data-ui="pause-screen"
++        data-visible={shown || undefined}
++        data-playing={goesOn || undefined}
++        aria-hidden={!shown}
++        className={cn(
++          'pointer-events-none absolute inset-0 flex items-center bg-black/30 transition-opacity duration-700 ease-out',
++          shown ? 'opacity-100' : 'opacity-0'
+         )}
++      >
++        <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/60 to-transparent rtl:bg-gradient-to-l" />
++        <div className="relative max-w-[min(42rem,70vw)] space-y-3 ps-[max(1.5rem,8vw)]">
++          {channel && (
++            <p
++              data-ui="pause-channel"
++              className="truncate text-sm font-semibold text-white/70 sm:text-base"
++            >
++              {channel}
++            </p>
++          )}
++          {logo && failedLogo !== logo ? (
++            <CachedImage
++              data-ui="pause-logo"
++              src={logo}
++              alt={title}
++              onError={() => setFailedLogo(logo)}
++              className="max-h-[16vh] w-auto max-w-[min(100%,24rem)] object-contain object-left rtl:object-right"
++            />
++          ) : (
++            <p
++              data-ui="pause-title"
++              className="text-balance text-3xl font-bold sm:text-5xl"
++            >
++              {title}
++            </p>
++          )}
++          {(episode || programme) && (line || (episode && item.Name)) && (
++            <div className="space-y-1 pt-2">
++              {line && (
++                <p
++                  data-ui="pause-episode"
++                  className="text-sm font-medium text-white/70 sm:text-base"
++                >
++                  {line}
++                </p>
++              )}
++              {episode && item.Name && (
++                <p
++                  data-ui="pause-episode-title"
++                  className="text-xl font-semibold sm:text-2xl"
++                >
++                  {item.Name}
++                </p>
++              )}
++            </div>
++          )}
++          {item.Overview && (
++            <p
++              data-ui="pause-overview"
++              className="line-clamp-4 text-sm text-gray-200 sm:text-base"
++            >
++              {item.Overview}
++            </p>
++          )}
++        </div>
+       </div>
+-    </div>
++    </>
++  );
++}
++
++/** Over everything while the info shows: Back or a tap closes it (iOS app). */
++export function InfoCloser({ onClose }: { onClose(): void }) {
++  useAction('back', onClose);
++  return (
++    <div
++      data-ui="player-info-closer"
++      className="absolute inset-0"
++      // Kept from the controls, which come up with a pointer that moves.
++      onPointerMove={(e) => e.stopPropagation()}
++      onPointerDown={(e) => e.stopPropagation()}
++      onClick={onClose}
++    />
+   );
+ }
 diff --git a/packages/web/src/features/player/scrub-strip.tsx b/packages/web/src/features/player/scrub-strip.tsx
 index ac7569767..d1dc1f93b 100644
 --- a/packages/web/src/features/player/scrub-strip.tsx
@@ -1939,6 +2979,149 @@ index 613a152e8..dea38d357 100644
              </span>
            )}
          </div>
+diff --git a/packages/web/src/features/player/title-logo.tsx b/packages/web/src/features/player/title-logo.tsx
+new file mode 100644
+index 000000000..77ee3a48a
+--- /dev/null
++++ b/packages/web/src/features/player/title-logo.tsx
+@@ -0,0 +1,38 @@
++import React from 'react';
++import { useSession } from '@/lib/jellyfin/session';
++import { logoUrl, posterUrl } from '@/lib/artwork/urls';
++import { itemTitle } from '@/lib/format';
++import { CachedImage } from '@/components/cached-image';
++import type { BaseItemDto } from '@/lib/jellyfin/types';
++
++/** The logo of what plays in the top bar, or its title where it has none or it doesn't load (iOS app). */
++export function TitleLogo({ item }: { item: BaseItemDto }) {
++  const { client } = useSession();
++  // A channel's logo is its poster.
++  const logo =
++    logoUrl(client, item, { maxWidth: 480 }) ??
++    (item.Type === 'TvChannel'
++      ? posterUrl(client, item, { maxWidth: 480 })
++      : null);
++  const [failed, setFailed] = React.useState<string>();
++  const title = itemTitle(item);
++  if (!logo || failed === logo)
++    return (
++      <p data-name="name" className="truncate font-semibold">
++        {title}
++      </p>
++    );
++  return (
++    // Named as the title's line is, so custom CSS that hides, sizes or moves the title does the
++    // same to the logo, which is inline for a line's alignment to hold for it.
++    <p data-name="name">
++      <CachedImage
++        data-name="logo"
++        src={logo}
++        alt={title}
++        onError={() => setFailed(logo)}
++        className="mb-1 inline-block h-[2.5em] w-auto align-top max-w-[min(100%,12em)] object-contain object-left rtl:object-right"
++      />
++    </p>
++  );
++}
+diff --git a/packages/web/src/features/playlists/playlists.tsx b/packages/web/src/features/playlists/playlists.tsx
+index 6bdb8e03a..915466292 100644
+--- a/packages/web/src/features/playlists/playlists.tsx
++++ b/packages/web/src/features/playlists/playlists.tsx
+@@ -130,8 +130,11 @@ export function PlaylistSheet({
+   const [fromList, setFromList] = React.useState(false);
+   const [left, setLeft] = React.useState<string | null>(null);
+   const [opened, setOpened] = React.useState(false);
+-  if (open !== opened) {
++  // Another asked for while one is open, as from the iPhone's search (AIOStreams for iOS).
++  const [asked, setAsked] = React.useState(playlist);
++  if (open !== opened || playlist !== asked) {
+     setOpened(open);
++    setAsked(playlist);
+     if (open) {
+       setShown(playlist ?? null);
+       setFromList(false);
+diff --git a/packages/web/src/features/remote/remote-target.tsx b/packages/web/src/features/remote/remote-target.tsx
+index 3bfa2db89..b14f40e74 100644
+--- a/packages/web/src/features/remote/remote-target.tsx
++++ b/packages/web/src/features/remote/remote-target.tsx
+@@ -1,10 +1,13 @@
+ import React from 'react';
+ import { t } from '@lingui/core/macro';
+ import { toast } from '@/lib/toast';
++import { openPlaylists } from '@/features/playlists/playlists';
++import { ticksToMs } from '@/lib/format';
+ import type { MediaKey } from '@/lib/hosts/shell/bridge';
+ import { itemPath, navigate, to } from '@/lib/paths';
+ import type { PlayerController } from '@/lib/playback/controller';
+ import { useFetchItem } from '@/lib/jellyfin/queries';
++import { usePlaylistStart } from '@/lib/playlists';
+ import {
+   holdTracks,
+   takeTracks,
+@@ -43,11 +46,47 @@ export function useOpenRemote(opts: { replace?: boolean } = {}) {
+   };
+ }
+ 
++/** Plays a playlist as its Play does, or opens the list of them (AIOStreams for iOS). */
++function useOpenPlaylist(opts: { replace?: boolean } = {}) {
++  const picker = useVersionPicker();
++  const startOf = usePlaylistStart();
++  // Over the pages, not a video.
++  const show = (id?: string) => {
++    if (opts.replace) navigate(to.home);
++    openPlaylists(id);
++  };
++  return ({
++    playlistId: id,
++    shuffle,
++  }: Extract<RemoteCommand, { kind: 'playlist' }>) => {
++    if (!id) return show();
++    startOf(id, shuffle).then(
++      (item) => {
++        // An empty one says so itself.
++        if (!item) return show(id);
++        picker.play(item, {
++          startMs: item.UserData?.Played
++            ? 0
++            : ticksToMs(item.UserData?.PlaybackPositionTicks),
++          playlist: id,
++          replace: opts.replace,
++        });
++      },
++      () => toast.error(t`Could not load this playlist.`)
++    );
++  };
++}
++
+ /** Takes what other devices and links open while no player is up. */
+ export function RemoteTarget() {
+   const { client } = useSession();
+   const open = useOpenRemote();
++  const openPlaylist = useOpenPlaylist();
+   useRemoteHandler((command) => {
++    if (command.kind === 'playlist') {
++      openPlaylist(command);
++      return true;
++    }
+     if (command.kind !== 'show' && command.kind !== 'play') return false;
+     open(command);
+     return true;
+@@ -68,6 +107,7 @@ export function useRemotePlayer(
+   queue?: (itemIds: string[], soon: boolean) => void
+ ) {
+   const open = useOpenRemote({ replace: true });
++  const openPlaylist = useOpenPlaylist({ replace: true });
+   const setTrack = useLatest((kind: TrackKind, index: number) => {
+     const tracks =
+       kind === 'audio' ? player.audioTracks : player.subtitleTracks;
+@@ -80,6 +120,7 @@ export function useRemotePlayer(
+     else if (command.kind === 'track')
+       setTrack.current(command.type, command.index);
+     else if (command.kind === 'play') open(command);
++    else if (command.kind === 'playlist') openPlaylist(command);
+     else if (command.kind === 'queue') queue?.(command.itemIds, command.soon);
+     return true;
+   });
 diff --git a/packages/web/src/features/versions/version-picker.tsx b/packages/web/src/features/versions/version-picker.tsx
 index b5d5a0b56..cd2796a81 100644
 --- a/packages/web/src/features/versions/version-picker.tsx
@@ -2038,16 +3221,53 @@ index 000000000..69686f1fd
 +  };
 +}
 diff --git a/packages/web/src/lib/app-links.ts b/packages/web/src/lib/app-links.ts
-index 095edecad..6ef2a0210 100644
+index 095edecad..484f16763 100644
 --- a/packages/web/src/lib/app-links.ts
 +++ b/packages/web/src/lib/app-links.ts
-@@ -81,6 +81,9 @@ export function parseAppLink(raw: string): AppLink | null {
+@@ -12,6 +12,8 @@ export type AppLink =
+   /** A video another app opened with this one, which plays in the player's place. */
+   | { kind: 'open'; path: string }
+   | { kind: 'party'; invite: Invite }
++  /** The playlists, or one of them (AIOStreams for iOS). */
++  | { kind: 'playlists'; id?: string }
+   /** Item ids belong to one server, which `server` names. */
+   | { kind: 'remote'; command: RemoteCommand; server?: string };
+ 
+@@ -23,6 +25,8 @@ export const playLink = (server: string, itemId: string, startMs: number) =>
+ export const itemLink = (server: string, itemId: string) =>
+   `aiostreams://item/${itemId}?server=${encodeURIComponent(server)}`;
+ 
++export const playlistLink = (id: string) => `aiostreams://playlists/${id}`;
++
+ function decode(value: string): string | null {
+   try {
+     return decodeURIComponent(value);
+@@ -79,8 +83,28 @@ export function parseAppLink(raw: string): AppLink | null {
+         sourceId: plainId(param(query, 'version')) ?? undefined,
+       });
      }
++    case 'playlist':
++      return remote({
++        kind: 'playlist',
++        playlistId: id ?? undefined,
++        shuffle: param(query, 'shuffle') === '1',
++      });
      case 'search':
        return { kind: 'route', path: to.search(param(query, 'q') ?? undefined) };
 +    // The downloads list, which the iOS app opens from a download notification (AIOStreams for iOS).
 +    case 'downloads':
 +      return { kind: 'route', path: to.downloads };
++    // The app icon's shortcuts and Siri's (AIOStreams for iOS).
++    case 'favourites':
++      return { kind: 'route', path: to.favourites() };
++    case 'live':
++      return { kind: 'route', path: to.live() };
++    case 'calendar':
++      return { kind: 'route', path: to.calendar() };
++    case 'activity':
++      return { kind: 'route', path: to.history };
++    case 'playlists':
++      return { kind: 'playlists', id: id ?? undefined };
      case 'open': {
        const url = param(query, 'url');
        const start = Number(param(query, 'start'));
@@ -2168,7 +3388,7 @@ index 5896f715f..28abbd410 100644
    return laidOut;
  }
 diff --git a/packages/web/src/lib/downloads/index.ts b/packages/web/src/lib/downloads/index.ts
-index 5a924c1a5..f24d0dc60 100644
+index 06dc33392..5730006d4 100644
 --- a/packages/web/src/lib/downloads/index.ts
 +++ b/packages/web/src/lib/downloads/index.ts
 @@ -1,7 +1,11 @@
@@ -2216,8 +3436,8 @@ index 5a924c1a5..f24d0dc60 100644
 +
  export type { Download, DownloadState, DownloadsHost } from './types';
  export { useDownloadFolder, useDownloadList, useDownloadSpeeds } from './store';
- 
-@@ -353,6 +383,17 @@ function onHostEvent(event: HostEvent, readded: Set<string>, paused: boolean) {
+ export type { Speed } from './store';
+@@ -354,6 +384,17 @@ function onHostEvent(event: HostEvent, readded: Set<string>, paused: boolean) {
      setProgress(event.id, event.bytes, event.total ?? undefined, event.speed);
      return;
    }
@@ -2235,7 +3455,7 @@ index 5a924c1a5..f24d0dc60 100644
    setFolder(event.folder);
    const reported = new Map(event.jobs.map((j) => [j.id, j]));
    const changes: { id: string; patch: Partial<Download> }[] = [];
-@@ -369,10 +410,12 @@ function onHostEvent(event: HostEvent, readded: Set<string>, paused: boolean) {
+@@ -370,10 +411,12 @@ function onHostEvent(event: HostEvent, readded: Set<string>, paused: boolean) {
          total: job.total ?? undefined,
          error: job.error ?? undefined,
          local,
@@ -2248,7 +3468,7 @@ index 5a924c1a5..f24d0dc60 100644
          local?.video !== d.local?.video ||
          (patch.state !== 'downloading' && patch.bytes !== d.bytes)
        )
-@@ -443,6 +486,7 @@ export function useDownloadRunner(paused: boolean): void {
+@@ -444,6 +487,7 @@ export function useDownloadRunner(paused: boolean): void {
    }, [paused, ready, host]);
  
    const resolve = useLatest(async (download: Download) => {
@@ -2256,7 +3476,7 @@ index 5a924c1a5..f24d0dc60 100644
      try {
        const info = await requestPlaybackInfo(
          client,
-@@ -478,6 +522,12 @@ export function useDownloadRunner(paused: boolean): void {
+@@ -479,6 +523,12 @@ export function useDownloadRunner(paused: boolean): void {
          );
          return;
        }
@@ -2302,10 +3522,59 @@ index 7480bdfc8..323b571ca 100644
  /** An app that fetches files for the page and keeps them on the device. */
  export interface DownloadsHost {
 diff --git a/packages/web/src/lib/hosts/index.ts b/packages/web/src/lib/hosts/index.ts
-index f6fbb4a37..af51622ae 100644
+index b48ae23e2..fcd933d40 100644
 --- a/packages/web/src/lib/hosts/index.ts
 +++ b/packages/web/src/lib/hosts/index.ts
-@@ -236,7 +236,12 @@ export interface Host {
+@@ -27,6 +27,23 @@ export interface NowPlaying {
+   paused: boolean;
+ }
+ 
++/** A movie, or the show of an episode, as Siri is told of it (AIOStreams for iOS). */
++export interface SiriTitle {
++  id: string;
++  name: string;
++  show: boolean;
++  year?: number;
++}
++
++export interface SiriTitles {
++  /** Ids belong to one server. */
++  server: string;
++  watching?: SiriTitle[];
++  upcoming?: SiriTitle[];
++  downloads?: SiriTitle[];
++  favourites?: SiriTitle[];
++}
++
+ /** A title on the system's own row of what to watch next. */
+ export interface WatchNextItem {
+   id: string;
+@@ -39,6 +56,8 @@ export interface WatchNextItem {
+   description?: string;
+   /** Landscape, which the row shows. */
+   image?: string;
++  /** The movie's or show's poster, for the iPhone's search (AIOStreams for iOS). */
++  poster?: string;
+   positionMs: number;
+   durationMs?: number;
+   playedAt?: number;
+@@ -49,6 +68,15 @@ export interface WatchNextItem {
+   row: number;
+ }
+ 
++/** A favourite in the iPhone's own search (AIOStreams for iOS). */
++export interface FavouriteTitle {
++  title: string;
++  year?: number;
++  poster?: string;
++  /** Opens its page. */
++  link: string;
++}
++
+ export interface WatchNext {
+   /** Their titles. */
+   rows: string[];
+@@ -243,7 +271,12 @@ export interface Host {
    /** The system's keyboard pans the page up past its end. */
    keyboardPans?: boolean;
    /** Full screen for a web view without the fullscreen API. */
@@ -2319,11 +3588,33 @@ index f6fbb4a37..af51622ae 100644
    /** The device's media volume and screen brightness, 0 to 1, which swipes on the video set. */
    levels?: {
      read(): Promise<{ volume: number; brightness: number }>;
+@@ -287,6 +320,21 @@ export interface Host {
+     hasRows: boolean;
+     show(next: WatchNext): void;
+   };
++  /** The favourites, for the iPhone's own search (AIOStreams for iOS). */
++  showFavourites?(items: FavouriteTitle[]): void;
++  /** The playlists, for the same (AIOStreams for iOS). */
++  showPlaylists?(
++    items: { title: string; detail: string; link: string }[]
++  ): void;
++  /** What "Play" to Siri means first, in this order; a list still loading is left out (AIOStreams for iOS). */
++  siriTitles?(lists: SiriTitles): void;
++  /** Who is signed in, for the app to look titles up for Siri itself (AIOStreams for iOS). */
++  libraryAccount?(account: {
++    server: string;
++    user: string;
++    /** The `Authorization` header its requests carry. */
++    authorization: string;
++  }): void;
+   /** The app's player keeps its own copy of the font file subtitles draw in; null drops it. */
+   subtitleFont?(
+     file: { name: string; data: ArrayBuffer } | null
 diff --git a/packages/web/src/lib/hosts/shell/bridge.ts b/packages/web/src/lib/hosts/shell/bridge.ts
-index 7717d1725..cb3288411 100644
+index f0a137769..d96f86cbb 100644
 --- a/packages/web/src/lib/hosts/shell/bridge.ts
 +++ b/packages/web/src/lib/hosts/shell/bridge.ts
-@@ -6,6 +6,7 @@ import type { PlayerFeature } from '@/lib/playback/controller';
+@@ -7,6 +7,7 @@ import type { PlayerFeature } from '@/lib/playback/controller';
  import type { TimeRange } from '@/lib/playback/playhead';
  import type { Span } from '@/lib/subtitles/align';
  import type { SubtitlePicture } from '@/lib/subtitles/picture-layer';
@@ -2331,7 +3622,7 @@ index 7717d1725..cb3288411 100644
  import type {
    FileChoice,
    Network,
-@@ -32,6 +33,17 @@ export interface AppTrack {
+@@ -33,6 +34,17 @@ export interface AppTrack {
  /** What draws the video in the Mac app. */
  export type VideoOutput = 'mpv' | 'system' | 'compatibility';
  
@@ -2349,7 +3640,7 @@ index 7717d1725..cb3288411 100644
  /** `external` marks what the player in its own window sends. */
  export type ShellMessage =
    | {
-@@ -57,6 +69,8 @@ export type ShellMessage =
+@@ -58,6 +70,8 @@ export type ShellMessage =
        subtitle?: string | null;
        fullscreen?: boolean;
        passthrough?: boolean;
@@ -2358,7 +3649,7 @@ index 7717d1725..cb3288411 100644
        external?: boolean;
        /** From a player whose subtitles the page draws. */
        videoWidth?: number;
-@@ -64,6 +78,19 @@ export type ShellMessage =
+@@ -65,6 +79,19 @@ export type ShellMessage =
        frameRate?: number;
      }
    | { type: 'player-tracks'; tracks: AppTrack[]; external?: boolean }
@@ -2378,7 +3669,7 @@ index 7717d1725..cb3288411 100644
    /** A line of the subtitle picked from the player's tracks, which a player that draws none hands over as it shows. */
    | { type: 'player-subtitle-text'; text: string; durationMs: number }
    /** What the subtitle the player shows is drawn from, whose lines follow; a script comes with its header. */
-@@ -126,7 +153,11 @@ export type ShellMessage =
+@@ -127,7 +154,11 @@ export type ShellMessage =
        type: 'audio-devices';
        devices: { name: string; description: string }[] | null;
      }
@@ -2391,7 +3682,7 @@ index 7717d1725..cb3288411 100644
    | { type: 'pip'; value: boolean }
    /** A tap on the small video, a drag of it starting, where it is as it drags, or where it let go, in the page's pixels. */
    | { type: 'player-frame'; event: 'tap' | 'grabbed' }
-@@ -220,6 +251,7 @@ export type ShellMessage =
+@@ -222,6 +253,7 @@ export type ShellMessage =
        total: number | null;
        speed: number;
      }
@@ -2425,15 +3716,15 @@ index 8ec8e3c3a..7e428ac22 100644
        return tizenAppHost;
      case 'webos':
 diff --git a/packages/web/src/lib/hosts/shell/ios.ts b/packages/web/src/lib/hosts/shell/ios.ts
-index db494a560..e0faa6522 100644
+index db494a560..8fb43d00f 100644
 --- a/packages/web/src/lib/hosts/shell/ios.ts
 +++ b/packages/web/src/lib/hosts/shell/ios.ts
-@@ -1,78 +1,131 @@
+@@ -1,78 +1,149 @@
  import { t } from '@lingui/core/macro';
 -import type { StatusColumn } from '..';
 -import { youTubeResolver } from '@/lib/hosts/youtube';
 -import { createLive } from '@/lib/live-value';
- import { appHost, appNowPlaying } from './app-host';
+-import { appHost, appNowPlaying } from './app-host';
 -import { appBridge, appPlayer } from './bridge';
 -import { shellDownloads } from './downloads';
 -import {
@@ -2444,6 +3735,7 @@ index db494a560..e0faa6522 100644
 -  followPhoneApp,
 -} from './mobile';
 -import { appEngine } from './player';
++import { appHost, appNowPlaying, appWatchNext } from './app-host';
 +import { appBridge } from './bridge';
  import { shellCrashReports } from './reports';
 +import { withPageAss } from './page-ass';
@@ -2493,6 +3785,16 @@ index db494a560..e0faa6522 100644
 +  };
 +  sendUpdateNotice();
 +  const stopUpdateNotice = onSettingsChange(sendUpdateNotice);
++  // Settings > Player > Mobile data saver, which the app goes by as it loads the next video.
++  let dataSaver: boolean | undefined;
++  const sendDataSaver = () => {
++    const on = settings.app.dataSaver.read();
++    if (on === dataSaver) return;
++    dataSaver = on;
++    appBridge()?.send({ type: 'data-saver', on });
++  };
++  sendDataSaver();
++  const stopDataSaver = onSettingsChange(sendDataSaver);
    const unsubscribe = appBridge()?.subscribe((m) => {
 -    if (m.type === 'status-column')
 -      statusColumn.set(m.side ? { side: m.side, width: m.width ?? 0 } : null);
@@ -2509,6 +3811,7 @@ index db494a560..e0faa6522 100644
      unsubscribe?.();
 +    stopHaptics();
 +    stopUpdateNotice();
++    stopDataSaver();
    };
  }
  
@@ -2549,6 +3852,13 @@ index db494a560..e0faa6522 100644
 -    return [...appPlayer().options, 'hdr-subtitle-brightness' as const];
 +  player: withPageAss(appEngine),
 +  nowPlaying: appNowPlaying,
++  // For the iPhone's search and Siri's Continue Watching, which the app keeps.
++  watchNext: appWatchNext({ imageWidth: 400, hasRows: false }),
++  showFavourites: (items) => appBridge()?.send({ type: 'favourites', items }),
++  showPlaylists: (items) => appBridge()?.send({ type: 'playlists', items }),
++  libraryAccount: (account) =>
++    appBridge()?.send({ type: 'library-account', ...account }),
++  siriTitles: (lists) => appBridge()?.send({ type: 'siri-titles', ...lists }),
 +  // The app keeps a crash's report for the next launch, as the other apps do.
 +  crashReports: shellCrashReports,
 +  // Where the app has a speech recogniser (`voice` in its facts).
@@ -2967,6 +4277,22 @@ index 0bdb08c47..0afef3806 100644
      frameRate: video.frameRate.read(),
      tunneling: video.tunneling.read(),
      gpuSubtitles: video.gpuSubtitles.read(),
+diff --git a/packages/web/src/lib/jellyfin/queries.ts b/packages/web/src/lib/jellyfin/queries.ts
+index d8f1faa32..05eb2036d 100644
+--- a/packages/web/src/lib/jellyfin/queries.ts
++++ b/packages/web/src/lib/jellyfin/queries.ts
+@@ -375,7 +375,10 @@ export function useSearch(
+         IncludeItemTypes: types,
+         Limit: 48,
+       }),
+-    enabled: enabled && term.length >= 2,
++    enabled:
++      enabled &&
++      // A channel's number can be one digit (AIOStreams for iOS).
++      (term.length >= 2 || (types === 'TvChannel' && /^\d$/.test(term))),
+     placeholderData: keepPreviousData,
+   });
+ }
 diff --git a/packages/web/src/lib/party/playback.ts b/packages/web/src/lib/party/playback.ts
 index a44eb5108..6cfe8d108 100644
 --- a/packages/web/src/lib/party/playback.ts
@@ -3230,7 +4556,7 @@ index 38978a4d6..57b1ead56 100644
          const taker = (lines: Span[]) => take(sync, text, lines);
          taker(history.lines);
 diff --git a/packages/web/src/lib/playback/thumbnails.ts b/packages/web/src/lib/playback/thumbnails.ts
-index 938b52a84..99b842567 100644
+index 938b52a84..471e06d04 100644
 --- a/packages/web/src/lib/playback/thumbnails.ts
 +++ b/packages/web/src/lib/playback/thumbnails.ts
 @@ -1,6 +1,23 @@
@@ -3257,7 +4583,30 @@ index 938b52a84..99b842567 100644
  /** The seek bar's picture: the newest answer to the positions it asks for, cleared when it stops asking. */
  export interface ThumbnailFeed {
    /** Asks for the keyframe at or before `ms`, or with null, for none. */
-@@ -101,7 +118,7 @@ export function thumbnailFeed(
+@@ -21,6 +38,13 @@ export interface ThumbnailFeed {
+ const ASK_MS = 80;
+ /** How long a row waits on a picture before moving on without it. */
+ const ROW_WAIT_MS = 5000;
++/**
++ * Kept pictures given up on are asked for again once the others are in, this long after and this many
++ * times: one can take longer than `ROW_WAIT_MS` while the video buffers, and its chapter stayed without
++ * for as long as the list was open (iOS app, as AIOStreamsTVOS).
++ */
++const KEPT_AGAIN_MS = 3000;
++const KEPT_ROUNDS = 8;
+ /** Pictures a row keeps for positions it no longer shows, for going back. */
+ const ROW_KEPT = 16;
+ /** How long an ask may still be answered, after the app drops it for a newer one. */
+@@ -64,6 +88,8 @@ export function thumbnailFeed(
+   let kept = new Map<number, Thumbnail>();
+   const keptDone = new Set<number>();
+   const keptSkipped = new Set<number>();
++  let keptRounds = 0;
++  let againTimer: ReturnType<typeof setTimeout> | undefined;
+   const addresses: BlobAddress[] = [];
+   let asking: { ms: number; kept: boolean } | null = null;
+   let askTimer: ReturnType<typeof setTimeout> | undefined;
+@@ -101,7 +127,7 @@ export function thumbnailFeed(
      try {
        const res = await fetch(thumbnail.src);
        if (!res.ok) throw new Error(String(res.status));
@@ -3266,6 +4615,39 @@ index 938b52a84..99b842567 100644
        if (stopped) return address.revoke();
        addresses.push(address);
        kept = new Map(kept).set(ms, { ...thumbnail, src: address.src });
+@@ -132,7 +158,15 @@ export function thumbnailFeed(
+     const toKeep = keptWanted.find(
+       (p) => !keptDone.has(p) && !keptSkipped.has(p)
+     );
+-    if (toKeep !== undefined) ask(toKeep, true);
++    if (toKeep !== undefined) return ask(toKeep, true);
++    if (againTimer || keptRounds >= KEPT_ROUNDS) return;
++    if (!keptWanted.some((p) => keptSkipped.has(p) && !keptDone.has(p))) return;
++    againTimer = setTimeout(() => {
++      againTimer = undefined;
++      keptRounds++;
++      keptSkipped.clear();
++      askNext();
++    }, KEPT_AGAIN_MS);
+   };
+ 
+   const requests = open((thumbnail) => {
+@@ -202,6 +236,7 @@ export function thumbnailFeed(
+     keep(positions, focusMs = 0) {
+       keptWanted = nearestFirst(positions, focusMs);
+       keptSkipped.clear();
++      keptRounds = 0;
+       askNext();
+     },
+     kept: () => (none ? null : kept),
+@@ -216,6 +251,7 @@ export function thumbnailFeed(
+     stop() {
+       stopped = true;
+       clearTimeout(timer);
++      clearTimeout(againTimer);
+       drop();
+       requests.stop();
+       for (const address of addresses) address.revoke();
 diff --git a/packages/web/src/lib/playback/upscaling.ts b/packages/web/src/lib/playback/upscaling.ts
 index 8ae6a20c0..4d39259e9 100644
 --- a/packages/web/src/lib/playback/upscaling.ts
@@ -3336,8 +4718,66 @@ index de74af2ea..72c9a379c 100644
 +      : undefined,
    };
  }
+diff --git a/packages/web/src/lib/playlists.ts b/packages/web/src/lib/playlists.ts
+index 9006596cb..83aba6cf3 100644
+--- a/packages/web/src/lib/playlists.ts
++++ b/packages/web/src/lib/playlists.ts
+@@ -251,6 +251,31 @@ export function usePlaylistEdits() {
+   }, [client, user.Id, queryClient, all, entries]);
+ }
+ 
++/** What a playlist's Play starts, read anew; `shuffle` shuffles it first (AIOStreams for iOS). */
++export function usePlaylistStart() {
++  const { user } = useSession();
++  const queryClient = useQueryClient();
++  const { entries } = usePlaylistOptions();
++  return async (
++    playlist: string,
++    shuffle: boolean
++  ): Promise<BaseItemDto | undefined> => {
++    const orders = playOrders(user.Id!);
++    if (shuffle) {
++      const { repeat } = orders.get(bare(playlist)) ?? {};
++      orders.set(bare(playlist), { seed: newSeed(), repeat });
++      orderListeners.forEach((listener) => listener());
++    }
++    const list = inPlayOrder(
++      await queryClient.fetchQuery({ ...entries(playlist), staleTime: 0 }),
++      orders.get(bare(playlist))?.seed
++    );
++    return (
++      list.find((e) => playsOn(e) && !e.UserData?.Played) ?? list.find(playable)
++    );
++  };
++}
++
+ /**
+  * What plays after an item: the rest of the playlist it plays from, else
+  * its show's next episodes.
+diff --git a/packages/web/src/lib/remote/commands.ts b/packages/web/src/lib/remote/commands.ts
+index 40e0644b1..c4cd36a7b 100644
+--- a/packages/web/src/lib/remote/commands.ts
++++ b/packages/web/src/lib/remote/commands.ts
+@@ -15,6 +15,8 @@ export type RemoteCommand =
+       audio?: number;
+       subtitle?: number;
+     }
++  /** A playlist from its start, or the list of them, as Siri asks for one (AIOStreams for iOS). */
++  | { kind: 'playlist'; playlistId?: string; shuffle: boolean }
+   /** Adds to what plays next: right after what plays now, or at the end. */
+   | { kind: 'queue'; itemIds: string[]; soon: boolean }
+   | { kind: 'key'; key: MediaKey }
+@@ -129,7 +131,7 @@ export function sendRemote(command: RemoteCommand): void {
+ 
+ /** Keeps a show or play until pages open on `server`, or on any when none is named. */
+ export function holdRemote(command: RemoteCommand, server?: string): void {
+-  if (command.kind === 'show' || command.kind === 'play')
++  if (['show', 'play', 'playlist'].includes(command.kind))
+     waiting = { command, server };
+ }
+ 
 diff --git a/packages/web/src/lib/settings/index.ts b/packages/web/src/lib/settings/index.ts
-index 0fe303bff..59627491d 100644
+index 0fe303bff..f933a39c1 100644
 --- a/packages/web/src/lib/settings/index.ts
 +++ b/packages/web/src/lib/settings/index.ts
 @@ -280,6 +280,14 @@ export const PARTY_REACTIONS = ['👍', '😂', '😮', '😢', '❤️', '🔥'
@@ -3460,12 +4900,14 @@ index 0fe303bff..59627491d 100644
    },
    subtitle: {
      ...subtitleLook,
-@@ -908,6 +972,8 @@ export const settings = {
+@@ -908,6 +972,10 @@ export const settings = {
          ['aiostreams-desktop-update-channel']
        )
      ),
 +    /** The iOS app's notice of a newer release as it opens. */
 +    updateNotice: device<boolean>('aiostreams-web-app-update-notice', true),
++    /** The iOS app loads less of a video ahead on mobile data. */
++    dataSaver: device<boolean>('aiostreams-web-app-data-saver', true),
      pip: device<boolean>('aiostreams-web-app-pip', true, undefined, [
        'aiostreams-android-pip',
      ]),
@@ -3500,10 +4942,10 @@ index 6a1c43c67..dfc30f394 100644
      this.last = found;
      if (!found?.confident) {
 diff --git a/packages/web/src/locales/ar.po b/packages/web/src/locales/ar.po
-index 849d3c936..846e19e26 100644
+index 849d3c936..d3b86f324 100644
 --- a/packages/web/src/locales/ar.po
 +++ b/packages/web/src/locales/ar.po
-@@ -6694,3 +6694,167 @@ msgstr "سجل مشاهدتك وإجمالياتها."
+@@ -6694,3 +6694,175 @@ msgstr "سجل مشاهدتك وإجمالياتها."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -3592,6 +5034,14 @@ index 849d3c936..846e19e26 100644
 +msgid "Disk"
 +msgstr "القرص"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "توفير بيانات الهاتف"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "عند استخدام بيانات الهاتف أو نقطة اتصال، يُحمَّل الفيديو مسبقًا لنحو 40 ثانية بدلًا من 10 دقائق، فيقل هدر البيانات إذا توقفت مبكرًا. يسري بدءًا من الفيديو التالي. ويوفر نمط البيانات المنخفضة البيانات دائمًا."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "إشعارات التحديث"
@@ -3672,10 +5122,25 @@ index 849d3c936..846e19e26 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "إشعارات التحديث، والتشخيصات لتقرير عن مشكلة"
 diff --git a/packages/web/src/locales/ca.po b/packages/web/src/locales/ca.po
-index efafa6a75..656f20425 100644
+index f0e59b827..12f2a4e78 100644
 --- a/packages/web/src/locales/ca.po
 +++ b/packages/web/src/locales/ca.po
-@@ -6584,3 +6584,31 @@ msgstr "El teu historial de visualitzacions i totals."
+@@ -252,6 +252,14 @@ msgstr "{own}, més {packs}"
+ msgid "{packs} and {own}"
+ msgstr "{packs} i {own}"
+ 
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Estalvi de dades mòbils"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Amb dades mòbils o un punt d'accés, els vídeos es carreguen uns 40 segons per endavant en lloc de 10 minuts, i es malgasten menys dades si pares aviat. S'aplica a partir del vídeo següent. El mode de dades reduïdes sempre estalvia dades."
++
+ #: src/app/settings/player.tsx
+ msgid "{r}×"
+ msgstr "{r}×"
+@@ -6584,3 +6592,31 @@ msgstr "El teu historial de visualitzacions i totals."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Vídeo de Youtube"
@@ -3708,10 +5173,10 @@ index efafa6a75..656f20425 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Avisos d'actualització i diagnòstics per a un informe de problema"
 diff --git a/packages/web/src/locales/de.po b/packages/web/src/locales/de.po
-index 2c8142d1e..410403566 100644
+index 2c8142d1e..fdb058fb5 100644
 --- a/packages/web/src/locales/de.po
 +++ b/packages/web/src/locales/de.po
-@@ -6677,3 +6677,167 @@ msgstr "Dein Wiedergabeverlauf und deine Gesamtstatistiken."
+@@ -6677,3 +6677,175 @@ msgstr "Dein Wiedergabeverlauf und deine Gesamtstatistiken."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -3800,6 +5265,14 @@ index 2c8142d1e..410403566 100644
 +msgid "Disk"
 +msgstr "Datenträger"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Mobile Daten sparen"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Über mobile Daten oder einen Hotspot werden Videos etwa 40 Sekunden statt 10 Minuten im Voraus geladen, damit weniger Daten verschwendet werden, wenn du früh aufhörst. Gilt ab dem nächsten Video. Der Datensparmodus spart immer Daten."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Update-Hinweise"
@@ -3880,10 +5353,10 @@ index 2c8142d1e..410403566 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Update-Hinweise und Diagnosedaten für einen Problembericht"
 diff --git a/packages/web/src/locales/el.po b/packages/web/src/locales/el.po
-index 8e6312628..bbb004090 100644
+index 8e6312628..b77fe8450 100644
 --- a/packages/web/src/locales/el.po
 +++ b/packages/web/src/locales/el.po
-@@ -6605,3 +6605,167 @@ msgstr "Το ιστορικό παρακολούθησης και τα συνο
+@@ -6605,3 +6605,175 @@ msgstr "Το ιστορικό παρακολούθησης και τα συνο
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Βίντεο YouTube"
@@ -3972,6 +5445,14 @@ index 8e6312628..bbb004090 100644
 +msgid "Disk"
 +msgstr "Δίσκος"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Εξοικονόμηση δεδομένων κινητής"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Με δεδομένα κινητής ή σημείο πρόσβασης, τα βίντεο φορτώνουν περίπου 40 δευτερόλεπτα μπροστά αντί για 10 λεπτά, ώστε να σπαταλώνται λιγότερα δεδομένα αν σταματήσετε νωρίς. Ισχύει από το επόμενο βίντεο. Η λειτουργία χαμηλών δεδομένων εξοικονομεί πάντα δεδομένα."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Ειδοποιήσεις ενημερώσεων"
@@ -4052,10 +5533,10 @@ index 8e6312628..bbb004090 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Ειδοποιήσεις ενημερώσεων και διαγνωστικά για αναφορά προβλήματος"
 diff --git a/packages/web/src/locales/en-GB.po b/packages/web/src/locales/en-GB.po
-index 06ab76f55..9c4d5da52 100644
+index a98bf40da..84afc31b4 100644
 --- a/packages/web/src/locales/en-GB.po
 +++ b/packages/web/src/locales/en-GB.po
-@@ -6823,3 +6823,167 @@ msgstr "Your watch history and totals."
+@@ -7006,3 +7006,175 @@ msgstr "Your watch history and totals."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "YouTube video"
@@ -4144,6 +5625,14 @@ index 06ab76f55..9c4d5da52 100644
 +msgid "Disk"
 +msgstr "Disk"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Mobile data saver"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Update notices"
@@ -4224,10 +5713,25 @@ index 06ab76f55..9c4d5da52 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Update notices, and diagnostics for a problem report"
 diff --git a/packages/web/src/locales/en.po b/packages/web/src/locales/en.po
-index a5fc3591a..c16796371 100644
+index a5fc3591a..76366f415 100644
 --- a/packages/web/src/locales/en.po
 +++ b/packages/web/src/locales/en.po
-@@ -6667,3 +6667,31 @@ msgstr "Your watch history and totals."
+@@ -261,6 +261,14 @@ msgstr ""
+ msgid "{packs} and {own}"
+ msgstr "{packs} and {own}"
+ 
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Cellular data saver"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "On cellular data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++
+ #: src/app/settings/player.tsx
+ msgid "{r}×"
+ msgstr "{r}×"
+@@ -6667,3 +6675,31 @@ msgstr "Your watch history and totals."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4260,10 +5764,10 @@ index a5fc3591a..c16796371 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Update notices, and diagnostics for a problem report"
 diff --git a/packages/web/src/locales/es.po b/packages/web/src/locales/es.po
-index b6c555950..822bd24ec 100644
+index 50b2e0665..3341ecc84 100644
 --- a/packages/web/src/locales/es.po
 +++ b/packages/web/src/locales/es.po
-@@ -6649,3 +6649,167 @@ msgstr "Tu historial de visualizaciones y totales."
+@@ -6595,3 +6595,175 @@ msgstr "Tu historial de visualizaciones y totales."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video de Youtube"
@@ -4352,6 +5856,14 @@ index b6c555950..822bd24ec 100644
 +msgid "Disk"
 +msgstr "Disco"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Ahorro de datos móviles"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Con datos móviles o un punto de acceso, los vídeos se cargan unos 40 segundos por adelantado en lugar de 10 minutos, así se desperdician menos datos si paras pronto. Se aplica a partir del siguiente vídeo. El modo de datos reducidos siempre ahorra datos."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Avisos de actualización"
@@ -4432,10 +5944,25 @@ index b6c555950..822bd24ec 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Avisos de actualización y diagnósticos para un informe de problema"
 diff --git a/packages/web/src/locales/fi.po b/packages/web/src/locales/fi.po
-index 18e3b0e97..53c46cca7 100644
+index 18e3b0e97..5bfc8fd67 100644
 --- a/packages/web/src/locales/fi.po
 +++ b/packages/web/src/locales/fi.po
-@@ -6579,3 +6579,31 @@ msgstr ""
+@@ -252,6 +252,14 @@ msgstr ""
+ msgid "{packs} and {own}"
+ msgstr ""
+ 
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Mobiilidatan säästö"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Mobiilidatalla tai yhteyspisteessä videoita ladataan noin 40 sekuntia etukäteen 10 minuutin sijaan, joten dataa menee vähemmän hukkaan, jos lopetat aikaisin. Tulee voimaan seuraavasta videosta. Vähäisen datan tila säästää dataa aina."
++
+ #: src/app/settings/player.tsx
+ msgid "{r}×"
+ msgstr ""
+@@ -6579,3 +6587,31 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4468,10 +5995,10 @@ index 18e3b0e97..53c46cca7 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Päivitysilmoitukset ja vianmääritystiedot ongelmaraporttia varten"
 diff --git a/packages/web/src/locales/fr.po b/packages/web/src/locales/fr.po
-index b7418631c..5ce01d393 100644
+index b7418631c..82b2e002f 100644
 --- a/packages/web/src/locales/fr.po
 +++ b/packages/web/src/locales/fr.po
-@@ -6750,3 +6750,167 @@ msgstr "Votre historique de visionnage et totaux."
+@@ -6750,3 +6750,175 @@ msgstr "Votre historique de visionnage et totaux."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4560,6 +6087,14 @@ index b7418631c..5ce01d393 100644
 +msgid "Disk"
 +msgstr "Disque"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Économiseur de données mobiles"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "En données mobiles ou via un partage de connexion, les vidéos se chargent environ 40 secondes à l'avance au lieu de 10 minutes, pour gaspiller moins de données si vous arrêtez tôt. S'applique dès la prochaine vidéo. Le mode données réduites économise toujours les données."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Avis de mise à jour"
@@ -4640,10 +6175,25 @@ index b7418631c..5ce01d393 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Avis de mise à jour et diagnostics pour signaler un problème"
 diff --git a/packages/web/src/locales/he.po b/packages/web/src/locales/he.po
-index 3efabbb62..ea7081c53 100644
+index 3efabbb62..8b4584ce5 100644
 --- a/packages/web/src/locales/he.po
 +++ b/packages/web/src/locales/he.po
-@@ -6579,3 +6579,31 @@ msgstr "היסטוריית הצפייה והסיכומים שלך."
+@@ -252,6 +252,14 @@ msgstr "{own}, ובנוסף {packs}"
+ msgid "{packs} and {own}"
+ msgstr "{packs} ו-{own}"
+ 
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "חיסכון בנתונים סלולריים"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "בנתונים סלולריים או בנקודה חמה, סרטונים נטענים כ-40 שניות מראש במקום 10 דקות, כך שפחות נתונים מתבזבזים אם עוצרים מוקדם. חל מהסרטון הבא. מצב נתונים מופחתים תמיד חוסך בנתונים."
++
+ #: src/app/settings/player.tsx
+ msgid "{r}×"
+ msgstr "{r}×"
+@@ -6579,3 +6587,31 @@ msgstr "היסטוריית הצפייה והסיכומים שלך."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "סרטון YouTube"
@@ -4676,10 +6226,10 @@ index 3efabbb62..ea7081c53 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "התראות עדכון, ואבחון לדיווח על בעיה"
 diff --git a/packages/web/src/locales/id.po b/packages/web/src/locales/id.po
-index e18a1559f..de0bfc98e 100644
+index e18a1559f..9193bc27e 100644
 --- a/packages/web/src/locales/id.po
 +++ b/packages/web/src/locales/id.po
-@@ -6717,3 +6717,167 @@ msgstr "Riwayat tontonan dan total aktivitas menonton Anda."
+@@ -6717,3 +6717,175 @@ msgstr "Riwayat tontonan dan total aktivitas menonton Anda."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -4768,6 +6318,14 @@ index e18a1559f..de0bfc98e 100644
 +msgid "Disk"
 +msgstr "Disk"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Penghemat data seluler"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Dengan data seluler atau hotspot, video dimuat sekitar 40 detik di depan, bukan 10 menit, sehingga lebih sedikit data terbuang jika Anda berhenti lebih awal. Berlaku mulai video berikutnya. Mode Data Rendah selalu menghemat data."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Pemberitahuan pembaruan"
@@ -4848,10 +6406,10 @@ index e18a1559f..de0bfc98e 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Pemberitahuan pembaruan, dan diagnostik untuk laporan masalah"
 diff --git a/packages/web/src/locales/it.po b/packages/web/src/locales/it.po
-index 31f80b6a2..81c8feb8a 100644
+index a9121901f..ad0e72d0c 100644
 --- a/packages/web/src/locales/it.po
 +++ b/packages/web/src/locales/it.po
-@@ -6600,3 +6600,167 @@ msgstr "Cronologia di visione e totali."
+@@ -6592,3 +6592,175 @@ msgstr "Cronologia di visione e totali."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video YouTube"
@@ -4940,6 +6498,14 @@ index 31f80b6a2..81c8feb8a 100644
 +msgid "Disk"
 +msgstr "Disco"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Risparmio dati mobili"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Con i dati mobili o un hotspot, i video si caricano circa 40 secondi in anticipo invece di 10 minuti, così si sprecano meno dati se smetti presto. Vale dal prossimo video. La modalità dati ridotti risparmia sempre dati."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Avvisi di aggiornamento"
@@ -5020,10 +6586,10 @@ index 31f80b6a2..81c8feb8a 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Avvisi di aggiornamento e diagnostica per segnalare un problema"
 diff --git a/packages/web/src/locales/ms.po b/packages/web/src/locales/ms.po
-index 247ebdaaf..146d910c9 100644
+index 247ebdaaf..e311f050d 100644
 --- a/packages/web/src/locales/ms.po
 +++ b/packages/web/src/locales/ms.po
-@@ -6592,3 +6592,167 @@ msgstr "Sejarah tontonan dan jumlah anda."
+@@ -6592,3 +6592,175 @@ msgstr "Sejarah tontonan dan jumlah anda."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Video YouTube"
@@ -5112,6 +6678,14 @@ index 247ebdaaf..146d910c9 100644
 +msgid "Disk"
 +msgstr "Cakera"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Penjimat data mudah alih"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Dengan data mudah alih atau hotspot, video dimuatkan kira-kira 40 saat ke hadapan dan bukannya 10 minit, jadi kurang data dibazirkan jika anda berhenti awal. Terpakai mulai video seterusnya. Mod Data Rendah sentiasa menjimatkan data."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Notis kemas kini"
@@ -5192,10 +6766,25 @@ index 247ebdaaf..146d910c9 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Notis kemas kini, dan diagnostik untuk laporan masalah"
 diff --git a/packages/web/src/locales/nb.po b/packages/web/src/locales/nb.po
-index 0eb536d3b..bf31a72ab 100644
+index 0eb536d3b..ea8f60949 100644
 --- a/packages/web/src/locales/nb.po
 +++ b/packages/web/src/locales/nb.po
-@@ -6668,3 +6668,31 @@ msgstr "Seerhistorikken og totalene dine."
+@@ -261,6 +261,14 @@ msgstr ""
+ msgid "{packs} and {own}"
+ msgstr "{packs} og {own}"
+ 
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Mobildatasparing"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "På mobildata eller en delt forbindelse lastes videoer omtrent 40 sekunder i forveien i stedet for 10 minutter, så mindre data går til spille hvis du stopper tidlig. Gjelder fra neste video. Lavdatamodus sparer alltid data."
++
+ #: src/app/settings/player.tsx
+ msgid "{r}×"
+ msgstr "{r}×"
+@@ -6668,3 +6676,31 @@ msgstr "Seerhistorikken og totalene dine."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5228,10 +6817,25 @@ index 0eb536d3b..bf31a72ab 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Oppdateringsvarsler og diagnostikk for en problemrapport"
 diff --git a/packages/web/src/locales/nl.po b/packages/web/src/locales/nl.po
-index 0135564a9..ffa1b4802 100644
+index 0135564a9..be25c3966 100644
 --- a/packages/web/src/locales/nl.po
 +++ b/packages/web/src/locales/nl.po
-@@ -6587,3 +6587,31 @@ msgstr ""
+@@ -258,6 +258,14 @@ msgstr ""
+ msgid "{packs} and {own}"
+ msgstr ""
+ 
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Mobiele data besparen"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Met mobiele data of een hotspot worden video's ongeveer 40 seconden vooruit geladen in plaats van 10 minuten, zodat er minder data wordt verspild als je vroeg stopt. Geldt vanaf de volgende video. De lagedatamodus bespaart altijd data."
++
+ #: src/app/settings/player.tsx
+ msgid "{r}×"
+ msgstr ""
+@@ -6587,3 +6595,31 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5264,10 +6868,10 @@ index 0135564a9..ffa1b4802 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Updatemeldingen en diagnostiek voor een probleemrapport"
 diff --git a/packages/web/src/locales/pl.po b/packages/web/src/locales/pl.po
-index c22342fac..0dc724220 100644
+index c22342fac..2018100b4 100644
 --- a/packages/web/src/locales/pl.po
 +++ b/packages/web/src/locales/pl.po
-@@ -6594,3 +6594,167 @@ msgstr "Twoja historia oglądania i podsumowania."
+@@ -6594,3 +6594,175 @@ msgstr "Twoja historia oglądania i podsumowania."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Wideo z YouTube"
@@ -5356,6 +6960,14 @@ index c22342fac..0dc724220 100644
 +msgid "Disk"
 +msgstr "Dysk"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Oszczędzanie danych komórkowych"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Przy danych komórkowych lub hotspocie filmy wczytują się około 40 sekund naprzód zamiast 10 minut, więc mniej danych się marnuje, gdy przerwiesz wcześnie. Działa od następnego filmu. Tryb niskiego zużycia danych zawsze oszczędza dane."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Powiadomienia o aktualizacjach"
@@ -5436,10 +7048,10 @@ index c22342fac..0dc724220 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Powiadomienia o aktualizacjach i diagnostyka do zgłoszenia problemu"
 diff --git a/packages/web/src/locales/pt-BR.po b/packages/web/src/locales/pt-BR.po
-index 05786a4cd..2a0eb19b4 100644
+index 8275ed3b0..7c6f306fd 100644
 --- a/packages/web/src/locales/pt-BR.po
 +++ b/packages/web/src/locales/pt-BR.po
-@@ -6600,3 +6600,167 @@ msgstr "Seu histórico de exibição e totais."
+@@ -6592,3 +6592,175 @@ msgstr "Seu histórico de exibição e totais."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Vídeo do YouTube"
@@ -5528,6 +7140,14 @@ index 05786a4cd..2a0eb19b4 100644
 +msgid "Disk"
 +msgstr "Disco"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Economia de dados móveis"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Com dados móveis ou um ponto de acesso, os vídeos carregam cerca de 40 segundos à frente em vez de 10 minutos, desperdiçando menos dados se você parar cedo. Vale a partir do próximo vídeo. O modo de dados reduzidos sempre economiza dados."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Avisos de atualização"
@@ -5608,10 +7228,10 @@ index 05786a4cd..2a0eb19b4 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Avisos de atualização e diagnósticos para um relatório de problema"
 diff --git a/packages/web/src/locales/pt.po b/packages/web/src/locales/pt.po
-index adf16bc3a..78a397fbc 100644
+index adf16bc3a..f51b33571 100644
 --- a/packages/web/src/locales/pt.po
 +++ b/packages/web/src/locales/pt.po
-@@ -6597,3 +6597,167 @@ msgstr "O seu histórico e totais."
+@@ -6597,3 +6597,175 @@ msgstr "O seu histórico e totais."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "Vídeo do YouTube"
@@ -5700,6 +7320,14 @@ index adf16bc3a..78a397fbc 100644
 +msgid "Disk"
 +msgstr "Disco"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Poupança de dados móveis"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Com dados móveis ou um hotspot, os vídeos carregam cerca de 40 segundos à frente em vez de 10 minutos, desperdiçando menos dados se parar cedo. Aplica-se a partir do próximo vídeo. O modo de dados reduzidos poupa sempre dados."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Avisos de atualização"
@@ -5780,10 +7408,10 @@ index adf16bc3a..78a397fbc 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Avisos de atualização e diagnósticos para um relatório de problema"
 diff --git a/packages/web/src/locales/ro.po b/packages/web/src/locales/ro.po
-index 15ed8d11b..fd74ff0fa 100644
+index 15ed8d11b..5fee05f87 100644
 --- a/packages/web/src/locales/ro.po
 +++ b/packages/web/src/locales/ro.po
-@@ -6694,3 +6694,167 @@ msgstr "Istoricul tău de vizionare și totalurile."
+@@ -6694,3 +6694,175 @@ msgstr "Istoricul tău de vizionare și totalurile."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5872,6 +7500,14 @@ index 15ed8d11b..fd74ff0fa 100644
 +msgid "Disk"
 +msgstr "Disc"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Economisire date mobile"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Pe date mobile sau hotspot, videoclipurile se încarcă cu aproximativ 40 de secunde înainte în loc de 10 minute, astfel încât se irosesc mai puține date dacă te oprești devreme. Se aplică de la următorul videoclip. Modul consum redus de date economisește mereu date."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Notificări de actualizare"
@@ -5952,10 +7588,25 @@ index 15ed8d11b..fd74ff0fa 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Notificări de actualizare și diagnosticare pentru un raport de problemă"
 diff --git a/packages/web/src/locales/ru.po b/packages/web/src/locales/ru.po
-index b813ce6ff..bc495c1e3 100644
+index b813ce6ff..78a446d16 100644
 --- a/packages/web/src/locales/ru.po
 +++ b/packages/web/src/locales/ru.po
-@@ -6585,3 +6585,31 @@ msgstr ""
+@@ -258,6 +258,14 @@ msgstr ""
+ msgid "{packs} and {own}"
+ msgstr ""
+ 
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Экономия мобильных данных"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "По мобильной сети или через точку доступа видео загружается примерно на 40 секунд вперёд вместо 10 минут, чтобы меньше данных тратилось впустую, если вы остановитесь рано. Действует со следующего видео. Режим экономии данных экономит всегда."
++
+ #: src/app/settings/player.tsx
+ msgid "{r}×"
+ msgstr ""
+@@ -6585,3 +6593,31 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -5988,10 +7639,25 @@ index b813ce6ff..bc495c1e3 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Уведомления об обновлениях и диагностика для отчёта о проблеме"
 diff --git a/packages/web/src/locales/sl.po b/packages/web/src/locales/sl.po
-index d24356fb2..311110671 100644
+index d24356fb2..79f53013c 100644
 --- a/packages/web/src/locales/sl.po
 +++ b/packages/web/src/locales/sl.po
-@@ -6578,3 +6578,31 @@ msgstr ""
+@@ -251,6 +251,14 @@ msgstr ""
+ msgid "{packs} and {own}"
+ msgstr ""
+ 
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Varčevanje z mobilnimi podatki"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Pri mobilnih podatkih ali dostopni točki se videi naložijo približno 40 sekund vnaprej namesto 10 minut, zato se manj podatkov zapravi, če končate prej. Velja od naslednjega videa. Način z manj podatki vedno varčuje s podatki."
++
+ #: src/app/settings/player.tsx
+ msgid "{r}×"
+ msgstr ""
+@@ -6578,3 +6586,31 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -6024,10 +7690,25 @@ index d24356fb2..311110671 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Obvestila o posodobitvah in diagnostika za poročilo o težavi"
 diff --git a/packages/web/src/locales/sv.po b/packages/web/src/locales/sv.po
-index 4d8bc60a5..6b299887c 100644
+index 4d8bc60a5..e341e4b4c 100644
 --- a/packages/web/src/locales/sv.po
 +++ b/packages/web/src/locales/sv.po
-@@ -6592,3 +6592,31 @@ msgstr "Din visningshistorik och statistik."
+@@ -255,6 +255,14 @@ msgstr "{own} och {packs}"
+ msgid "{packs} and {own}"
+ msgstr "{packs} och {own}"
+ 
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Mobildatasparare"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Med mobildata eller en internetdelning laddas videor ungefär 40 sekunder i förväg i stället för 10 minuter, så mindre data slösas om du slutar tidigt. Gäller från nästa video. Lågdataläget sparar alltid data."
++
+ #: src/app/settings/player.tsx
+ msgid "{r}×"
+ msgstr "{r}×"
+@@ -6592,3 +6600,31 @@ msgstr "Din visningshistorik och statistik."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr "YouTube-video"
@@ -6060,10 +7741,10 @@ index 4d8bc60a5..6b299887c 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Uppdateringsaviseringar och diagnostik för en problemrapport"
 diff --git a/packages/web/src/locales/tr.po b/packages/web/src/locales/tr.po
-index ad67b68a8..a5cfd29e3 100644
+index ad67b68a8..ac6cd99a9 100644
 --- a/packages/web/src/locales/tr.po
 +++ b/packages/web/src/locales/tr.po
-@@ -6746,3 +6746,167 @@ msgstr "İzleme geçmişin ve toplamların."
+@@ -6746,3 +6746,175 @@ msgstr "İzleme geçmişin ve toplamların."
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -6152,6 +7833,14 @@ index ad67b68a8..a5cfd29e3 100644
 +msgid "Disk"
 +msgstr "Disk"
 +
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Mobil veri tasarrufu"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Mobil veride veya kişisel erişim noktasında videolar 10 dakika yerine yaklaşık 40 saniye önceden yüklenir, böylece erken durdurursanız daha az veri boşa gider. Sonraki videodan itibaren geçerlidir. Düşük Veri Modu her zaman veri tasarrufu yapar."
++
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"
 +msgstr "Güncelleme bildirimleri"
@@ -6232,10 +7921,25 @@ index ad67b68a8..a5cfd29e3 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Güncelleme bildirimleri ve sorun bildirimi için tanılama"
 diff --git a/packages/web/src/locales/vi.po b/packages/web/src/locales/vi.po
-index 5f251ad5e..e79d16983 100644
+index 5f251ad5e..318ecb4e5 100644
 --- a/packages/web/src/locales/vi.po
 +++ b/packages/web/src/locales/vi.po
-@@ -6617,3 +6617,31 @@ msgstr ""
+@@ -263,6 +263,14 @@ msgstr "{own}, cộng với {packs}"
+ msgid "{packs} and {own}"
+ msgstr "{packs} và {own}"
+ 
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "Tiết kiệm dữ liệu di động"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "Khi dùng dữ liệu di động hoặc điểm truy cập, video tải trước khoảng 40 giây thay vì 10 phút, nên ít lãng phí dữ liệu hơn nếu bạn dừng sớm. Áp dụng từ video tiếp theo. Chế độ dữ liệu thấp luôn tiết kiệm dữ liệu."
++
+ #: src/app/settings/player.tsx
+ #, fuzzy
+ msgid "{r}×"
+@@ -6617,3 +6625,31 @@ msgstr ""
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -6268,10 +7972,10 @@ index 5f251ad5e..e79d16983 100644
 +msgid "Update notices, and diagnostics for a problem report"
 +msgstr "Thông báo cập nhật và chẩn đoán để báo cáo sự cố"
 diff --git a/packages/web/src/locales/zh-Hans.po b/packages/web/src/locales/zh-Hans.po
-index cb3e6894f..434425376 100644
+index cb3e6894f..770e4095f 100644
 --- a/packages/web/src/locales/zh-Hans.po
 +++ b/packages/web/src/locales/zh-Hans.po
-@@ -6755,3 +6755,167 @@ msgstr "你的观看历史和统计数据。"
+@@ -6755,3 +6755,175 @@ msgstr "你的观看历史和统计数据。"
  #: src/lib/playback/links.ts
  msgid "YouTube video"
  msgstr ""
@@ -6359,6 +8063,14 @@ index cb3e6894f..434425376 100644
 +#: src/app/settings/player.tsx
 +msgid "Disk"
 +msgstr "磁盘"
++
++#: src/app/settings/player.tsx
++msgid "Mobile data saver"
++msgstr "移动数据节省"
++
++#: src/app/settings/player.tsx
++msgid "On mobile data or a hotspot, videos load about 40 seconds ahead instead of 10 minutes, so less data is wasted if you stop early. Applies from the next video. Low Data Mode always saves data."
++msgstr "使用移动数据或热点时，视频只预先加载约 40 秒，而不是 10 分钟，提前停止观看时可减少流量浪费。从下一个视频开始生效。低数据模式始终节省流量。"
 +
 +#: src/app/settings/apps.tsx
 +msgid "Update notices"

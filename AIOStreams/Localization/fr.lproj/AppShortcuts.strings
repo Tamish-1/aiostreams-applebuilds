@@ -1,0 +1,25 @@
+/* What Siri takes for the app's actions (AppActions). Each has to have the app's name in it. */
+
+"Continue watching in ${applicationName}" = "Reprendre la lecture dans ${applicationName}";
+"Resume ${applicationName}" = "Reprendre ${applicationName}";
+"Search ${applicationName}" = "Rechercher ${applicationName}";
+"Search in ${applicationName}" = "Rechercher dans ${applicationName}";
+"Open Live TV in ${applicationName}" = "Ouvrir la TV en direct dans ${applicationName}";
+"Show Live TV in ${applicationName}" = "Afficher la TV en direct dans ${applicationName}";
+"Go to Live TV in ${applicationName}" = "Aller à la TV en direct dans ${applicationName}";
+"Open favorites in ${applicationName}" = "Ouvrir les favoris dans ${applicationName}";
+"Show favorites in ${applicationName}" = "Afficher les favoris dans ${applicationName}";
+"Go to favorites in ${applicationName}" = "Aller aux favoris dans ${applicationName}";
+"Open downloads in ${applicationName}" = "Ouvrir les téléchargements dans ${applicationName}";
+"Show downloads in ${applicationName}" = "Afficher les téléchargements dans ${applicationName}";
+"Go to downloads in ${applicationName}" = "Aller aux téléchargements dans ${applicationName}";
+"Open playlists in ${applicationName}" = "Ouvrir les playlists dans ${applicationName}";
+"Show playlists in ${applicationName}" = "Afficher les playlists dans ${applicationName}";
+"Go to playlists in ${applicationName}" = "Aller aux playlists dans ${applicationName}";
+"Open calendar in ${applicationName}" = "Ouvrir le calendrier dans ${applicationName}";
+"Show calendar in ${applicationName}" = "Afficher le calendrier dans ${applicationName}";
+"Go to calendar in ${applicationName}" = "Aller au calendrier dans ${applicationName}";
+"Open activity in ${applicationName}" = "Ouvrir l’activité dans ${applicationName}";
+"Show activity in ${applicationName}" = "Afficher l’activité dans ${applicationName}";
+"Go to activity in ${applicationName}" = "Aller à l’activité dans ${applicationName}";
+"Reload ${applicationName} without custom CSS" = "Recharger ${applicationName} sans CSS personnalisé";

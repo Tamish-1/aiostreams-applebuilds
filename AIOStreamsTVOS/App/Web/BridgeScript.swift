@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /**
  * The script WebKit runs at document start, in the main frame, before the
@@ -26,6 +27,7 @@ enum BridgeScript {
             .replacingOccurrences(of: "__VERSION__", with: literal(version))
             .replacingOccurrences(of: "__DEVICE__", with: literal(device))
             .replacingOccurrences(of: "__DEVICE_ID__", with: literal(deviceId))
+            .replacingOccurrences(of: "__SYSTEM_VERSION__", with: literal(UIDevice.current.systemVersion))
             .replacingOccurrences(of: "__HOURS24__", with: hours24 ? "true" : "false")
             .replacingOccurrences(of: "__SUBTITLE_FONT__", with: subtitleFont ? "true" : "false")
             .replacingOccurrences(of: "__STORAGE_LOAD__", with: literal(load))
@@ -205,7 +207,10 @@ enum BridgeScript {
   window.aiostreamsApp = Object.freeze({
     protocol: 2,
     version: __VERSION__,
-    platform: 'android',
+    // The page's own Apple TV host (tvos.ts), as upstream's Apple TV app is, with this app's parts in
+    // patches/web/0200. `appleTv` below tells this app from upstream's.
+    platform: 'tvos',
+    systemVersion: __SYSTEM_VERSION__,
     tv: true,
     voice: false,
     gamepadButtons: true,
@@ -219,6 +224,8 @@ enum BridgeScript {
         'audio',
         'chapters',
         'stats',
+        // The page writes the statistics out from the app's numbers (`player-stats`).
+        'sendsStats',
         'headers',
         'upscaling',
         'anyFormat',
@@ -235,7 +242,7 @@ enum BridgeScript {
         'night-mode',
         'audio-delay',
         'dolby-digital',
-        'hdr-subtitle-brightness',
+        // The page's tvOS host adds hdr-subtitle-brightness itself.
       ],
     },
     torrents: true,
@@ -1172,6 +1179,58 @@ enum BridgeScript {
       document.querySelector('[data-ui="search-input"]');
     return box && (isTextField(box) ? box : box.querySelector('input'));
   }
+  /** The user's own CSS, or the server's (upstream's theme-styles.tsx). */
+  var THEMES = 'style[data-ui="custom-css"], style[data-ui="css-item"], style[data-ui="server-css"]';
+  /** What a theme's bar can draw past its parts' boxes, as a frame around them, which no box tells of. */
+  var THEME_FRAME = 10;
+  /**
+   * Where the top bar is drawn: `at` is 'top' with how far down it goes, or, where a theme moved it, 'left' or 'right' (a
+   * column) with how far in from that side, or 'bottom'. By its links, as a theme can move them past the bar's own box.
+   */
+  function barPlace(bar) {
+    var own = bar.getBoundingClientRect();
+    if (!document.querySelector(THEMES)) return { at: 'top', edge: own.bottom };
+    function drawn(part) {
+      return !part.closest('[aria-hidden="true"]') && shownEl(part);
+    }
+    var links = Array.prototype.filter.call(bar.querySelectorAll('a[href], button'), drawn).map(function (link) {
+      return link.getBoundingClientRect();
+    });
+    if (!links.length) links = [own];
+    var left = Infinity, right = 0, top = Infinity, bottom = -Infinity;
+    links.forEach(function (box) {
+      left = Math.min(left, box.left);
+      right = Math.max(right, box.right);
+      top = Math.min(top, box.top);
+      bottom = Math.max(bottom, box.bottom);
+    });
+    var wide = window.innerWidth, high = window.innerHeight;
+    if (bottom - top > high / 4 && right - left < wide / 3) {
+      return left + right < wide
+        ? { at: 'left', edge: (own.width < wide / 3 ? Math.max(own.right, right) : right) + THEME_FRAME }
+        : { at: 'right', edge: wide - (own.width < wide / 3 ? Math.min(own.left, left) : left) + THEME_FRAME };
+    }
+    if (top > high / 4) return { at: 'bottom', edge: 0 };
+    // Not a part that runs down the screen, as a menu's own would.
+    var edge = own.bottom < high / 4 ? own.bottom : 0;
+    Array.prototype.forEach.call(bar.querySelectorAll('[data-ui], a[href], button'), function (part) {
+      if (!drawn(part)) return;
+      var box = part.getBoundingClientRect();
+      if (box.height && box.bottom < high / 4) edge = Math.max(edge, box.bottom);
+    });
+    return { at: 'top', edge: edge + THEME_FRAME };
+  }
+  /** Where a theme has the top bar, or 'top'. */
+  function barAt() {
+    var bar = topNav();
+    return bar ? barPlace(bar).at : 'top';
+  }
+  /** The way back to the keys from it. */
+  function fromBar() {
+    return { top: 'ArrowDown', bottom: 'ArrowUp', left: 'ArrowRight', right: 'ArrowLeft' }[barAt()];
+  }
+  /** The keys' top with no bar above them, in the screen's points: the app's `searchTop` less its `searchBelowBar`. */
+  var NO_BAR_TOP = 56;
   /**
    * Where the page's navigation leaves room for the keys, in the page's pixels: from its left and right, beside a
    * sidebar, and from its top, under a top bar (0 with a sidebar). Read from where things are on screen, and never
@@ -1193,9 +1252,20 @@ enum BridgeScript {
     var right = 0;
     var bar = topNav();
     if (bar) {
-      place.nav = 'top';
-      // It scrolls with the page.
-      place.top = Math.round(bar.getBoundingClientRect().bottom + (window.scrollY || 0));
+      var drawn = barPlace(bar);
+      if (drawn.at === (place.rtl ? 'right' : 'left')) {
+        // A column where a sidebar would be: the keys go beside it.
+        if (place.rtl) right = drawn.edge;
+        else left = Math.max(left, drawn.edge);
+      } else {
+        place.nav = 'top';
+        place.top = Math.round(
+          drawn.at === 'top'
+            ? // It scrolls with the page.
+              drawn.edge + (window.scrollY || 0)
+            : (NO_BAR_TOP * window.innerWidth) / 1920
+        );
+      }
     }
     Array.prototype.forEach.call(document.querySelectorAll('[data-ui="tv-rail"], [data-ui="corner-menu"]'), function (side) {
       // A docked rail's own box is as wide as it opens to; the sidebar around it is what it takes of the page.
@@ -1408,8 +1478,8 @@ enum BridgeScript {
         active.blur();
         return landOnResults();
       }
-      // The linear keys lie between the results and the tabs.
-      if (keysLayout !== 'grid') return searchToKeys();
+      // The linear keys lie between the results and the tabs, unless a theme has those elsewhere.
+      if (keysLayout !== 'grid' && (lastKey === 'ArrowUp' || barAt() === 'top')) return searchToKeys();
     }
     if (top) return setPageFocus('tabs');
     if (active.closest('[data-page="search"]')) setPageFocus('results');
@@ -1465,6 +1535,7 @@ enum BridgeScript {
   /** The last arrow is a held key's repeat (`arrow`). */
   var holding = false;
   var lastArrow = -1000;
+  var lastKey = '';
   /*
    * The keys' part of the remote, from the page's own key events (the app's arrows come to the page as keys), taken
    * before the page sees them: away from the sidebar, Down from the tabs, and toward the grid keyboard from the results
@@ -1478,13 +1549,14 @@ enum BridgeScript {
       var now = performance.now();
       var carried = holding || (swiping && now - lastArrow < 250);
       lastArrow = now;
+      lastKey = event.key;
       var active = document.activeElement;
       if (!active || !active.closest) return;
       // The last thing there was to reach has gone.
       if (pageFocus === 'results' && active === document.body && !searchTargets().length) return searchToKeys();
       var toKeys =
         (pageFocus === 'sidebar' && sideFrom === 'keys' && event.key === fromNav() && !event.repeat && active.closest(NAV_SIDE)) ||
-        (pageFocus === 'tabs' && event.key === 'ArrowDown' && active.closest(TOP_NAV)) ||
+        (pageFocus === 'tabs' && active.closest(TOP_NAV) && event.key === fromBar()) ||
         (pageFocus === 'results' && event.key === towardKeys() && active.closest('[data-page="search"]') && besideKeys(active));
       if (toKeys) {
         event.preventDefault();
@@ -1703,7 +1775,17 @@ enum BridgeScript {
     });
     return rules;
   }
-  var KEYS_ON = 'html[data-tvos-keys] ';
+  /** The ids none has make these rules weigh more than a theme's by attributes, however many. */
+  var KEYS_ON = 'html[data-tvos-keys]:not(#none#none#none) ';
+  /** Where the page has it, not where a theme pinned, pushed or shifted it, which could be on the keys. */
+  var IN_FLOW =
+    'position:relative!important;inset:auto!important;float:none!important;transform:none!important;translate:none!important';
+  /** A theme lays the page out in columns of its own (`roomRules`). */
+  var themeColumns = false;
+  function readThemeColumns() {
+    var body = document.querySelector(KEYS_PAGE_BODY) || document.querySelector('[data-page="search"] [data-ui="page-body"]');
+    themeColumns = !!body && /grid|flex/.test(getComputedStyle(body).display);
+  }
   /** Clear up to `clip` px along the way it goes, and the page from there. */
   function maskFrom(way, clip) {
     return 'linear-gradient(to ' + way + ',transparent ' + clip + 'px,#000 ' + clip + 'px)';
@@ -1711,7 +1793,25 @@ enum BridgeScript {
   function roomRules(room) {
     var body = KEYS_ON + KEYS_PAGE_BODY;
     var page = KEYS_ON + '[data-page="search"]:not([inert])';
+    var terms = body + '>:is([data-ui="search-history"],[data-ui="search-suggestions"])';
     var rules =
+      /*
+       * One column, whatever a theme lays the page out in: its columns go by the page's field, which the keys stand
+       * for, and under them one cut the recent searches off and put the results in the middle of the screen. With a
+       * column gone, so is what a theme spaced it by, and what comes first ran into the line under the keys.
+       */
+      body + '{display:block!important;margin-top:0!important;' + IN_FLOW + '}' +
+      body + '>*{margin-top:2rem!important;width:auto!important;max-width:none!important;' +
+      'height:auto!important;max-height:none!important;' + IN_FLOW + '}' +
+      // Pills in a row rather than the list a theme knows: on to the screen's edge, with room for a focused one's ring.
+      terms +
+      '{display:flex!important;align-items:center!important;margin-inline:-.25rem -2.5rem!important;' +
+      'padding:.25rem 2.5rem .25rem .25rem!important}' +
+      // Posters a theme sized by its narrower column would grow to fill the row: the page's largest at most.
+      (themeColumns
+        ? body + ' [data-ui="search-results"] [data-ui="media-row"][data-shape="poster"] ' +
+          '[data-ui="media-row-item"][data-ui="media-row-item"][data-ui="media-row-item"]{max-width:12.5rem!important}'
+        : '') +
       body + '>[data-ui="page-title"],' + body + '>div:has([data-ui="search-input"])' + KEYS_HIDDEN;
     if (room.layout === 'grid') {
       var content = Math.max(0, room.across - room.pad - 40);
@@ -1737,6 +1837,8 @@ enum BridgeScript {
   /** The page's title and field hidden, and its content clear of the keys (`roomFor`, in its pixels). */
   function keysRoom(room) {
     var root = document.documentElement;
+    // Before the page is laid out for the keys, which hides it.
+    if (!root.dataset.tvosKeys) readThemeColumns();
     keysAt = room;
     setKeysInert(true);
     keysLayout = room.layout;
@@ -1885,7 +1987,10 @@ enum BridgeScript {
       },
       /** Toward the sidebar from the keys' first key: it opens on the current page's entry. */
       searchSidebar: function () {
-        if (searchScreen && pageFocus === 'keys') searchNav(NAV_SIDE, 'sidebar');
+        if (!searchScreen || pageFocus !== 'keys') return;
+        // Or the tabs, where a theme has them as a column there.
+        if (topNav() && barAt() === (rtl() ? 'right' : 'left')) searchNav(TOP_NAV, 'tabs');
+        else searchNav(NAV_SIDE, 'sidebar');
       },
       /** Up from the keys: the tabs, on the current page's. */
       searchTabs: function () {
@@ -1992,7 +2097,30 @@ enum BridgeScript {
     });
   } catch (error) {}
 
-  // A hook for custom CSS written for this app alone, as the page poses as the Android TV app (`data-host`).
+  /*
+   * The page's Casual and Cursive subtitle fonts are CSS stacks of faces tvOS doesn't have ("Comic Sans MS" and "Segoe
+   * Script" first), so its previews drew both in the sans serif. The app draws those subtitles with its own (App/Fonts,
+   * SIL Open Font License), which the web build carries in app-fonts/ (scripts/fetch-web.sh), under the names the page
+   * asks for.
+   */
+  try {
+    var face = function (family, file, weight, style) {
+      return (
+        '@font-face{font-family:"' + family + '";src:url("/app-fonts/' + file + '") format("truetype");' +
+        'font-weight:' + weight + ';font-style:' + style + '}'
+      );
+    };
+    var fonts = document.createElement('style');
+    fonts.textContent =
+      face('Comic Sans MS', 'ComicNeue-Regular.ttf', '100 600', 'normal') +
+      face('Comic Sans MS', 'ComicNeue-Bold.ttf', '700 900', 'normal') +
+      face('Comic Sans MS', 'ComicNeue-Italic.ttf', '100 600', 'italic') +
+      face('Comic Sans MS', 'ComicNeue-BoldItalic.ttf', '700 900', 'italic') +
+      face('Segoe Script', 'DancingScript.ttf', '400 700', 'normal');
+    (document.head || document.documentElement).appendChild(fonts);
+  } catch (error) {}
+
+  // A hook for custom CSS written for this app alone, beside the page's own `data-host`.
   try {
     document.documentElement.setAttribute('data-tvos', '');
   } catch (error) {}

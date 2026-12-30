@@ -1,0 +1,248 @@
+diff --git a/packages/web/src/app/live-tv/_components/channel-details.tsx b/packages/web/src/app/live-tv/_components/channel-details.tsx
+index eeaf6ef..a26fbe5 100644
+--- a/packages/web/src/app/live-tv/_components/channel-details.tsx
++++ b/packages/web/src/app/live-tv/_components/channel-details.tsx
+@@ -13,6 +13,7 @@ import { Button, IconButton } from '@aiostreams/ui/button';
+ import { cn } from '@aiostreams/ui/core/styling';
+ import { useSession } from '@/lib/jellyfin/session';
+ import { posterUrl } from '@/lib/artwork/urls';
++import { tvLayout } from '@/lib/device';
+ import { airTime, dayLabel, duration, episodeCode } from '@/lib/format';
+ import { useSetFavorite } from '@/lib/jellyfin/watch-state';
+ import { useDockedVideoShown, useDockRef } from '@/lib/playback/dock';
+@@ -25,6 +26,7 @@ import {
+ } from '@/features/live-tv/live-tv';
+ import type { BaseItemDto } from '@/lib/jellyfin/types';
+ import { CachedImage } from '@/components/cached-image';
++import { OverviewInfo } from '@/components/media/overview';
+ 
+ const LATER = 4;
+ 
+@@ -211,6 +213,49 @@ export function ChannelDetails({
+ const sameDay = (a: number, b: number) =>
+   new Date(a).toDateString() === new Date(b).toDateString();
+ 
++/** A programme's whole description, from a long press's menu (AIOStreamsTVOS). */
++export function ProgrammeInfo({
++  channel,
++  programme,
++  now,
++  open,
++  onClose,
++}: {
++  channel: BaseItemDto;
++  programme: BaseItemDto;
++  now: number;
++  open: boolean;
++  onClose(): void;
++}) {
++  const { client } = useSession();
++  const art = posterUrl(client, programme, { maxWidth: 640 });
++  const code = programme.IsSeries
++    ? episodeCode(programme.ParentIndexNumber, programme.IndexNumber)
++    : '';
++  const day =
++    programme.StartDate && !sameDay(startOf(programme), now)
++      ? dayLabel(programme.StartDate)
++      : '';
++  return (
++    <OverviewInfo
++      open={open}
++      onOpenChange={(on) => !on && onClose()}
++      title={programme.Name ?? channel.Name ?? ''}
++      line={[
++        channel.Name,
++        code,
++        day,
++        timeRange(programme),
++        programme.Genres?.slice(0, 3).join(', '),
++      ]
++        .filter(Boolean)
++        .join(' · ')}
++      overview={programme.Overview}
++      image={art ? [art] : []}
++    />
++  );
++}
++
+ /** The programme the guide is on, which may air later. */
+ export function ProgrammeDetails({
+   channel,
+@@ -244,6 +289,10 @@ export function ProgrammeDetails({
+       ? dayLabel(programme.StartDate)
+       : '';
+   const left = programme && airing ? duration(endOf(programme) - now) : '';
++  // A TV's page is too short for the buttons and the description both, and the remote does what the
++  // buttons do: a press plays or reminds, and a held one offers the rest (AIOStreamsTVOS).
++  const tv = tvLayout();
++  const about = programme?.Overview || (tv && programme?.Genres?.join(', '));
+   return (
+     <section
+       data-ui="programme-details"
+@@ -284,15 +333,20 @@ export function ProgrammeDetails({
+           />
+         </div>
+       )}
+-      {programme?.Overview && (
++      {about && (
+         <p
+           data-name="overview"
+-          className="line-clamp-3 max-w-2xl text-sm text-gray-300 [@media(max-height:52rem)]:hidden"
++          className={cn(
++            'max-w-2xl text-sm text-gray-300',
++            tv
++              ? 'line-clamp-2 [@media(min-height:52rem)]:line-clamp-3'
++              : 'line-clamp-3 [@media(max-height:52rem)]:hidden'
++          )}
+         >
+-          {programme.Overview}
++          {about}
+         </p>
+       )}
+-      {programme && startOf(programme) > now && (
++      {!tv && programme && startOf(programme) > now && (
+         <div className="mt-1">
+           <Button
+             data-ui="live-remind"
+@@ -306,7 +360,7 @@ export function ProgrammeDetails({
+           </Button>
+         </div>
+       )}
+-      {(airing || caughtUp(programme)) && (
++      {!tv && (airing || caughtUp(programme)) && (
+         <div className="mt-1 flex flex-wrap gap-2">
+           {airing && (
+             <Button
+diff --git a/packages/web/src/app/live-tv/_components/guide.tsx b/packages/web/src/app/live-tv/_components/guide.tsx
+index 69007b6..3933e5a 100644
+--- a/packages/web/src/app/live-tv/_components/guide.tsx
++++ b/packages/web/src/app/live-tv/_components/guide.tsx
+@@ -150,6 +150,7 @@ export function Guide({
+   onPlay,
+   onWatchLive,
+   onFromStart,
++  onDetails,
+   onRange,
+   onLeaveUp,
+   reminded,
+@@ -168,6 +169,8 @@ export function Guide({
+   onWatchLive?(channel: BaseItemDto): void;
+   /** Plays a programme on now from its start, offered in a long press's menu (AIOStreamsTVOS). */
+   onFromStart?(programme: BaseItemDto): void;
++  /** Shows a programme's description, offered in a long press's menu (AIOStreamsTVOS). */
++  onDetails?(channel: BaseItemDto, programme: BaseItemDto): void;
+   onRange(first: number, last: number): void;
+   /** Up from the first row, which the page sends on to what is above. */
+   onLeaveUp(): void;
+@@ -401,6 +404,8 @@ export function Guide({
+             item: channel,
+             ...(onWatchLive && { watchLive: () => onWatchLive(channel) }),
+             ...(again && { fromStart: () => onFromStart!(again) }),
++            ...(onDetails &&
++              programme && { onDetails: () => onDetails(channel, programme) }),
+           },
+           box ? { clientX: box.left + 24, clientY: box.bottom } : e
+         );
+diff --git a/packages/web/src/app/live-tv/page.tsx b/packages/web/src/app/live-tv/page.tsx
+index c9bf793..675223b 100644
+--- a/packages/web/src/app/live-tv/page.tsx
++++ b/packages/web/src/app/live-tv/page.tsx
+@@ -71,6 +71,7 @@ import {
+   ChannelDetails,
+   Preview,
+   ProgrammeDetails,
++  ProgrammeInfo,
+ } from './_components/channel-details';
+ import { Guide, GuidePlaceholder, programmeAt } from './_components/guide';
+ 
+@@ -365,6 +366,14 @@ export function LiveTvPage({
+       playDocked({ itemId: programme.Id!, sourceId: '', startMs: 0 });
+     else picker.play(programme);
+   };
++  // Kept while its dialog closes, so that doesn't empty as it fades (AIOStreamsTVOS).
++  const [info, setInfo] = React.useState<{
++    channel: BaseItemDto;
++    programme: BaseItemDto;
++    open: boolean;
++  } | null>(null);
++  const showInfo = (channel: BaseItemDto, programme: BaseItemDto) =>
++    setInfo({ channel, programme, open: true });
+   const remind = (programme: BaseItemDto) => {
+     const time = (programme.StartDate && airTime(programme.StartDate)) ?? '';
+     if (reminders.toggle(programme))
+@@ -435,6 +444,13 @@ export function LiveTvPage({
+       <Trans>No channels in this group.</Trans>
+     </p>
+   );
++  const infoShown = info && (
++    <ProgrammeInfo
++      {...info}
++      now={now}
++      onClose={() => setInfo({ ...info, open: false })}
++    />
++  );
+   const numberShown = numbers.typed && (
+     <NumberEntry typed={numbers.typed} className="fixed z-50" />
+   );
+@@ -516,6 +532,7 @@ export function LiveTvPage({
+         onKeyDown={onDigit}
+       >
+         {numberShown}
++        {infoShown}
+         <div
+           data-ui="live-top"
+           // Never less than the header and a programme's details with their buttons take.
+@@ -563,6 +580,7 @@ export function LiveTvPage({
+                 onPlay={playFromGuide}
+                 onWatchLive={watchLive}
+                 onFromStart={fromStart}
++                onDetails={showInfo}
+                 onRange={onRange}
+                 onLeaveUp={leaveUp}
+                 reminded={reminded}
+@@ -595,6 +613,7 @@ export function LiveTvPage({
+         onPlay={watch}
+         onWatchLive={watchLive}
+         onFromStart={fromStart}
++        onDetails={showInfo}
+         onRange={onRange}
+       />
+     )
+@@ -609,6 +628,7 @@ export function LiveTvPage({
+       onKeyDown={onDigit}
+     >
+       {numberShown}
++      {infoShown}
+       {header}
+       {!wide && docked && (
+         <Preview playing onPress={expandPlayback} className="flex-none" />
+diff --git a/packages/web/src/features/live-tv/channel-list.tsx b/packages/web/src/features/live-tv/channel-list.tsx
+index 24111f0..07837bf 100644
+--- a/packages/web/src/features/live-tv/channel-list.tsx
++++ b/packages/web/src/features/live-tv/channel-list.tsx
+@@ -110,6 +110,7 @@ export function ChannelList({
+   onPlay,
+   onWatchLive,
+   onFromStart,
++  onDetails,
+   onRange,
+   onLeaveUp = () => void move('up'),
+   className,
+@@ -127,6 +128,8 @@ export function ChannelList({
+   onWatchLive?(channel: BaseItemDto): void;
+   /** Plays a programme on now from its start, offered in a long press's menu (AIOStreamsTVOS). */
+   onFromStart?(programme: BaseItemDto): void;
++  /** Shows a programme's description, offered in a long press's menu (AIOStreamsTVOS). */
++  onDetails?(channel: BaseItemDto, programme: BaseItemDto): void;
+   onRange(first: number, last: number): void;
+   /** Up from the first row, which goes to what is above where not given. */
+   onLeaveUp?: () => void;
+@@ -303,6 +306,8 @@ export function ChannelList({
+             item: channel,
+             ...(onWatchLive && { watchLive: () => onWatchLive(channel) }),
+             ...(again && { fromStart: () => onFromStart!(again) }),
++            ...(onDetails &&
++              airing && { onDetails: () => onDetails(channel, airing) }),
+           },
+           at
+         );

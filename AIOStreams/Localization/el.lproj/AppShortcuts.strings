@@ -1,0 +1,25 @@
+/* What Siri takes for the app's actions (AppActions). Each has to have the app's name in it. */
+
+"Continue watching in ${applicationName}" = "Συνέχισε την παρακολούθηση στο ${applicationName}";
+"Resume ${applicationName}" = "Συνέχισε το ${applicationName}";
+"Search ${applicationName}" = "Αναζήτηση ${applicationName}";
+"Search in ${applicationName}" = "Αναζήτηση στο ${applicationName}";
+"Open Live TV in ${applicationName}" = "Άνοιξε τη ζωντανή τηλεόραση στο ${applicationName}";
+"Show Live TV in ${applicationName}" = "Δείξε τη ζωντανή τηλεόραση στο ${applicationName}";
+"Go to Live TV in ${applicationName}" = "Πήγαινε στη ζωντανή τηλεόραση στο ${applicationName}";
+"Open favorites in ${applicationName}" = "Άνοιξε τα αγαπημένα στο ${applicationName}";
+"Show favorites in ${applicationName}" = "Δείξε τα αγαπημένα στο ${applicationName}";
+"Go to favorites in ${applicationName}" = "Πήγαινε στα αγαπημένα στο ${applicationName}";
+"Open downloads in ${applicationName}" = "Άνοιξε τις λήψεις στο ${applicationName}";
+"Show downloads in ${applicationName}" = "Δείξε τις λήψεις στο ${applicationName}";
+"Go to downloads in ${applicationName}" = "Πήγαινε στις λήψεις στο ${applicationName}";
+"Open playlists in ${applicationName}" = "Άνοιξε τις λίστες αναπαραγωγής στο ${applicationName}";
+"Show playlists in ${applicationName}" = "Δείξε τις λίστες αναπαραγωγής στο ${applicationName}";
+"Go to playlists in ${applicationName}" = "Πήγαινε στις λίστες αναπαραγωγής στο ${applicationName}";
+"Open calendar in ${applicationName}" = "Άνοιξε το ημερολόγιο στο ${applicationName}";
+"Show calendar in ${applicationName}" = "Δείξε το ημερολόγιο στο ${applicationName}";
+"Go to calendar in ${applicationName}" = "Πήγαινε στο ημερολόγιο στο ${applicationName}";
+"Open activity in ${applicationName}" = "Άνοιξε τη δραστηριότητα στο ${applicationName}";
+"Show activity in ${applicationName}" = "Δείξε τη δραστηριότητα στο ${applicationName}";
+"Go to activity in ${applicationName}" = "Πήγαινε στη δραστηριότητα στο ${applicationName}";
+"Reload ${applicationName} without custom CSS" = "Επαναφόρτωσε το ${applicationName} χωρίς προσαρμοσμένο CSS";

@@ -33,6 +33,7 @@ enum Crashes {
         let marker = try? String(contentsOf: inUse, encoding: .utf8)
         // When the last run was last known to run, before the marker goes.
         let ended = [inUse, AppLog.folder.appendingPathComponent("app.last.log"),
+                     AppLog.folder.appendingPathComponent(VideoEngineLog.lastRun),
                      AppLog.folder.appendingPathComponent("renderer.last.log")].compactMap { modified($0) }.max()
         try? FileManager.default.removeItem(at: inUse)
         watchFront()
@@ -44,11 +45,16 @@ enum Crashes {
         let cause = own ?? renderer?["cause"] as? String ?? "The app stopped while it was in use."
         let summary = "AIOStreams iOS \(ran) on \(AppInfo.deviceModel), iOS \(UIDevice.current.systemVersion)\n\(cause)"
         let rendererLog = renderer?["log"] as? String ?? AppLog.tail("renderer.last.log", lines: logLines)
+        let engineLog = AppLog.tail(VideoEngineLog.lastRun, lines: logLines)
+        var details: [String] = [summary, "App log:\n\(app)"]
+        // None where nothing was played.
+        if !engineLog.isEmpty { details.append("Video engine log:\n\(engineLog)") }
+        details.append("Renderer log:\n\(rendererLog)")
         let at = (renderer?["at"] as? NSNumber)?.doubleValue ?? ended ?? (Date().timeIntervalSince1970 * 1000).rounded()
         let report: [String: Any] = [
             "at": at,
             "summary": summary,
-            "details": summary + "\n\nApp log:\n" + app + "\n\nRenderer log:\n" + rendererLog,
+            "details": details.joined(separator: "\n\n"),
         ]
         if let json = JSON.encode(report) { try? json.write(to: kept, atomically: true, encoding: .utf8) }
         AppLog.warn("app", "the last run crashed: \(cause.split(separator: "\n").first ?? "")")

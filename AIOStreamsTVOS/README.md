@@ -275,7 +275,8 @@ in the app menu. The last 10 stalls across videos are also listed apart from the
 log, with the time and the video, so its audio and loading lines can't push them out. Once a video
 stops, ends or fails, the report keeps it as **Last video**: its name, how it ended and where, its
 tracks, route, playback health and stalls as they stood then. It shows while nothing plays, and stays
-until another video stops or the app quits. The engine's log itself keeps only its last 20 audio and loading lines. The source is read over one held connection by default (AetherEngine's
+until another video stops or the app quits. The engine's log itself keeps only its last 20 audio and loading lines. Which of its lines are
+kept is in `Shared/EngineLines.swift`, for the iPhone and iPad app's problem report too. The source is read over one held connection by default (AetherEngine's
 `heldSourceConnection`, HTTP/1.1 only), rather than ranged requests that start again at least
 every 128 MB, every dozen seconds of a remux. Either way, a connection that runs below the video's
 average rate for 8 seconds while the player waits on it is replaced by a new one (three in a row,
@@ -364,6 +365,26 @@ with AIOStreams' renderer instead). What the build does:
   page keeps the last 40 it made rather than all of them.
 - **The Live TV guide's rows jump** a row at a time (`patches/web/0112`). A slide was tried again
   here, and its text shook on the TV beside a channel playing in the preview, just as it had there.
+- **The Live TV guide says what a programme is about** above its rows, or its genres where the guide has no
+  description (`patches/web/0201-tvos-the-guide-says-what-a-programme-is-about.patch`). Upstream leaves the
+  description out on a page as short as a TV's (720 px) to fit Watch, From the start and Remind me, which are left out
+  here instead: Select plays a programme or sets its reminder, and holding it offers Watch live, Play from the start
+  and **Details**, the whole description. The channel list's held Select offers Details too.
+- **A paused channel says what was on** (`patches/web/0202-tvos-a-paused-channel-says-what-was-on.patch`): the pause
+  screen shows the programme the paused picture is from, its times and its description, where upstream's shows the
+  channel's logo or name alone. It keeps to that programme once the next one starts, and follows a rewind. A programme
+  played from its start shows its channel and times there too.
+- **The player's top bar shows a logo** (`patches/web/0203-tvos-the-player-shows-the-logo.patch`), the film's, show's or
+  channel's, in place of the title, which stays where there's no logo or it doesn't load.
+- **The statistics start below the logo** (`patches/web/0207-tvos-the-statistics-start-below-the-logo.patch`) or title,
+  whatever size it or custom CSS makes it, so it never covers their first lines.
+- **An info button in the player** (`patches/web/0204-tvos-an-info-button-shows-the-pause-screen.patch`) shows what the
+  pause screen does as the video plays on, for a channel the programme on screen, behind live too. It stays until Back,
+  or until a key brings the controls up. Words a theme adds to the pause screen, as "Paused", are left out meanwhile
+  (`patches/web/0206-tvos-the-info-says-nothing-of-a-pause.patch`); `pause-screen` has `data-playing` then.
+- **Behind live, the player names what's on screen**
+  (`patches/web/0205-tvos-behind-live-the-player-names-what-is-on-screen.patch`): the top bar, the live bar's programme and
+  times, and its From the start. Upstream's name the programme on now.
 - **Back in Live TV's guide and channels** goes to the first channel, then to the header, and from there to the
   navigation (`patches/web/0194-tvos-back-in-live-tv-goes-to-the-first-channel.patch`); upstream's goes from any
   channel to the header. The guide keeps the time it's at. A Live TV a link opened is left at once, as before.
@@ -405,7 +426,7 @@ with AIOStreams' renderer instead). What the build does:
   not a held Up. The keyboard types into the field as it goes (`tvos-keyboard`).
   The keyboard's own presses come on to the app's screen as well, and OK on a key picked the first result: while
   anything is over the page, the page gets no presses (`MainViewController.isCovered`).
-- **Reload without custom CSS** (`App/Web/CustomCSS.swift`): the app menu's, as the official app's: the page is stopped
+- **Reload without custom CSS** (`Shared/CustomCSS.swift`): the app menu's, as the official app's: the page is stopped
   and started again in the running app, at the web app's `?safe` address (`MainViewController.restartPage`), for this
   visit; then it's "Reload with custom CSS". A launch that ends before its page has run 20 s with custom CSS turns it off
   for the next ones, which the first says, until it's reloaded with; leaving the app in that time doesn't count.
@@ -467,6 +488,12 @@ with AIOStreams' renderer instead). What the build does:
     that are open go on in it (`moveKeys`).
   - **Another field's keyboard:** tvOS has one keyboard, so while a playlist's name is typed over Search the search's keys
     leave it alone (`stepAside`), and they're built again after, as tvOS doesn't draw them again itself.
+  - **Themes:** with the keys on screen, the page is one column under or beside them, spaced as without a theme, whatever
+    columns a theme gives it: those go by the page's own field, which the keys stand for. Posters a theme sized by a
+    column of its own stay at the page's largest. What a theme pins, floats or shifts there
+    goes back to its place in that column, as it could lie on the keys. Under a theme the keys keep clear of what its top
+    bar draws past its box; with the bar moved to a side they go beside it, or to the screen's top with it at the bottom
+    (`barPlace`), and the remote's way there and back follows. `html[data-tvos-keys]` is `linear` or `grid` while the keys show, for a theme to go by.
   - **The field's hint** ("Hold to dictate") shows while the field is empty and makes way for what's typed (`fitField`).
   - **Focus the page moves itself:** it puts focus on its tab, or on a first result, each time what's typed goes into
     its address. While the keys have the remote the bridge undoes that.
@@ -578,6 +605,10 @@ the trailer player the app picks a track by the page's subtitle mode, again once
 its tracks; a trailer playing by itself shows none, with AVPlayer's own pick by the system's caption
 settings turned off too. Matroska, WebM and the like stay on the engine.
 
+A YouTube trailer plays its **original audio**, in a box and on the whole screen: its playlist can list dubs
+first and marks no default, so the app picks the track in the language YouTube gives as the original, else one
+named as the original, else that language in another region (`TrailerAudio.swift` in `Shared`). The Trailer log says which it picked.
+
 The app menu (hold Play/Pause) and the diagnostics have a **Trailer log**, for a trailer that doesn't
 start by itself. Its lines come from three places:
 
@@ -597,8 +628,8 @@ Addresses in these lines keep only their host, and keys and tokens (Jellyfin's `
 
 Seeking shows a picture of the keyframe at or before the position, over the seek bar and in the
 remote's scrub row, as in AIOStreams' desktop and Android apps. The app answers the page's
-`player-thumbnail` asks the way those apps do: the newest ask wins, the picture on screen isn't
-sent again, and each picture is a 384-pixel-wide JPEG sent to the page as a `data:` address (the
+`player-thumbnail` asks the way those apps do: the newest ask is made next, one it went past is still sent once
+made, the picture on screen isn't sent again, and each picture is a 384-pixel-wide JPEG sent to the page as a `data:` address (the
 newest 256 are kept).
 
 AetherEngine's `FrameExtractor` makes them (`App/Player/Thumbnails.swift`): a decoder of its own on
@@ -682,13 +713,13 @@ with `stream-open`, which the engine answers with a loopback address for the pla
   a few seconds of a remux, and torrents buffered where the desktop app played them through. Upload
   stays as the page sets it; the disk cache is the page's Keep on disk, 2 GB by default on the Apple TV,
   capped at a quarter of the free space.
-- The engine is built from the release in `pins.env` with `native/engine/patches/` applied. Since v1.2.5 it polls with no timeout
+- The engine is built from upstream's release in `pins.env`, as it is: any patch in `native/engine/patches/` would be applied. Since v1.2.5 it polls with no timeout
   while no timer is set; v1.2.4 asked kqueue for one Darwin refuses (`EINVAL`), which stopped the
   usenet engine on its first idle turn and left streams on "Reading the release", and patch `0001`,
   which capped that wait at an hour, is gone with it.
   - A crash in the engine ends its host, not the app: the wrapper says so (`engine-ended`), and the app starts
     another with its settings.
-  - `0002` reads the router's address from the routing table through `sysctl`, where the engine had
+  - Since v1.3.0, which took in patch `0002`, it reads the router's address from the routing table through `sysctl`, where it had
     none on Apple systems, so it can ask the router for a port by NAT-PMP or PCP. It matters only with
     **Incoming connections** on and no VPN; UPnP needs multicast, which a sideloaded app can't use.
 - The app menu's report has a **Torrent and usenet engine log** section: the engine's own lines, the
@@ -699,7 +730,8 @@ with `stream-open`, which the engine answers with a loopback address for the pla
 
 With the app in the top row of the home screen, the Top Shelf shows **Continue Watching** and
 **Next Up** from your Jellyfin server, by default. The page already builds this list for Android TV's Watch Next
-row (the home page's resume points and next episodes, 10 at most) and sends it as a `watch-next`
+row (the home page's resume points and next episodes, 10 at most there and all of them here, which is
+up to 24 of each) and sends it as a `watch-next`
 message whenever it changes, and an empty one on sign-out. The app saves it in an App Group
 container it shares with its Top Shelf extension (`TopShelf/`), and tells tvOS to ask the extension
 again.
@@ -762,6 +794,23 @@ again.
   builds then all had the same build number, and each now has its own. If an update fails that way,
   move the app out of the top row, update, and move it back.
 
+### Siri
+
+"Play Dune in AIOStreams", to the Siri Remote, plays a film from where it stopped, a show's next episode, or the season or
+episode asked for, or a live channel by its name or number, from tvOS 27.3 with Siri AI on. It's Apple's video schemas (`Shared/SiriPlay.swift` in the repository's
+root, which the iPhone and iPad app has too). The app looks titles up on the signed-in server itself
+(`Shared/TitleLookup.swift`), with the account the page gives it (`patches/web/0208`), kept in the keychain, and opens
+what's found as a link, as a Top Shelf title does. It looks in Continue Watching and
+Next Up first, then Upcoming and the favorites (`patches/web/0210`), and searches the server only where none has the name.
+A series' name is its first film, so
+Scream is 1996's, or the later one being watched. Where several titles fit otherwise, the app's Search opens on them: Siri's own row of
+them on tvOS 27.3 opens Apple's TV app on "bad request" instead of playing the one picked. "Play my Date Night playlist" does what the playlist's own Play does (`patches/web/0211`); where
+several have the name, the list of them opens. It's built with Xcode 27.3 or later; the app builds without it on an
+earlier one (`scripts/siri-play.sh`).
+
+"Search AIOStreams for ABC" opens the app's Search on the words, where Siri gives them to it (`SearchInAppIntent`), and Search
+takes "channel 7" for the channel of that number (`patches/web/0209`).
+
 ### Memory
 
 The page runs in WebKit's own processes beside the app's, so the app's footprint never holds the page, and the
@@ -790,12 +839,15 @@ again where it was (`MainViewController.pageProcessEnded`), and the log says it 
   the user's server: its admins don't make this app (`patches/web/0173-tvos-crash-reports-are-saved-not-sent.patch`).
   The app menu's log keeps the last crash too.
 
-### Posing as the Android TV app
+### The page's Apple TV host
 
-The web app picks its behaviour from the bridge's `platform`, and only knows `android`, `windows`,
-`macos` and `linux`. To leave the AIOStreams repo untouched, this app reports itself as the Android
-app on a TV (`platform: 'android'`, `tv: true`). That gets the TV layout, remote navigation, the
-Back behaviour and the bundled-player path. It also means:
+The web app picks its behaviour from the bridge's `platform`. This app says `tvos`, as upstream's own
+Apple TV app does, so the page uses its tvOS host (`tvos.ts`): the TV layout, remote navigation, the
+Back behaviour and AetherEngine's player settings. Until 2.0.0 it posed as the Android app on a TV
+(`platform: 'android'`), from before the page had a tvOS host. `patches/web/0200-tvos-the-page-s-tvos-host.patch`
+puts this app's own parts on the tvOS host and leaves the Android host as upstream has it: trailers that
+the app finds itself (`youtube-resolve`), the subtitle font, the crash dialog's Save, ASS lines the page
+draws (`withPageAss`), the Top Shelf's feed as it was, and the **Apple TV app** tab. It also means:
 
 - Jellyfin lists the device as **AIOStreams Apple TV** (`patches/web/0007-tvos-says-it-is-the-apple-tv-app.patch`),
   where the Android TV app is **AIOStreams Android TV**. It's the client name the server sees too
@@ -1104,7 +1156,7 @@ own, or it takes the engine's symbols.
 instead, and `AIOSTREAMS_REF=<branch, tag or commit>` picks what to fetch (by default the commit the patches are made against, `WEB_COMMIT` in the repository's `pins.env`, which the iPhone and iPad app shares). The script applies the patches in
 `patches/web/` for the build and takes them out again after it, so that repo is left as it was;
 `AIOSTREAMS_PATCHES=0` builds without them. They are described above: the TV's names,
-hidden settings, focus, scrolling and home rows (Posing as the Android TV app). A patch that no longer applies
+hidden settings, focus, scrolling and home rows (The page's Apple TV host). A patch that no longer applies
 to AIOStreams stops the build and is named, to be redone against the new code. The app menu shows the
 web app's commit and how many patches it was built with. Safari's Develop menu on a Mac can inspect
 the page.
@@ -1122,7 +1174,7 @@ the page.
 | `TopShelf`     | The Top Shelf extension: Continue Watching and Next Up                 |
 | `Shared`       | What the app and the extension both read: the saved list               |
 | `../Shared`    | In the repository's root: what this app and the iPhone and iPad app are both built with (the subtitle index, first choice, picks and sync lines, picture subtitles' place, AVPlayer's captions, ASS handed to the page, live stream and catch-up addresses, playback health, YouTube trailers, licence texts) |
-| `../native/engine` | In the repository's root, for both apps: AIOStreams' torrent and usenet engine (its `host` crate at the release in `pins.env`, with `native/engine/patches/` applied) behind C functions, in Rust |
+| `../native/engine` | In the repository's root, for both apps: AIOStreams' torrent and usenet engine (its `host` crate at the release in `pins.env`) behind C functions, in Rust |
 | `Packages`     | `AetherHost`: AetherEngine at a pinned commit, for the app to link; `AIOEngine`: the engine's build and its Swift side |
 | `scripts`      | Building the web app into `WebBuild` and the engine into `Packages/AIOEngine` (both git-ignored); adding a release to the sideloading source |
 | `altstore`     | The AltStore-format sideloading source and its icon |

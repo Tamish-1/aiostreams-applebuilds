@@ -40,14 +40,20 @@ if ! command -v rustup >/dev/null 2>&1; then
   exit 1
 fi
 
-# The engine at pins.env's release with native/engine/patches applied (Cargo.toml takes host from here). The
-# commit is checked, so a tag moved upstream fails the build. A checkout already at this commit with these
+# The engine at pins.env's release (Cargo.toml takes host from here), with native/engine/patches applied where
+# there are any: none now, as upstream's v1.3.0 has the one there was. The commit is checked, so a tag moved upstream fails the build. A checkout already at this commit with these
 # patches is kept: Cargo rebuilds a path crate whose files are newer, so a fresh one each build would rebuild
 # the whole engine.
 engine_tag="$(sed -n 's/^ENGINE_TAG=//p' "$here/pins.env")"
 engine_commit="$(sed -n 's/^ENGINE_COMMIT=//p' "$here/pins.env")"
 vendor="$crate/vendor/engine"
-stamp="$engine_commit $(cat "$crate"/patches/*.patch 2>/dev/null | git hash-object --stdin)"
+patches=()
+for patch in "$crate"/patches/*.patch; do
+  if [ -e "$patch" ]; then patches+=("$patch"); fi
+done
+# The ${patches[@]+...} form is for macOS's own bash 3.2, where an empty array counts as unset. With no patches
+# cat reads the /dev/null.
+stamp="$engine_commit $(cat ${patches[@]+"${patches[@]}"} /dev/null | git hash-object --stdin)"
 if [ "$(cat "$vendor/.aio-checkout" 2>/dev/null)" != "$stamp" ]; then
   rm -rf "$vendor"
   git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$engine_tag" \
@@ -57,14 +63,13 @@ if [ "$(cat "$vendor/.aio-checkout" 2>/dev/null)" != "$stamp" ]; then
     echo "The engine's $engine_tag is $got, not $engine_commit" >&2
     exit 1
   fi
-  for patch in "$crate"/patches/*.patch; do
-    [ -e "$patch" ] || continue
+  for patch in ${patches[@]+"${patches[@]}"}; do
     git -C "$vendor" apply --whitespace=nowarn "$patch"
     echo "Applied $(basename "$patch")"
   done
   echo "$stamp" > "$vendor/.aio-checkout"
 else
-  echo "The engine's checkout is already $engine_tag with these patches"
+  echo "The engine's checkout is already $engine_tag with ${#patches[@]} patches"
 fi
 
 cd "$crate"
@@ -92,4 +97,4 @@ done
 rm -rf "$out"
 mkdir -p "$(dirname "$out")"
 xcodebuild -create-xcframework "${libraries[@]}" -output "$out"
-echo "Built $1's $(basename "$out") with engine $engine_tag and $(ls "$crate"/patches/*.patch 2>/dev/null | wc -l | tr -d ' ') patches for ${targets[*]}"
+echo "Built $1's $(basename "$out") with engine $engine_tag and ${#patches[@]} patches for ${targets[*]}"

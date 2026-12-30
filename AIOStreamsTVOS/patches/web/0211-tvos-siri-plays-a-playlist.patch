@@ -1,0 +1,157 @@
+diff --git a/packages/web/src/features/remote/remote-target.tsx b/packages/web/src/features/remote/remote-target.tsx
+index 3bfa2db..a0cf21b 100644
+--- a/packages/web/src/features/remote/remote-target.tsx
++++ b/packages/web/src/features/remote/remote-target.tsx
+@@ -1,10 +1,13 @@
+ import React from 'react';
+ import { t } from '@lingui/core/macro';
+ import { toast } from '@/lib/toast';
++import { openPlaylists } from '@/features/playlists/playlists';
++import { ticksToMs } from '@/lib/format';
+ import type { MediaKey } from '@/lib/hosts/shell/bridge';
+ import { itemPath, navigate, to } from '@/lib/paths';
+ import type { PlayerController } from '@/lib/playback/controller';
+ import { useFetchItem } from '@/lib/jellyfin/queries';
++import { usePlaylistStart } from '@/lib/playlists';
+ import {
+   holdTracks,
+   takeTracks,
+@@ -43,11 +46,47 @@ export function useOpenRemote(opts: { replace?: boolean } = {}) {
+   };
+ }
+ 
++/** Plays a playlist as its Play does, or opens the list of them (AIOStreamsTVOS). */
++function useOpenPlaylist(opts: { replace?: boolean } = {}) {
++  const picker = useVersionPicker();
++  const startOf = usePlaylistStart();
++  // Over the pages, not a video.
++  const show = (id?: string) => {
++    if (opts.replace) navigate(to.home);
++    openPlaylists(id);
++  };
++  return ({
++    playlistId: id,
++    shuffle,
++  }: Extract<RemoteCommand, { kind: 'playlist' }>) => {
++    if (!id) return show();
++    startOf(id, shuffle).then(
++      (item) => {
++        // An empty one says so itself.
++        if (!item) return show(id);
++        picker.play(item, {
++          startMs: item.UserData?.Played
++            ? 0
++            : ticksToMs(item.UserData?.PlaybackPositionTicks),
++          playlist: id,
++          replace: opts.replace,
++        });
++      },
++      () => toast.error(t`Could not load this playlist.`)
++    );
++  };
++}
++
+ /** Takes what other devices and links open while no player is up. */
+ export function RemoteTarget() {
+   const { client } = useSession();
+   const open = useOpenRemote();
++  const openPlaylist = useOpenPlaylist();
+   useRemoteHandler((command) => {
++    if (command.kind === 'playlist') {
++      openPlaylist(command);
++      return true;
++    }
+     if (command.kind !== 'show' && command.kind !== 'play') return false;
+     open(command);
+     return true;
+@@ -68,6 +107,7 @@ export function useRemotePlayer(
+   queue?: (itemIds: string[], soon: boolean) => void
+ ) {
+   const open = useOpenRemote({ replace: true });
++  const openPlaylist = useOpenPlaylist({ replace: true });
+   const setTrack = useLatest((kind: TrackKind, index: number) => {
+     const tracks =
+       kind === 'audio' ? player.audioTracks : player.subtitleTracks;
+@@ -80,6 +120,7 @@ export function useRemotePlayer(
+     else if (command.kind === 'track')
+       setTrack.current(command.type, command.index);
+     else if (command.kind === 'play') open(command);
++    else if (command.kind === 'playlist') openPlaylist(command);
+     else if (command.kind === 'queue') queue?.(command.itemIds, command.soon);
+     return true;
+   });
+diff --git a/packages/web/src/lib/app-links.ts b/packages/web/src/lib/app-links.ts
+index c076478..5101480 100644
+--- a/packages/web/src/lib/app-links.ts
++++ b/packages/web/src/lib/app-links.ts
+@@ -79,6 +79,12 @@ export function parseAppLink(raw: string): AppLink | null {
+         sourceId: plainId(param(query, 'version')) ?? undefined,
+       });
+     }
++    case 'playlist':
++      return remote({
++        kind: 'playlist',
++        playlistId: id ?? undefined,
++        shuffle: param(query, 'shuffle') === '1',
++      });
+     case 'search':
+       return { kind: 'route', path: to.search(param(query, 'q') ?? undefined) };
+     // The Apple TV app's test video, a bare link played in the player.
+diff --git a/packages/web/src/lib/playlists.ts b/packages/web/src/lib/playlists.ts
+index 9006596..9e12ca4 100644
+--- a/packages/web/src/lib/playlists.ts
++++ b/packages/web/src/lib/playlists.ts
+@@ -251,6 +251,31 @@ export function usePlaylistEdits() {
+   }, [client, user.Id, queryClient, all, entries]);
+ }
+ 
++/** What a playlist's Play starts, read anew; `shuffle` shuffles it first (AIOStreamsTVOS). */
++export function usePlaylistStart() {
++  const { user } = useSession();
++  const queryClient = useQueryClient();
++  const { entries } = usePlaylistOptions();
++  return async (
++    playlist: string,
++    shuffle: boolean
++  ): Promise<BaseItemDto | undefined> => {
++    const orders = playOrders(user.Id!);
++    if (shuffle) {
++      const { repeat } = orders.get(bare(playlist)) ?? {};
++      orders.set(bare(playlist), { seed: newSeed(), repeat });
++      orderListeners.forEach((listener) => listener());
++    }
++    const list = inPlayOrder(
++      await queryClient.fetchQuery({ ...entries(playlist), staleTime: 0 }),
++      orders.get(bare(playlist))?.seed
++    );
++    return (
++      list.find((e) => playsOn(e) && !e.UserData?.Played) ?? list.find(playable)
++    );
++  };
++}
++
+ /**
+  * What plays after an item: the rest of the playlist it plays from, else
+  * its show's next episodes.
+diff --git a/packages/web/src/lib/remote/commands.ts b/packages/web/src/lib/remote/commands.ts
+index 40e0644..54870e6 100644
+--- a/packages/web/src/lib/remote/commands.ts
++++ b/packages/web/src/lib/remote/commands.ts
+@@ -15,6 +15,8 @@ export type RemoteCommand =
+       audio?: number;
+       subtitle?: number;
+     }
++  /** A playlist from its start, or the list of them, as Siri asks for one (AIOStreamsTVOS). */
++  | { kind: 'playlist'; playlistId?: string; shuffle: boolean }
+   /** Adds to what plays next: right after what plays now, or at the end. */
+   | { kind: 'queue'; itemIds: string[]; soon: boolean }
+   | { kind: 'key'; key: MediaKey }
+@@ -129,7 +131,7 @@ export function sendRemote(command: RemoteCommand): void {
+ 
+ /** Keeps a show or play until pages open on `server`, or on any when none is named. */
+ export function holdRemote(command: RemoteCommand, server?: string): void {
+-  if (command.kind === 'show' || command.kind === 'play')
++  if (['show', 'play', 'playlist'].includes(command.kind))
+     waiting = { command, server };
+ }
+ 

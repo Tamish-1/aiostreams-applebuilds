@@ -13,6 +13,30 @@
 "Keep waiting" = "Terus menunggu";
 "Reset" = "Tetapkan semula";
 
+/* The app icon's shortcuts (IconShortcuts), and custom CSS turned off after a crash. */
+"Search" = "Cari";
+"Favorites" = "Kegemaran";
+"Downloads" = "Muat turun";
+"Reload without custom CSS" = "Muat semula tanpa CSS tersuai";
+"Reload with custom CSS" = "Muat semula dengan CSS tersuai";
+"Custom CSS is off" = "CSS tersuai dimatikan";
+"AIOStreams closed last time as it was starting, so custom CSS, if you have any, is off for now. Fix or clear it in Settings, then hold the app's icon and choose Reload with custom CSS." = "AIOStreams tertutup semasa bermula kali terakhir, jadi CSS tersuai, jika ada, dimatikan buat masa ini. Betulkan atau kosongkannya dalam Tetapan, kemudian tahan ikon apl dan pilih “Muat semula dengan CSS tersuai”.";
+
+/* The app's actions in Siri, Spotlight and the Shortcuts app (AppActions). */
+"Continue Watching" = "Teruskan Menonton";
+"Live TV" = "TV Langsung";
+"Playlists" = "Senarai main";
+"Calendar" = "Kalendar";
+"Activity" = "Aktiviti";
+"Search for" = "Cari";
+"Search for ${term}" = "Cari ${term}";
+"What do you want to search for?" = "Apa yang anda mahu cari?";
+"There's nothing to continue watching." = "Tiada apa-apa untuk diteruskan.";
+"Open AIOStreams and sign in first." = "Buka AIOStreams dan log masuk dahulu.";
+"Plays the last film or show you were watching, from where you stopped." = "Memainkan filem atau rancangan terakhir yang anda tonton, dari tempat anda berhenti.";
+"Searches for a film, a show or a person." = "Mencari filem, rancangan atau orang.";
+"Starts the app's page again with every theme off, for this visit." = "Memulakan semula halaman apl tanpa sebarang tema, untuk lawatan ini.";
+
 /* Downloads: the notification when they finish, and iOS's progress card while they run (DownloadStatus). */
 "Downloaded" = "Dimuat turun";
 "%lld downloads finished" = "%lld muat turun selesai";

@@ -130,6 +130,8 @@ final class PlayerChannel {
     private var loadedTitle: String?
     /// The last video's report as it stopped, ended or failed, until the app quits.
     private var lastVideo: [String]?
+    /// A YouTube trailer's original audio, picked as its item comes.
+    private let trailerAudio = TrailerAudio()
     /// AVPlayer's own subtitle lines, read for the overlay.
     private lazy var captions = NativeCaptions { [weak self] cues in
         // Not over an added subtitle's, which the engine lists: AVPlayer has no lines of its own then. Nor once
@@ -139,8 +141,20 @@ final class PlayerChannel {
         self.overlay.setCues(cues)
     }
     private var thumbnailBusy = false
-    /// The newest picture asked for and not made yet, by the second, and the one showing then.
-    private var wantedThumbnail: (url: String, second: Int, showingMs: Double?)?
+    /// A picture asked for, by the second, the one showing then, when it was asked, and the tries that gave none.
+    private typealias ThumbnailAsk = (url: String, second: Int, showingMs: Double?, at: CFTimeInterval, tries: Int)
+    /// The newest one not made yet.
+    private var wantedThumbnail: ThumbnailAsk?
+    /// Whether this video has given a picture yet, the tries that gave none before it did and when the first was, and
+    /// if it was found to have none (`retryThumbnail`).
+    private var madeThumbnail = false
+    private var thumbnailMisses = 0
+    private var firstThumbnailMiss: CFTimeInterval?
+    private var hasNoThumbnails = false
+    /// Tries the newest again (`retryThumbnail`).
+    private var thumbnailRetry: DispatchWorkItem?
+    /// The second last asked for, answered or not.
+    private var newestThumbnail: Int?
     /// Closes the pictures' own reader once none is asked for (`keepFramesOpen`).
     private var framesIdle: DispatchWorkItem?
 
@@ -270,10 +284,13 @@ final class PlayerChannel {
     private var attemptReached: Double = 0
     /// A catch-up read straight through: a minute ahead (`LoadOptions.forwardBufferSegments`), as on the Apple TV.
     private static let catchUpWindowSegments = 15
-    /// Any other video: three minutes ahead, in 4 s segments, on disk. The engine's own default is about 40 s,
-    /// a few hundred MB of a remux, which one slow stretch of the source uses up. Three minutes of an
-    /// 80 Mbit/s remux is about 1.8 GB, inside the engine's 2 GiB cap and its quarter of the free space.
-    private static let windowSegments = 45
+    /// Any other video on Wi-Fi: ten minutes ahead, in 4 s segments, on disk, as on the Apple TV. The engine's own is
+    /// about 40 s, a few hundred MB of a remux, which one slow stretch of the source uses up.
+    private static let windowSegments = 150
+    /// Room for those ten minutes, about 6 GB of an 80 Mbit/s remux, which the engine's own 2 GiB hasn't, and never more
+    /// than its quarter of the free space. Bounded, unlike the Apple TV's: the engine keeps what's been watched too,
+    /// for seeking back, as long as there is room, and a phone has better uses for a quarter of its space.
+    private static let windowBytes = 8 << 30
     /// Tries at one place the panel answered with an error status before the minute is skipped.
     private static let catchUpStatusTries = 2
     /// Tries at one place the panel refused (401, 403, a metered 429) before the failure goes to the page: a
@@ -420,7 +437,8 @@ final class PlayerChannel {
                 if buffering, self.hasMedia, self.engine.hasFirstFrameReadyForDisplay, !self.engine.isSeeking,
                    self.engine.state == .playing || self.engine.state == .paused {
                     self.health.stalled(position: self.engine.currentTime + self.archiveOffset,
-                                        softwareRoute: self.engine.videoRoute == .software, producerSlow: false,
+                                        softwareRoute: self.engine.videoRoute == .software,
+                                        producerSlow: VideoEngineLog.producerSlow(since: self.health.startedAt),
                                         objectAudio: self.engine.liveTelemetry?.objectAudio != nil)
                 }
             }
@@ -477,7 +495,11 @@ final class PlayerChannel {
         // Only there: elsewhere AVPlayer's rendering is what Picture in Picture shows.
         Publishers.CombineLatest(engine.$currentAVPlayerItem, engine.$videoRoute)
             .receive(on: RunLoop.main)
-            .sink { [weak self] _, _ in self?.attachCaptions() }
+            .sink { [weak self] _, _ in
+                guard let self else { return }
+                self.attachCaptions()
+                self.trailerAudio.follow(self.engine.currentAVPlayerItem, address: self.lastLoad?["url"] as? String)
+            }
             .store(in: &bag)
         // A reopened load's picks reach the page once they're put back (`restorePicks`).
         engine.$activeAudioTrackIndex.removeDuplicates()
@@ -1603,8 +1625,7 @@ final class PlayerChannel {
     /// opens. One in Matroska, WebM or the like stays on the engine.
     private static func playsOnAVPlayer(_ url: URL) -> Bool {
         guard url.scheme?.lowercased().hasPrefix("http") == true else { return false }
-        let host = url.host?.lowercased() ?? ""
-        return host == "googlevideo.com" || host.hasSuffix(".googlevideo.com")
+        return YouTube.serves(url)
             || ["m3u8", "m3u", "mp4", "m4v", "mov"].contains(url.pathExtension.lowercased())
     }
 
@@ -1655,9 +1676,17 @@ final class PlayerChannel {
                 }
             }
         }
-        // Three minutes ahead on disk for a video, read by the native route's segment cache and the software
-        // player's packet cache alike. Live can't be read ahead of the broadcast, so it keeps the engine's window.
-        if !options.isLive { options.forwardBufferSegments = Self.windowSegments }
+        // Ten minutes ahead on disk for a video, read by the native route's segment cache and the software player's
+        // packet cache alike. Not in Low Data Mode, nor on mobile data or a hotspot with the page's Mobile data saver on,
+        // where a video left early has all of it paid for: those keep the engine's own 40 s, about the least that plays
+        // through. Nor for a downloaded file, which is here already, or live, which can't be read ahead of the broadcast.
+        // The engine sizes it as a video loads, so one started on Wi-Fi keeps its ten minutes as the phone leaves it.
+        if !options.isLive, !url.isFileURL {
+            if !DownloadQueue.shared.sparesData {
+                options.forwardBufferSegments = Self.windowSegments
+                options.sessionCacheByteBudget = Self.windowBytes
+            }
+        }
         if sequential {
             options.sequentialOrigin = true
             // A catch-up read straight through keeps a minute ahead: the engine reports a break as the read fails,
@@ -1668,6 +1697,11 @@ final class PlayerChannel {
             if archive != nil { options.forwardBufferSegments = Self.catchUpWindowSegments }
             // What this address sends: a catch-up's minutes from where it starts, else the page's length.
             options.declaredDurationSeconds = (archive?.length ?? length).map { max($0 - archiveOffset, 1) }
+        }
+        if !options.isLive, !url.isFileURL {
+            let seconds = options.forwardBufferSegments.map { $0 * 4 }
+            AppLog.info("player", "reads \(seconds.map { "\($0) s" } ?? "the engine's own 40 s") ahead, "
+                + (DownloadQueue.shared.sparesData ? "sparing data" : "not sparing data"))
         }
         let trailer = JSON.flag(message["trailer"]) == true
         let fromEngine = EngineHost.shared.serves(page)
@@ -1811,6 +1845,11 @@ final class PlayerChannel {
         if !reopen {
             thumbnails.clear()
             wantedThumbnail = nil
+            newestThumbnail = nil
+            madeThumbnail = false
+            thumbnailMisses = 0
+            firstThumbnailMiss = nil
+            hasNoThumbnails = false
         }
         clearLiveRange()
         readBegan = ProcessInfo.processInfo.systemUptime
@@ -2083,6 +2122,7 @@ final class PlayerChannel {
         framesAllowed = false
         framesIdle?.cancel()
         framesIdle = nil
+        thumbnailRetry?.cancel()
         if let old { Task { await old.shutdown() } }
     }
 
@@ -2293,13 +2333,18 @@ final class PlayerChannel {
         }
         // By the second, so the scrub row's neighbours and repeats come from what was made before.
         let second = Int(max(positionMs, 0) / 1000), showing = JSON.number(message["showingMs"])
+        newestThumbnail = second
+        // Asked for again within the second, it'd be made and sent twice.
+        thumbnailRetry?.cancel()
         keepFramesOpen()
         if let made = thumbnails.get("\(second)") {
             wantedThumbnail = nil
             if showing != Double(second) * 1000 { sendThumbnail(url, second, made) }
             return
         }
-        wantedThumbnail = (url, second, showing)
+        // The page then asks for no more, and lists the chapters without.
+        if hasNoThumbnails { return send(["type": "player-thumbnail", "url": url, "src": NSNull()]) }
+        wantedThumbnail = (url, second, showing, CACurrentMediaTime(), 0)
         pumpThumbnails()
     }
 
@@ -2339,6 +2384,9 @@ final class PlayerChannel {
             // the address now playing starts isn't in what it holds: no picture, rather than its start's.
             let seconds = Double(wanted.second) - self.archiveOffset
             var image: CGImage?
+            // The reader stood back for playback rather than failing.
+            var yielded = false
+            let began = CACurrentMediaTime()
             if self.engine.isLive {
                 // From the channel's rewind window, on the software player too.
                 image = await self.engine.liveScrubThumbnail(atSessionSeconds: Double(wanted.second), maxWidth: 320)
@@ -2348,7 +2396,11 @@ final class PlayerChannel {
             // Not held yet: from the source itself, over a reader of its own.
             if image == nil, current == self.generation, self.framesAllowed {
                 if self.frames == nil { self.frames = self.engine.makeFrameExtractor() }
-                image = await self.frames?.thumbnail(at: max(seconds, 0), maxWidth: 320)
+                switch await self.frames?.thumbnailOutcome(at: max(seconds, 0), maxWidth: 320) {
+                case .image(let made): image = made
+                case .yielded: yielded = true
+                case .unavailable, nil: break
+                }
             }
             // Off the main thread, where each held up the finger's scrub.
             var jpeg: Data?
@@ -2360,13 +2412,62 @@ final class PlayerChannel {
             self.thumbnailBusy = false
             if current == self.generation, let jpeg {
                 self.thumbnails.put("\(wanted.second)", jpeg)
-                // One a newer ask went past is kept for when the row comes back to it.
-                if self.wantedThumbnail == nil, wanted.showingMs != Double(wanted.second) * 1000 {
+                self.madeThumbnail = true
+                // Sent though a newer ask went past it, as on the Apple TV: the page asks for the next chapter's after
+                // 5 s and still takes this one, else slow pictures all wait until it has been through the list. Not
+                // past 14 s: the page forgets an ask after 15 and would give this to another chapter. Asked for
+                // again while it was made, this answers both, as a second answer would go astray too.
+                if self.wantedThumbnail?.second == wanted.second { self.wantedThumbnail = nil }
+                // The seek bar's (`showingMs`) goes only while it's the newest: over a kept one sent since, it'd stay.
+                let sends = self.newestThumbnail == wanted.second
+                    || wanted.showingMs == nil && CACurrentMediaTime() - wanted.at < 14
+                if sends, wanted.showingMs != Double(wanted.second) * 1000 {
                     self.sendThumbnail(wanted.url, wanted.second, jpeg)
                 }
+            } else if current == self.generation {
+                self.retryThumbnail(wanted, yielded: yielded, timedOut: CACurrentMediaTime() - began >= 5)
             }
             self.pumpThumbnails()
         }
+    }
+
+    /**
+     * No picture, which is mostly for now: the reader stands back while playback is short of data, and an open can
+     * fail on the network. The newest is tried again a second later, up to 5 times, as on the Apple TV; standing back
+     * doesn't count, and goes on until the reader closes unasked (`keepFramesOpen`). Where only what the player holds
+     * gives any, once, as its buffer may be about to reach the place. Not live, which has none outside what it keeps.
+     *
+     * A video that has given none in 10 tries over 30 s has none, and the page is told so, as on the Apple TV: a
+     * server that refuses a second connection isn't asked on and on. One that ran out of time (the engine stops a
+     * picture's reading after 8 s) doesn't count: it says the link is busy, as a remux filling its buffer keeps it.
+     */
+    private func retryThumbnail(_ ask: ThumbnailAsk, yielded: Bool, timedOut: Bool) {
+        var ask = ask
+        if !yielded {
+            ask.tries += 1
+            if framesAllowed, !madeThumbnail, !timedOut {
+                let now = CACurrentMediaTime(), first = firstThumbnailMiss ?? now
+                firstThumbnailMiss = first
+                thumbnailMisses += 1
+                if thumbnailMisses >= 10, now - first >= 30 {
+                    AppLog.info("thumbnails", "the file gave none")
+                    hasNoThumbnails = true
+                    wantedThumbnail = nil
+                    return send(["type": "player-thumbnail", "url": ask.url, "src": NSNull()])
+                }
+            }
+        }
+        guard wantedThumbnail == nil, !engine.isLive, ask.tries < (framesAllowed ? 5 : 2) else { return }
+        thumbnailRetry?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.wantedThumbnail == nil, self.frames != nil || !self.framesAllowed else { return }
+                self.wantedThumbnail = ask
+                self.pumpThumbnails()
+            }
+        }
+        thumbnailRetry = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: item)
     }
 
     /// What plays, or with nothing playing, the last video as it stopped.

@@ -134,6 +134,7 @@ final class DownloadQueue: NSObject {
     private var expensive = false
     /// The network is mobile data or a hotspot, not just Wi-Fi in Low Data Mode: a held download waits for Wi-Fi.
     private var metered = false
+    private var lowData = false
     private var restored = false
     /// The first network report has come: until then nothing starts, as a Wi-Fi-only download started on
     /// mobile data before it would sit at 0 B.
@@ -201,7 +202,11 @@ final class DownloadQueue: NSObject {
             let names = kinds.map { "\($0)" }.joined(separator: ", ")
             AppLog.info("downloads", "network: \(path.status), interfaces [\(names)], expensive \(path.isExpensive), "
                 + "Low Data Mode \(path.isConstrained); Only on Wi-Fi holds downloads: \(costly)")
-            Task { @MainActor in self?.networkChanged(expensive: costly, metered: metered) }
+            let low = path.isConstrained
+            Task { @MainActor in
+                self?.lowData = low
+                self?.networkChanged(expensive: costly, metered: metered)
+            }
         }
         monitor.start(queue: DispatchQueue(label: "downloads.network"))
         // Transfers a previous launch started may still be running in the background.
@@ -378,6 +383,16 @@ final class DownloadQueue: NSObject {
     private func mayUseCellular(_ id: String) -> Bool {
         !saved.wifiOnly || saved.cellular.contains(id)
     }
+
+    /// The page's Mobile data saver (Settings > Player), on until turned off, and kept for the next launch.
+    var dataSaver: Bool {
+        get { UserDefaults.standard.object(forKey: "data.saver") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "data.saver") }
+    }
+
+    /// The player reads less ahead: in Low Data Mode always, and on mobile data or a hotspot, or where the network isn't
+    /// known yet, with the saver on.
+    var sparesData: Bool { lowData || (dataSaver && (metered || !networkKnown)) }
 
     private func networkChanged(expensive costly: Bool, metered: Bool) {
         let first = !networkKnown

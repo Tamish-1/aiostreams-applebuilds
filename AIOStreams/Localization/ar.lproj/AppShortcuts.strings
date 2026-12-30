@@ -1,0 +1,25 @@
+/* What Siri takes for the app's actions (AppActions). Each has to have the app's name in it. */
+
+"Continue watching in ${applicationName}" = "تابع المشاهدة في ${applicationName}";
+"Resume ${applicationName}" = "استأنف ${applicationName}";
+"Search ${applicationName}" = "ابحث ${applicationName}";
+"Search in ${applicationName}" = "ابحث في ${applicationName}";
+"Open Live TV in ${applicationName}" = "افتح البث المباشر في ${applicationName}";
+"Show Live TV in ${applicationName}" = "أظهر البث المباشر في ${applicationName}";
+"Go to Live TV in ${applicationName}" = "انتقل إلى البث المباشر في ${applicationName}";
+"Open favorites in ${applicationName}" = "افتح المفضلة في ${applicationName}";
+"Show favorites in ${applicationName}" = "أظهر المفضلة في ${applicationName}";
+"Go to favorites in ${applicationName}" = "انتقل إلى المفضلة في ${applicationName}";
+"Open downloads in ${applicationName}" = "افتح التنزيلات في ${applicationName}";
+"Show downloads in ${applicationName}" = "أظهر التنزيلات في ${applicationName}";
+"Go to downloads in ${applicationName}" = "انتقل إلى التنزيلات في ${applicationName}";
+"Open playlists in ${applicationName}" = "افتح قوائم التشغيل في ${applicationName}";
+"Show playlists in ${applicationName}" = "أظهر قوائم التشغيل في ${applicationName}";
+"Go to playlists in ${applicationName}" = "انتقل إلى قوائم التشغيل في ${applicationName}";
+"Open calendar in ${applicationName}" = "افتح التقويم في ${applicationName}";
+"Show calendar in ${applicationName}" = "أظهر التقويم في ${applicationName}";
+"Go to calendar in ${applicationName}" = "انتقل إلى التقويم في ${applicationName}";
+"Open activity in ${applicationName}" = "افتح النشاط في ${applicationName}";
+"Show activity in ${applicationName}" = "أظهر النشاط في ${applicationName}";
+"Go to activity in ${applicationName}" = "انتقل إلى النشاط في ${applicationName}";
+"Reload ${applicationName} without custom CSS" = "أعد تحميل ${applicationName} بدون CSS مخصص";

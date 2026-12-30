@@ -56,6 +56,8 @@ fi
 # The renderer the page is drawn with (pins.env).
 scripts/fetch-renderer.sh
 sed "s#path: Packages/AetherEngineFeatures#path: Packages/$engine#" project.yml > project.gen.yml
+siri_play=$(scripts/siri-play.sh spec project.gen.yml iphoneos)
+echo "Siri's play action: $siri_play"
 xcodegen generate --spec project.gen.yml
 rm -f project.gen.yml
 derived="$here/build/DerivedData"
@@ -84,6 +86,9 @@ build() {
     echo "$scheme.app says $short ($number), expected $APP_VERSION ($BUILD_NUMBER)" >&2
     exit 1
   fi
+  # Siri and the Shortcuts app know the app's actions by this, which a build can leave out without an error.
+  [ -d "$app/Metadata.appintents" ] || { echo "$scheme.app has no Metadata.appintents" >&2; exit 1; }
+  if [ "$siri_play" = on ]; then scripts/siri-play.sh check "$app"; fi
   local staging="$here/build/ipa-$scheme"
   rm -rf "$staging" "$here/build/$ipa"
   mkdir -p "$staging/Payload"

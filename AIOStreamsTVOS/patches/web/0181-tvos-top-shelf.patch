@@ -93,7 +93,7 @@ index b9b3c3f..cb938a3 100644
                      <GlideLayers name="page">
                        <PageStack className={page} covered={playing} />
 diff --git a/packages/web/src/components/shell/watch-next.tsx b/packages/web/src/components/shell/watch-next.tsx
-index 2c44836..560bdd0 100644
+index 2c44836..55bf9a1 100644
 --- a/packages/web/src/components/shell/watch-next.tsx
 +++ b/packages/web/src/components/shell/watch-next.tsx
 @@ -1,9 +1,17 @@
@@ -153,7 +153,17 @@ index 2c44836..560bdd0 100644
    const { watchNext } = currentHost();
    const next = React.useMemo((): WatchNext | null => {
      if (!resume.data || !nextUp.data || !watchNext) return null;
-@@ -41,15 +73,39 @@ export function WatchNextSync() {
+@@ -33,7 +65,8 @@ export function WatchNextSync() {
+       : [t`Continue watching`];
+     const second = new Set(apart ? nextUp.data.Items : []);
+     const rowOf = (item: BaseItemDto) => (second.has(item) ? 1 : 0);
+-    const room = rows.map(() => MAX_IN_ROW);
++    // The Apple TV app's Top Shelf shows all the home page has of them (AIOStreamsTVOS).
++    const room = rows.map(() => (appleTv() ? Infinity : MAX_IN_ROW));
+     const items = mergeRows(resume.data.Items, nextUp.data.Items)
+       .filter((item) => room[rowOf(item)]-- > 0)
+       .map((item): WatchNextItem => {
+@@ -41,15 +74,39 @@ export function WatchNextSync() {
          const positionMs = ticksToMs(item.UserData?.PlaybackPositionTicks);
          const playedAt = upNextAt(item);
          const maxWidth = watchNext.imageWidth;
@@ -195,7 +205,7 @@ index 2c44836..560bdd0 100644
            positionMs,
            durationMs: ticksToMs(item.RunTimeTicks) || undefined,
            playedAt: playedAt || undefined,
-@@ -58,13 +114,50 @@ export function WatchNextSync() {
+@@ -58,13 +115,50 @@ export function WatchNextSync() {
            row: rowOf(item),
          };
        });

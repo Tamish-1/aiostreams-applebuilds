@@ -1,0 +1,208 @@
+diff --git a/packages/web/src/features/player/controls.tsx b/packages/web/src/features/player/controls.tsx
+index ac4b0fe..e22b89f 100644
+--- a/packages/web/src/features/player/controls.tsx
++++ b/packages/web/src/features/player/controls.tsx
+@@ -550,6 +550,8 @@ export function PlayerControls({
+       bottomBar={bottomBar}
+       player={player}
+       item={item}
++      heldAt={live ? behind.heldAt : undefined}
++      airing={channel?.programme}
+       paused={state.paused}
+       waiting={state.waiting && !state.error}
+       onPointerType={(type) => setTouch(!tv && type === 'touch')}
+@@ -891,6 +893,8 @@ function ControlsLayer({
+   bottomBar,
+   player,
+   item,
++  heldAt,
++  airing,
+   paused,
+   waiting,
+   onPointerType,
+@@ -907,6 +911,9 @@ function ControlsLayer({
+   bottomBar: React.RefObject<HTMLDivElement | null>;
+   player: PlayerController;
+   item: BaseItemDto;
++  /** A channel's: when the picture a pause holds was live, and what's on now (AIOStreamsTVOS). */
++  heldAt?: number;
++  airing?: BaseItemDto;
+   paused: boolean;
+   waiting: boolean;
+   onPointerType(type: string): void;
+@@ -953,7 +960,14 @@ function ControlsLayer({
+         }}
+       >
+         {under}
+-        {paused && <PauseScreen item={item} shown={pauseScreen} />}
++        {paused && (
++          <PauseScreen
++            item={item}
++            heldAt={heldAt}
++            airing={airing}
++            shown={pauseScreen}
++          />
++        )}
+         {children}
+       </div>
+     </ControlsShown.Provider>
+diff --git a/packages/web/src/features/player/live.tsx b/packages/web/src/features/player/live.tsx
+index afa41a5..e80e0f6 100644
+--- a/packages/web/src/features/player/live.tsx
++++ b/packages/web/src/features/player/live.tsx
+@@ -104,6 +104,30 @@ export function useLiveChannel(
+   };
+ }
+ 
++const HALF_HOUR_MS = 30 * 60_000;
++
++/**
++ * The programme a paused channel was showing at `at`, which the guide from now on may no longer
++ * hold (AIOStreamsTVOS).
++ */
++export function useProgrammeAt(
++  channel: BaseItemDto,
++  at: number | undefined,
++  airing: BaseItemDto | undefined
++): BaseItemDto | undefined {
++  const from = Math.floor((at ?? 0) / HALF_HOUR_MS) * HALF_HOUR_MS;
++  const schedules = useSchedules([[channel.Id!]], {
++    from,
++    to: from + HALF_HOUR_MS,
++    enabled: at !== undefined,
++  });
++  if (at === undefined) return undefined;
++  return (
++    airingAt(schedules.get(channel.Id!) ?? [], at) ??
++    (airing && airingAt([airing], at))
++  );
++}
++
+ /** How far a pause left a live source behind its edge, by the clock. */
+ export function useBehindLive(player: PlayerController) {
+   const { paused, reconnecting } = player.state;
+@@ -140,12 +164,21 @@ export function useBehindLive(player: PlayerController) {
+     join();
+     player.goLive?.();
+   };
++  // When the picture a pause holds was live (AIOStreamsTVOS). Taken as the pause starts, as the window's end may not be
++  // told while it lasts; a seek inside the window moves it.
++  const windowed = !!range;
++  const base = React.useMemo(
++    () => (paused ? Date.now() - (range ? range.endMs : behindMs) : 0),
++    // eslint-disable-next-line react-hooks/exhaustive-deps -- as the pause starts
++    [paused, windowed]
++  );
++  const heldAt = paused ? base + (windowed ? atSecond * 1000 : 0) : undefined;
+   if (range) {
+     const ms = Math.max(0, range.endMs - atSecond * 1000);
+-    return { behindMs: ms, behind: ms >= WINDOW_BEHIND_MS, goLive };
++    return { behindMs: ms, behind: ms >= WINDOW_BEHIND_MS, goLive, heldAt };
+   }
+   const ms = behindMs + (pausedAt === null ? 0 : Math.max(0, now - pausedAt));
+-  return { behindMs: ms, behind: ms >= 1000, goLive };
++  return { behindMs: ms, behind: ms >= 1000, goLive, heldAt };
+ }
+ 
+ /**
+diff --git a/packages/web/src/features/player/pause-screen.tsx b/packages/web/src/features/player/pause-screen.tsx
+index 90597b0..12bb6a5 100644
+--- a/packages/web/src/features/player/pause-screen.tsx
++++ b/packages/web/src/features/player/pause-screen.tsx
+@@ -3,9 +3,10 @@ import React from 'react';
+ import { cn } from '@aiostreams/ui/core/styling';
+ import { useSession } from '@/lib/jellyfin/session';
+ import { logoUrl } from '@/lib/artwork/urls';
+-import { itemTitle } from '@/lib/format';
++import { airTime, dayLabel, itemTitle } from '@/lib/format';
+ import { CachedImage } from '@/components/cached-image';
+ import type { BaseItemDto } from '@/lib/jellyfin/types';
++import { useProgrammeAt } from './live';
+ 
+ function episodeLine(item: BaseItemDto): string {
+   const season = item.ParentIndexNumber;
+@@ -18,20 +19,49 @@ function episodeLine(item: BaseItemDto): string {
+     .join(' · ');
+ }
+ 
++/** When a programme airs, with its day where that isn't today's (AIOStreamsTVOS). */
++function airLine(p: BaseItemDto): string {
++  const from = p.StartDate && airTime(p.StartDate);
++  const to = p.EndDate && airTime(p.EndDate);
++  if (!from) return '';
++  const today =
++    new Date(p.StartDate!).toDateString() === new Date().toDateString();
++  return [today ? null : dayLabel(p.StartDate!), to ? `${from} – ${to}` : from]
++    .filter(Boolean)
++    .join(' · ');
++}
++
+ /** What's playing, over the dimmed picture while it stays paused. */
+ export function PauseScreen({
+-  item,
++  item: playing,
++  heldAt,
++  airing,
+   shown,
+ }: {
+   item: BaseItemDto;
++  /** A channel's: when the paused picture was live, and what's on now (AIOStreamsTVOS). */
++  heldAt?: number;
++  airing?: BaseItemDto;
+   shown: boolean;
+ }) {
+   const { client } = useSession();
++  // A channel's programme rather than the channel, whose name goes above it (AIOStreamsTVOS).
++  const item = useProgrammeAt(playing, heldAt, airing) ?? playing;
++  const programme = item.Type === 'Program';
++  const channel = programme
++    ? (item.ChannelName ?? (item !== playing ? playing.Name : null))
++    : null;
+   const logo = logoUrl(client, item, { maxWidth: 640 });
+   const [failedLogo, setFailedLogo] = React.useState<string>();
+   const title = itemTitle(item);
+   const episode = item.Type === 'Episode';
+-  const line = episode ? episodeLine(item) : '';
++  const line = episode
++    ? episodeLine(item)
++    : programme
++      ? [item.IsSeries && episodeLine(item), airLine(item)]
++          .filter(Boolean)
++          .join(' · ')
++      : '';
+   return (
+     <div
+       data-ui="pause-screen"
+@@ -44,6 +74,14 @@ export function PauseScreen({
+     >
+       <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/60 to-transparent rtl:bg-gradient-to-l" />
+       <div className="relative max-w-[min(42rem,70vw)] space-y-3 ps-[max(1.5rem,8vw)]">
++        {channel && (
++          <p
++            data-ui="pause-channel"
++            className="truncate text-sm font-semibold text-white/70 sm:text-base"
++          >
++            {channel}
++          </p>
++        )}
+         {logo && failedLogo !== logo ? (
+           <CachedImage
+             data-ui="pause-logo"
+@@ -60,7 +98,7 @@ export function PauseScreen({
+             {title}
+           </p>
+         )}
+-        {episode && (line || item.Name) && (
++        {(episode || programme) && (line || (episode && item.Name)) && (
+           <div className="space-y-1 pt-2">
+             {line && (
+               <p
+@@ -70,7 +108,7 @@ export function PauseScreen({
+                 {line}
+               </p>
+             )}
+-            {item.Name && (
++            {episode && item.Name && (
+               <p
+                 data-ui="pause-episode-title"
+                 className="text-xl font-semibold sm:text-2xl"

@@ -67,7 +67,7 @@ enum YouTube {
     }()
 
     /// Into the app's log, for its problem report: on the Apple TV its trailer log, as these lookups are for trailers.
-    private static func note(_ line: String) {
+    static func note(_ line: String) {
         #if os(tvOS)
         EngineLogBook.note("[youtube] \(line)")
         #else
@@ -114,9 +114,27 @@ enum YouTube {
             }
             if stream == nil { note("\(videoId): no client found a stream, after \(took())") }
             let found = stream
-            await MainActor.run { done(found) }
+            await MainActor.run {
+                if let found, let url = URL(string: found.url), let language = found.originalLanguage {
+                    // The links expire after some six hours, and the page asks again after one.
+                    originals = originals.filter { $0.value.found.timeIntervalSinceNow > -6 * 3600 }
+                    originals[url] = (language, Date())
+                }
+                done(found)
+            }
         }
     }
+
+    /// The address is a YouTube stream's: they all come from googlevideo.com.
+    static func serves(_ url: URL) -> Bool {
+        guard let host = url.host?.lowercased() else { return false }
+        return host == "googlevideo.com" || host.hasSuffix(".googlevideo.com")
+    }
+
+    /// The original audio's language by stream address (`Stream.originalLanguage`), for the player.
+    @MainActor private static var originals: [URL: (language: String, found: Date)] = [:]
+
+    @MainActor static func originalLanguage(of url: URL) -> String? { originals[url]?.language }
 
     /// The whole lookup, every client's asks, under the page's 20 s.
     private static let budget: TimeInterval = 18

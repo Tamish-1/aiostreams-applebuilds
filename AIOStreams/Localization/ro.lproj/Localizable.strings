@@ -13,6 +13,30 @@
 "Keep waiting" = "Mai așteaptă";
 "Reset" = "Resetează";
 
+/* The app icon's shortcuts (IconShortcuts), and custom CSS turned off after a crash. */
+"Search" = "Caută";
+"Favorites" = "Favorite";
+"Downloads" = "Descărcări";
+"Reload without custom CSS" = "Reîncarcă fără CSS personalizat";
+"Reload with custom CSS" = "Reîncarcă cu CSS personalizat";
+"Custom CSS is off" = "CSS-ul personalizat este dezactivat";
+"AIOStreams closed last time as it was starting, so custom CSS, if you have any, is off for now. Fix or clear it in Settings, then hold the app's icon and choose Reload with custom CSS." = "Data trecută AIOStreams s-a închis în timp ce pornea, așa că CSS-ul personalizat, dacă ai, este dezactivat deocamdată. Corectează-l sau șterge-l în Setări, apoi ține apăsată pictograma aplicației și alege „Reîncarcă cu CSS personalizat”.";
+
+/* The app's actions in Siri, Spotlight and the Shortcuts app (AppActions). */
+"Continue Watching" = "Continuă vizionarea";
+"Live TV" = "TV în direct";
+"Playlists" = "Playlisturi";
+"Calendar" = "Calendar";
+"Activity" = "Activitate";
+"Search for" = "Caută";
+"Search for ${term}" = "Caută ${term}";
+"What do you want to search for?" = "Ce vrei să cauți?";
+"There's nothing to continue watching." = "Nu ai nimic de continuat.";
+"Open AIOStreams and sign in first." = "Mai întâi deschide AIOStreams și autentifică-te.";
+"Plays the last film or show you were watching, from where you stopped." = "Redă ultimul film sau serial pe care îl urmăreai, de unde ai rămas.";
+"Searches for a film, a show or a person." = "Caută un film, un serial sau o persoană.";
+"Starts the app's page again with every theme off, for this visit." = "Repornește pagina aplicației fără nicio temă, pentru această vizită.";
+
 /* Downloads: the notification when they finish, and iOS's progress card while they run (DownloadStatus). */
 "Downloaded" = "Descărcat";
 "%lld downloads finished" = "%lld descărcări finalizate";

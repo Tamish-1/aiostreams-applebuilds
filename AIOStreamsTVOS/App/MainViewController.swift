@@ -547,8 +547,8 @@ final class MainViewController: UIViewController, PressWatcher {
 
     /**
      * Signs out and forgets the servers and settings: the app's copy of the page's storage, the page's own
-     * storage and subtitle font, the Top Shelf's titles, and what the torrent and usenet engine kept. The page then
-     * starts again, empty.
+     * storage and subtitle font, the Top Shelf's titles, and what the torrent and usenet engine kept, Siri's known
+     * titles with them. The page then starts again, empty.
      */
     private func confirmReset() {
         let confirm = UIAlertController(
@@ -562,6 +562,7 @@ final class MainViewController: UIViewController, PressWatcher {
             self.storage.clear()
             try? SubtitleFontFile.shared.keep(name: nil, base64: nil)
             TopShelf.publish(["items": [Message]()])
+            KnownTitlesStore.clear()
             EngineStreams.shared.reset()
             self.stopPage()
             self.cssOff = false
@@ -757,6 +758,14 @@ final class MainViewController: UIViewController, PressWatcher {
         case "watch-next":
             // Continue Watching and Next Up, for the Top Shelf.
             TopShelf.publish(message)
+            // No rows at all once signed out.
+            if (message["rows"] as? [Any])?.isEmpty == true { LibraryAccountStore.keep(nil) }
+        case "siri-titles":
+            // What Siri looks in first (patches/web/0210).
+            KnownTitlesStore.keep(message)
+        case "library-account":
+            // Whose library Siri looks titles up in (patches/web/0208).
+            LibraryAccountStore.keep(LibraryAccount(message))
         case "tvos-language":
             // The page's language, which the app's own screens follow (LinkScreen).
             if let language = message.text("language"), !language.isEmpty {

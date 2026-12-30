@@ -73,6 +73,8 @@ final class AetherPlayer {
     private var lastBuffered: [ClosedRange<Double>] = []
     /// The source refused the credentials mid-video (401, 403), as the engine said.
     private var refusedStatus: Int?
+    /// A YouTube trailer's original audio, picked as its item comes.
+    private let trailerAudio = TrailerAudio()
     /// AVPlayer's own subtitle lines, read for the overlay (`attachCaptions`).
     private lazy var captions = NativeCaptions { [weak self] cues in
         // Not over an added subtitle's, which the engine lists: AVPlayer has no lines of its own then. Nor once
@@ -2180,7 +2182,13 @@ final class AetherPlayer {
             .sink { [weak self] status in self?.refusedStatus = status }
             .store(in: &watching)
         Publishers.CombineLatest(engine.$currentAVPlayerItem, engine.$videoRoute)
-            .sink { [weak self] _, _ in DispatchQueue.main.async { self?.attachCaptions() } }
+            .sink { [weak self] _, _ in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.attachCaptions()
+                    self.trailerAudio.follow(self.engine.currentAVPlayerItem, address: self.current?.url)
+                }
+            }
             .store(in: &watching)
         engine.clock.$sourceTime
             .sink { [weak self] seconds in self?.setOverlayTime(seconds) }
@@ -2853,14 +2861,15 @@ final class AetherPlayer {
             }
             if let decoder = engine.activeVideoDecoder { stats["videoDecoder"] = decoder }
             var route = "\(Self.routeName(engine.videoRoute)), \(Self.formatName(engine.videoFormat))"
+            if let container = engine.sourceContainerFormat { route += ", from \(container)" }
             if let profile = engine.sourceDVProfile { route = "Dolby Vision profile \(profile) as " + route }
             stats["dolbyVisionRoute"] = route
         }
         // The page's Upscaling line, as the Android app sends it.
         if let summary = upscalingSummary { stats["upscaling"] = summary }
         // What the TV can show, as Android lists its display's HDR types. tvOS reports no HDR10+ capability,
-        // so HDR10+ is listed while it's the mode playing. Dolby Vision profiles are the Apple TV's decoder's:
-        // every Apple TV 4K decodes profiles 5 and 8 itself, whatever the TV.
+        // so HDR10+ is listed while it's the mode playing. No `dolbyVisionProfiles`, for the page's DV decoder
+        // line: every Apple TV 4K decodes the same ones, 5 and 8, so it said nothing.
         let display = AetherEngine.displayCapabilities
         var hdrTypes: [Int] = []
         if display.supportsDolbyVision { hdrTypes.append(1) }
@@ -2868,19 +2877,18 @@ final class AetherPlayer {
         if display.supportsHLG { hdrTypes.append(3) }
         if let playing = Self.hdrType(engine.videoFormat), !hdrTypes.contains(playing) { hdrTypes.append(playing) }
         stats["hdrTypes"] = hdrTypes.sorted()
-        stats["dolbyVisionProfiles"] = [5, 8]
         if let audio = activeAudio {
             stats["audioMime"] = Self.audioMime(audio)
             stats["channels"] = audio.channels
             if audio.sampleRate > 0 { stats["sampleRate"] = audio.sampleRate }
             if audio.bitrate > 0 { stats["audioBitrate"] = audio.bitrate }
             let object = engine.liveTelemetry?.objectAudio
-            var decoder = engine.activeAudioDecoder ?? Self.deliveryName(engine.audioDelivery)
+            stats["audioDecoder"] = engine.activeAudioDecoder ?? Self.deliveryName(engine.audioDelivery)
+            // The page's Object audio line, as the iPhone app sends it.
             if let object {
-                decoder += " · \(object.layout.rawValue) bed, \(object.activeObjects) of \(object.objects) objects"
+                stats["objectAudio"] = "\(object.layout.rawValue) bed, \(object.activeObjects) of \(object.objects) objects"
                     + (object.heightChannels > 0 ? ", \(object.heightChannels) height channels" : "")
             }
-            stats["audioDecoder"] = decoder
             if bitstreaming {
                 stats["outputMime"] = Self.audioMime(audio)
                 stats["outputChannels"] = audio.channels
@@ -3075,7 +3083,7 @@ final class AetherPlayer {
         switch route {
         case .remoteBypass: return "AVPlayer on the stream's own HLS"
         case .loopback: return "AVPlayer (FFmpeg remux)"
-        case .software: return "software decode"
+        case .software: return "software player"
         case .audio: return "audio only"
         case .none: return "no route"
         }
