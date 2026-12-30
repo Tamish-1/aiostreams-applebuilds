@@ -51,6 +51,10 @@ struct TopShelfItem: Codable, Equatable {
         return min(max(positionMs / durationMs, 0), 1)
     }
 
+    /// The picture the app saved of this title's landscape art (`TopShelfPictures`), named after the address it
+    /// came from, nil without it. The extension shows it rather than the address, which tvOS may not reach.
+    var pictureName: String? { image.map(TopShelfStore.pictureName(for:)) }
+
     var playURL: URL? { URL(string: link) }
 
     /// The carousel picture the app draws for this title, named after what it's drawn from, so a new backdrop,
@@ -185,6 +189,50 @@ enum TopShelfStore {
 
     /// Each group's folder for the carousel's pictures.
     private static var carouselFolders: [URL] { folders.map { $0.appendingPathComponent("Carousel", isDirectory: true) } }
+
+    /// Each group's folder for the shelf's pictures, one per title.
+    private static var picturesFolders: [URL] { folders.map { $0.appendingPathComponent("Pictures", isDirectory: true) } }
+
+    /// The app's own picture of an address, saved where the extension finds it.
+    static func pictureFile(named name: String) -> URL? {
+        picturesFolders.map { $0.appendingPathComponent(name) }.first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    /// The name an address's picture is kept under: FNV-1a of the whole address, as the carousel's pictures are.
+    static func pictureName(for address: String) -> String {
+        var hash: UInt64 = 1_469_598_103_934_665_603 // FNV-1a
+        for byte in address.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 1_099_511_628_211
+        }
+        return "thumb-\(String(hash, radix: 16)).jpg"
+    }
+
+    /// Into every group's folder; true if any took it.
+    @discardableResult
+    static func savePicture(_ data: Data, named name: String) -> Bool {
+        var saved = false
+        for folder in picturesFolders {
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try data.write(to: folder.appendingPathComponent(name), options: .atomic)
+                saved = true
+            } catch {
+                NSLog("[top-shelf] writing %@ to %@: %@", name, folder.path, String(describing: error))
+            }
+        }
+        return saved
+    }
+
+    /// Takes away the pictures of titles no longer on the list.
+    static func prunePictures(keeping names: Set<String>) {
+        for folder in picturesFolders {
+            let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            for file in files where !names.contains(file.lastPathComponent) {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+    }
 
     /// The drawn picture, from the first group that has it.
     static func carouselFile(named name: String) -> URL? {

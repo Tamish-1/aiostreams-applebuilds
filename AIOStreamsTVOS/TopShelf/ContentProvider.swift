@@ -53,12 +53,16 @@ final class ContentProvider: TVTopShelfContentProvider {
         let shown = sections.reduce(0) { $0 + $1.items.count }
         let pictured = items.filter { item in
             let address: String? = (posters ? item.poster : nil) ?? item.image
-            return address.flatMap(URL.init(string:)) != nil
+            let own: URL? = posters ? nil : item.pictureName.flatMap(TopShelfStore.pictureFile(named:))
+            return own != nil || address.flatMap(URL.init(string:)) != nil
         }.count
         let unlinked = items.filter { $0.playURL == nil }.count
+        let own = items.filter { item in
+            !(posters) && item.pictureName.flatMap(TopShelfStore.pictureFile(named:)) != nil
+        }.count
         var why = "\(items.count) in \(from), \(style.rawValue)"
         why += snapshot.merged ? ", one row" : ", \(sections.count) rows"
-        why += ", \(pictured) with a picture"
+        why += ", \(pictured) with a picture, \(own) the app's own"
         if unlinked > 0 { why += ", \(unlinked) without a link" }
         if items.isEmpty { why += "; the list is empty (nothing in Continue Watching or Next Up)" }
         TopShelfStore.noteAsked(shown: shown, why: why)
@@ -134,7 +138,17 @@ final class ContentProvider: TVTopShelfContentProvider {
         // A title without a poster keeps its picture, in the poster's shape so the row lines up.
         let poster = posters ? item.poster : nil
         shelf.imageShape = posters ? .poster : .hdtv
-        if let image = (poster ?? item.image).flatMap(URL.init(string:)) {
+        // The picture the app saved of the list's landscape art first: tvOS fetches addresses itself,
+        // which one that loads for the page may not for it, and shows as a blank tile.
+        let local = posters ? nil : item.pictureName.flatMap(TopShelfStore.pictureFile(named:))
+        // The remote address, and for a title with no landscape art, whatever art it has: the landscape
+        // poster else the poster, so the tile isn't blank.
+        var address = poster ?? item.image
+        if address == nil, !posters { address = item.art ?? item.poster }
+        if let file = local {
+            shelf.setImageURL(file, for: .screenScale1x)
+            shelf.setImageURL(file, for: .screenScale2x)
+        } else if let image = address.flatMap(URL.init(string:)) {
             shelf.setImageURL(image, for: .screenScale1x)
             shelf.setImageURL(image, for: .screenScale2x)
         }

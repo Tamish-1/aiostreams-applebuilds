@@ -1,4 +1,5 @@
 import TVServices
+import UIKit
 
 /**
  * The page's `watch-next` list, what Android TV puts in its Watch Next row:
@@ -20,6 +21,10 @@ enum TopShelf {
         // The page's Top Shelf setting (patches/web/0181); a list sent without it, as at sign-out, keeps the last.
         let style = message.text("shelf").flatMap(TopShelfStyle.init(rawValue:)) ?? TopShelfStore.style
         let dropped = entries.count - items.count
+        // The pictures the Top Shelf would show, fetched by the app rather than by tvOS: an address that
+        // loads for the page may not for the system, and shows as a blank tile. Tells tvOS to ask again
+        // when any were saved.
+        TopShelfPictures.ensure(items, style: style)
         if items == TopShelfStore.load(), merged == TopShelfStore.merged, style == TopShelfStore.style, lastSaved {
             received = (Date(), items, dropped, style, merged, true)
             // Pictures tvOS cleared from the caches are drawn again; those still there are kept.
@@ -204,10 +209,11 @@ enum TopShelf {
         let backdrops = items.compactMap(\.backdrop)
         let logos = items.compactMap(\.logo).count
         let drawn = items.compactMap(\.carouselFileName).filter { TopShelfStore.carouselFile(named: $0) != nil }.count
+        let own = items.compactMap(\.pictureName).filter { TopShelfStore.pictureFile(named: $0) != nil }.count
         let noImage = items.count - images.count
         let noPoster = items.count - posters.count
         let noArt = items.count - art.count
-        return "thumbnails \(count(images)), \(noImage) without; posters \(count(posters)), \(noPoster) without; "
+        return "thumbnails \(count(images)), \(noImage) without, \(own) the app's own; posters \(count(posters)), \(noPoster) without; "
             + "carousel art \(count(art)), \(noArt) without; backdrops \(count(backdrops)), \(logos) logos, "
             + "\(drawn) carousel pictures drawn"
     }
@@ -260,5 +266,97 @@ enum TopShelf {
               ) as? [String: Any]
         else { return nil }
         return plist
+    }
+}
+
+/**
+ * The pictures the thumbnails Top Shelf shows, fetched by the app into the groups it shares with the extension,
+ * as the carousel's pictures are drawn rather than fetched by it. tvOS loads the address the page sent for each
+ * tile itself, outside the page's session; one that loads there but not for it shows as a blank tile. An address
+ * the app can't reach stays the page's, as before; the pictures the app saved stand in for them.
+ */
+private enum TopShelfPictures {
+    /// Nothing bigger than this is kept: a false answer from a proxy stores nothing, an over-answer nothing at all.
+    private static let maxBytes = 12 << 20
+
+    /// Fetches the pictures the list doesn't yet have on disk, in the background, as the carousel draws its own.
+    /// A newer list stops the one before it.
+    static func ensure(_ items: [TopShelfItem], style: TopShelfStyle) {
+        let last = fetching
+        last?.cancel()
+        fetching = Task.detached(priority: .utility) {
+            await last?.value
+            guard !Task.isCancelled else { return }
+            // Pictures are only of the landscape art the thumbnails style shows; anything else clears the way.
+            guard style == .thumbnails else {
+                TopShelfStore.prunePictures(keeping: [])
+                return
+            }
+            // The list often comes as the app leaves the screen, which keeps it awake for 8 s: work it keeps is worth the same leave.
+            let awake = await Awake()
+            await awake.begin()
+            var saved = 0
+            var missing: [String] = []
+            for item in items {
+                guard !Task.isCancelled else { break }
+                guard let name = item.pictureName,
+                      TopShelfStore.pictureFile(named: name) == nil,
+                      let address = item.image else { continue }
+                switch await download(address) {
+                case let .image(data):
+                    if TopShelfStore.savePicture(data, named: name) { saved += 1 } else { missing.append(item.title) }
+                case .unreachable: missing.append(item.title)
+                }
+            }
+            await awake.end()
+            // The extension reads what's there now; tvOS asks again when it's told to.
+            if saved > 0 { TVTopShelfContentProvider.topShelfContentDidChange() }
+            guard !Task.isCancelled else { return }
+            TopShelfStore.prunePictures(keeping: Set(items.compactMap(\.pictureName)))
+            if saved > 0 || !missing.isEmpty {
+                var line = "[top-shelf] pictures: \(saved) saved"
+                if !missing.isEmpty { line += ", not saved: \(missing.joined(separator: ", "))" }
+                EngineLogBook.note(line)
+            }
+        }
+    }
+
+    /// The app's own brief keep-awake while pictures are saved; tvOS ends the window when it doesn't allow more.
+    @MainActor
+    private final class Awake {
+        private var task = UIBackgroundTaskIdentifier.invalid
+
+        func begin() {
+            task = UIApplication.shared.beginBackgroundTask(withName: "top-shelf-pictures") { [weak self] in
+                MainActor.assumeIsolated { self?.end() }
+            }
+        }
+
+        func end() {
+            guard task != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+    }
+
+    private static var fetching: Task<Void, Never>?
+
+    private enum Download {
+        case image(Data)
+        /// No answer, or an answer without a picture: tried again at the next list.
+        case unreachable
+    }
+
+    private static func download(_ address: String) async -> Download {
+        guard let url = URL(string: address) else { return .unreachable }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 20
+        guard let (data, response) = try? await URLSession(configuration: config).data(from: url),
+              !data.isEmpty, data.count <= maxBytes else { return .unreachable }
+        let http = response as? HTTPURLResponse
+        guard (200...299).contains(http?.statusCode ?? 200) else { return .unreachable }
+        // A proxy answering with an error page under an image's path: no picture to keep.
+        if let mime = http?.mimeType, !mime.isEmpty, !mime.lowercased().hasPrefix("image/") { return .unreachable }
+        return .image(data)
     }
 }
