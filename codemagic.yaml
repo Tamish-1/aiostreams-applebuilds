@@ -27,6 +27,8 @@ workflows:
       # images; if that isn't 27 or newer, pin the newest 27.x here (e.g. xcode: 27.1).
       xcode: latest
       node: 22
+      groups:
+        - tvos
     scripts:
       # The version comes from the git tags and the build number from the commit count, so the
       # build needs the full history. Codemagic clones shallow in some setups; fetch all of it.
