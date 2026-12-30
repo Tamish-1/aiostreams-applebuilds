@@ -1,0 +1,13 @@
+diff --git a/packages/web/src/components/shell/page-stack.tsx b/packages/web/src/components/shell/page-stack.tsx
+index 074e06ce..77698855 100644
+--- a/packages/web/src/components/shell/page-stack.tsx
++++ b/packages/web/src/components/shell/page-stack.tsx
+@@ -108,7 +108,7 @@ function settle(
+ const pageName = (pathname: string) => pathname.split('/')[1] || 'home';
+ 
+ /** How long a page waits, once the page left is gone, before it's drawn. */
+-const STAGE_AFTER_MS = 100;
++const STAGE_AFTER_MS = 50;
+ 
+ /**
+  * The open page's id once it may be drawn. On an Apple TV, a page opened or gone back to waits
