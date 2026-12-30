@@ -2,6 +2,8 @@
 # .github/workflows/build-ipa.yml. It builds the web app with its patches, builds the
 # torrent/usenet engine, builds the app unsigned, ad-hoc signs it inside-out (what the
 # Top Shelf needs) and zips it into an unsigned IPA, for sideloading onto an Apple TV.
+# Siri's play action ("Play Dune in AIOStreams") is switched on in the generated project when
+# the build SDK is tvOS 27.3 or later (scripts/siri-play.sh), as upstream's workflow does.
 #
 # Start it from the Codemagic UI (Start new build). No events are wired, so nothing runs on push.
 workflows:
@@ -56,11 +58,20 @@ workflows:
           cd AIOStreamsTVOS
           ENGINE_TARGETS=aarch64-apple-tvos bash scripts/build-engine.sh
 
-      - name: Install XcodeGen
-        script: brew install xcodegen
-
+      # Siri's play action only compiles with tvOS 27.3's SDK or later, so the project is generated
+      # from a copy of project.yml that scripts/siri-play.sh enables when the SDK has it; against an
+      # older SDK it prints "off" and the build goes without it, still working. The flag is left in
+      # /tmp so the pack step can run the check afterwards; the repository keeps project.yml as-is.
       - name: Generate the Xcode project
-        script: cd AIOStreamsTVOS && xcodegen generate
+        script: |
+          brew install xcodegen
+          cd AIOStreamsTVOS
+          cp project.yml project.gen.yml
+          siri_play=$(bash ../scripts/siri-play.sh spec project.gen.yml appletvos) || exit 1
+          echo "Siri's play action: $siri_play"
+          printf '%s' "$siri_play" > /tmp/siri-play-tvos
+          xcodegen generate --spec project.gen.yml
+          rm -f project.gen.yml
 
       # Both scripts recompute the version and build number: the environment of one
       # script doesn't carry into the next.
@@ -92,6 +103,11 @@ workflows:
           version="${tag#v}"
           app="AIOStreamsTVOS/build/Build/Products/Release-appletvos/AIOStreams.app"
           test -d "$app" || { echo "No app at $app"; ls -R AIOStreamsTVOS/build/Build/Products; exit 1; }
+          # With tvOS 27.3's SDK the build carried Siri's play action: the app has its metadata, and links MediaIntents weakly.
+          siri_play=$(cat /tmp/siri-play-tvos 2>/dev/null || echo off)
+          rm -f /tmp/siri-play-tvos
+          echo "Siri's play action: $siri_play"
+          if [ "$siri_play" = on ]; then bash scripts/siri-play.sh check "$app" || exit 1; fi
           shelf="$app/PlugIns/AIOStreamsTopShelf.appex"
           test -d "$shelf" || { echo "No Top Shelf extension at $shelf"; exit 1; }
           plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Info.plist"; }
