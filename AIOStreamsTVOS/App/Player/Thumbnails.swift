@@ -1,5 +1,7 @@
 import AetherHost
+import Combine
 import CoreGraphics
+import CryptoKit
 import Foundation
 import ImageIO
 import QuartzCore
@@ -23,6 +25,12 @@ import QuartzCore
  * pictures only from what the player already holds (`buffered`): an extractor's reads elsewhere in
  * the file would have the engine fetch those pieces or articles ahead of the ones playing, so the page
  * leaves the in-app engine's streams without pictures everywhere else.
+ *
+ * For fast sources (debrid CDNs, direct links) the extractor is tried anyway, with two consecutive too-slow
+ * or failed reads putting the source back to `buffered`-only for the rest of the session (the breaker). Pictures
+ * are kept to disk between launches (`ThumbnailStore`, capped), and once a file proves readable, a background
+ * sweep fills in every 10 s of it while playing, one step at a time whenever nothing else is asking: the whole
+ * file becomes scrubbable from what the player already holds or fetched, however large it is.
  */
 @MainActor
 final class Thumbnails {
@@ -54,8 +62,25 @@ final class Thumbnails {
      * buffered since the last seek, and from earlier asks kept. Nothing opens it a second time.
      */
     private var buffered = false
+    /// An engine stream whose pictures kept coming too slowly or failing: `buffered`-only this session.
+    private var sourceSlow = false
+    /// Consecutive slow or failed reads from an engine stream; two trips `sourceSlow`.
+    private var fastStreak = 0
+    /// The file's length once the engine reports it, in milliseconds (for the background sweep).
+    private var durationMs: Int64 = 0
+    /// A background pass is in progress, filling in pictures every 10 s of the file.
+    private var sweeping = false
+    private var sweepCursorMs: Int64 = 0
+    private var sweepLeft = 0
+    private var sweepExtractor: FrameExtractor?
+    private var sweepPace: DispatchWorkItem?
+    private var lastSweepAt: CFTimeInterval = 0
+    /// The page's own headers, kept for the sweep's decoder.
+    private var headers: [String: String] = [:]
+    private var cancellables = Set<AnyCancellable>()
     /// A position asked for, in rounded milliseconds, the picture showing then, and when it was asked.
-    private typealias Ask = (ms: Int64, showing: Int64?, at: CFTimeInterval)
+    /// `sweep` marks a background position: kept, never sent to the page, never counted by the breaker.
+    private typealias Ask = (ms: Int64, showing: Int64?, at: CFTimeInterval, sweep: Bool)
     /// The newest ask not yet answered.
     private var wanted: Ask?
     /// The position last asked for, answered or not.
@@ -84,10 +109,21 @@ final class Thumbnails {
         self.catchUpReady = catchUpReady
         self.archiveFor = archive
         self.send = send
+        engine.$duration
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] seconds in
+                guard let self else { return }
+                self.durationMs = seconds > 0 ? Int64(seconds * 1000) : 0
+                self.startSweepIfEligible()
+                self.maybeSweep()
+            }
+            .store(in: &cancellables)
     }
 
     /// The picture for `positionMs`; without one, only opens the file, so the first ask waits less.
     func want(url: String, headers: [String: String], positionMs: Double?, showingMs: Double?) {
+        self.headers = headers
         if url != self.url {
             close()
             guard URL(string: url) != nil else { return }
@@ -95,13 +131,23 @@ final class Thumbnails {
             file += 1
             buffered = !engine.isLive && EngineStreams.shared.serves(url)
             archive = engine.isLive || buffered ? nil : archiveFor(url)
+            sourceSlow = false
+            fastStreak = 0
+            sweeping = false
+            sweepCursorMs = 0
+            sweepLeft = Self.sweepMax
+            lastSweepAt = 0
+            sweepPace?.cancel()
+            sweepPace = nil
+            shutSweep()
         }
         // A live channel's pictures come from what the engine keeps of its rewind window
         // (`liveScrubThumbnail`), and an archive's from what the player holds or kept from earlier asks
         // (`pump`): a second connection could take the provider's only one from the player. Any other file
         // gets its decoder here, as it's asked for and again after the idle timer closed it (`stayOpen`),
         // which leaves `url` and `file` as they are, so the pictures already made are still the ones asked for.
-        if extractor == nil, archive == nil, !buffered, !engine.isLive, let address = URL(string: url) {
+        if extractor == nil, archive == nil, !engine.isLive, (!buffered || !sourceSlow),
+           let address = URL(string: url) {
             extractor = engine.makeFrameExtractor(url: address, httpHeaders: headers)
         }
         stayOpen()
@@ -118,7 +164,7 @@ final class Thumbnails {
         // Asked for again within the second, it'd be made and sent twice.
         retry?.cancel()
         let showing = showingMs.map { Int64($0.rounded()) }
-        if ThumbnailStore.has(path(ms)) {
+        if let key = self.url, ThumbnailStore.has(Self.key(key, ms)) {
             wanted = nil
             if ms != showing { answer(ms) }
             return
@@ -130,7 +176,7 @@ final class Thumbnails {
             failed[ms] = nil
             tries[ms] = nil
         }
-        wanted = (ms, showing, CACurrentMediaTime())
+        wanted = (ms, showing, CACurrentMediaTime(), false)
         pump()
     }
 
@@ -149,6 +195,15 @@ final class Thumbnails {
         newest = nil
         failed = [:]
         tries = [:]
+        sourceSlow = false
+        fastStreak = 0
+        sweeping = false
+        sweepCursorMs = 0
+        sweepLeft = 0
+        lastSweepAt = 0
+        sweepPace?.cancel()
+        sweepPace = nil
+        shutSweep()
         madeOne = false
         misses = 0
         firstMiss = nil
@@ -156,11 +211,22 @@ final class Thumbnails {
     }
 
     private func pump() {
-        guard !working, let ask = wanted, extractor != nil || engine.isLive || archive != nil || buffered else { return }
+        guard !working, let ask = wanted else { return }
+        // The sweep keeps a decoder of its own, so filling the file in never touches the page's one.
+        let extractor = ask.sweep ? sweepExtractor : self.extractor
+        guard extractor != nil || engine.isLive || archive != nil || buffered else {
+            if ask.sweep {
+                sweeping = false
+                shutSweep()
+                wanted = nil
+            }
+            return
+        }
         wanted = nil
         working = true
         let file = file
-        let extractor = extractor, engine = engine
+        let pageKey = self.url
+        let engine = engine
         let archive = archive
         let buffered = buffered
         // The programme's seconds the address now playing starts at, which the engine's own run from.
@@ -205,8 +271,10 @@ final class Thumbnails {
                 if engine.supportsCacheBackedStills {
                     picture = await engine.scrubThumbnail(atSeconds: seconds, maxWidth: Self.width)
                 }
-            } else {
+            } else if engine.isLive {
                 picture = await engine.liveScrubThumbnail(atSessionSeconds: seconds, maxWidth: Self.width)
+            } else {
+                picture = nil
             }
             // Off the main thread, which this task runs on (the class is the main actor's): while scrubbing,
             // each picture's encode held up the remote's presses.
@@ -225,21 +293,23 @@ final class Thumbnails {
                 if self.wanted == nil { self.wanted = ask }
                 return self.pump()
             }
-            let kept = ThumbnailStore.has(self.path(keep))
+            let kept = pageKey.map { ThumbnailStore.has(Self.key($0, keep)) } ?? false
             let took = CACurrentMediaTime() - began
             if took >= Self.slow {
                 EngineLogBook.note("[thumbnails] \(jpeg == nil ? "none" : "one") at \(ask.ms / 1000) s took \(Int(took)) s")
             }
             if jpeg != nil || kept {
                 self.madeOne = true
+                self.fastStreak = 0
+                self.startSweepIfEligible()
                 self.tries[ask.ms] = nil
                 if let jpeg {
-                    ThumbnailStore.keep(self.path(keep), jpeg)
+                    if let pageKey { ThumbnailStore.keep(Self.key(pageKey, keep), jpeg) }
                     // An archive's fallback asks for the minute's kept picture when its exact second isn't in
                     // the player's cache. Keep the first picture made in that minute under that key too.
                     if archive != nil {
                         let minute = ask.ms / 60_000 * 60_000
-                        if !ThumbnailStore.has(self.path(minute)) { ThumbnailStore.keep(self.path(minute), jpeg) }
+                        if let pageKey, !ThumbnailStore.has(Self.key(pageKey, minute)) { ThumbnailStore.keep(Self.key(pageKey, minute), jpeg) }
                     }
                 }
                 // Sent though a newer ask went past it, as upstream's Apple app does: the page asks for the next
@@ -247,16 +317,36 @@ final class Thumbnails {
                 // longer showed none until the page had been through them all, some 2 minutes. Not past
                 // `answerable`, when the page would give it to another chapter; it's kept for the next ask.
                 // Asked for again while it was made, this answers both: a second answer would go astray too.
-                if self.wanted?.ms == ask.ms { self.wanted = nil }
+                if !ask.sweep, self.wanted?.ms == ask.ms { self.wanted = nil }
                 // The seek bar's (`showing`) goes only while it's the newest: over a kept one sent since, it'd stay.
                 let sends = self.newest == ask.ms
                     || ask.showing == nil && CACurrentMediaTime() - ask.at < Self.answerable
-                if sends, keep != ask.showing { self.answer(keep) }
+                if !ask.sweep, sends, keep != ask.showing { self.answer(keep) }
+            } else if ask.sweep {
+                // A background position that gave nothing: it still says the source (not the place in the file) is struggling.
+                self.noteSourceTrouble(yielded: yielded)
             } else {
                 self.missed(ask, yielded: yielded, timedOut: took >= Self.slow)
             }
             self.pump()
+            self.maybeSweep()
         }
+    }
+
+    /// An engine's stream whose pictures keep failing or running slow: buffered-only for the rest of the session.
+    /// The breaker; two consecutive trouble-votes trip it, and the file goes back to exactly what it was before.
+    private func noteSourceTrouble(yielded: Bool) {
+        guard buffered, !sourceSlow, !yielded else { return }
+        fastStreak += 1
+        guard fastStreak >= 2 else { return }
+        sourceSlow = true
+        sweeping = false
+        shutSweep()
+        if let extractor = self.extractor {
+            self.extractor = nil
+            Task { await extractor.shutdown() }
+        }
+        EngineLogBook.note("[thumbnails] engine stream too slow; buffered-only for this session")
     }
 
     /**
@@ -269,6 +359,7 @@ final class Thumbnails {
      * position nor the file: a slow start could turn a whole video's pictures off.
      */
     private func missed(_ ask: Ask, yielded: Bool, timedOut: Bool) {
+        self.noteSourceTrouble(yielded: yielded)
         // A live channel has none outside what it keeps now; that isn't the channel having none.
         if engine.isLive { return }
         // A catch-up is the same, but one retry lets its one-minute read reach a position just ahead of the
@@ -333,23 +424,87 @@ final class Thumbnails {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.retrySeconds, execute: item)
     }
 
+    /// First picture proves the file is readable fast enough; fill in the rest in the background.
+    private func startSweepIfEligible() {
+        guard !sweeping, self.madeOne, !sourceSlow, archive == nil, !engine.isLive, durationMs > 0 else { return }
+        sweeping = true
+        sweepCursorMs = 0
+        sweepLeft = Self.sweepMax
+        lastSweepAt = 0
+        sweepPace?.cancel()
+        sweepPace = nil
+    }
+
+    /// One 10-second step per pace interval, through the same pump as any ask. A person's ask always wins
+    /// (`wanted` set, or set before a step starts), each step is kept, never sent to the page, and the
+    /// pass stops when the file proved slow. The decoder is its own (`sweepExtractor`), kept for the
+    /// pass's life and closed with it, and the pass resumes — where the cursor left off — on the next ask.
+    private func maybeSweep() {
+        guard sweeping, !sourceSlow, archive == nil, !engine.isLive,
+              wanted == nil, !working, durationMs > 0,
+              let key = self.url else { return }
+        let wait = Self.sweepPaceSeconds - (CACurrentMediaTime() - lastSweepAt)
+        if wait > 0 {
+            sweepPace?.cancel()
+            let item = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated { self?.maybeSweep() }
+            }
+            sweepPace = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: item)
+            return
+        }
+        sweepPace?.cancel()
+        sweepPace = nil
+        var ms: Int64?
+        while sweepLeft > 0, sweepCursorMs < durationMs {
+            let candidate = sweepCursorMs
+            sweepCursorMs += Self.sweepStepMs
+            if ThumbnailStore.has(Self.key(key, candidate)) { continue }
+            sweepLeft -= 1
+            ms = candidate
+            break
+        }
+        guard let step = ms else {
+            sweeping = false
+            shutSweep()
+            return
+        }
+        // What the player holds first doesn't need one; positions past it do.
+        if sweepExtractor == nil, let address = URL(string: key) {
+            sweepExtractor = engine.makeFrameExtractor(url: address, httpHeaders: headers)
+        }
+        guard sweepExtractor != nil || engine.supportsCacheBackedStills else {
+            sweeping = false
+            shutSweep()
+            return
+        }
+        lastSweepAt = CACurrentMediaTime()
+        wanted = (step, nil, lastSweepAt, true)
+        pump()
+    }
+
+    /// Closes the sweep's decoder, if it has one open.
+    private func shutSweep() {
+        guard let extractor = sweepExtractor else { return }
+        sweepExtractor = nil
+        Task { await extractor.shutdown() }
+    }
+
+    /// A stable file name for a position of a stream, without leaking the address.
+    private static func key(_ url: String, _ ms: Int64) -> String {
+        let digest = SHA256.hash(data: Data(url.utf8))
+        return digest.prefix(8).map { String(format: "%02x", Int($0)) }.joined() + "-\(ms).jpg"
+    }
+
     /// Sends the picture, or with nil, that there's none.
     private func answer(_ ms: Int64?) {
         guard let url else { return }
         var message: Message = ["type": "player-thumbnail", "url": url, "src": NSNull()]
-        if let ms, let jpeg = ThumbnailStore.image(path(ms)) {
+        if let ms, let jpeg = ThumbnailStore.image(Self.key(url, ms)) {
             message["positionMs"] = Double(ms)
             message["src"] = "data:image/jpeg;base64," + jpeg.base64EncodedString()
         }
         send(message)
-    }
-
-    private func path(_ ms: Int64) -> String {
-        Self.path(file: file, ms: ms)
-    }
-
-    private static func path(file: Int, ms: Int64) -> String {
-        "\(ThumbnailStore.prefix)\(file)-\(ms).jpg"
     }
 
     /// A decoder holds a connection, so it closes when the page stops asking.
@@ -373,6 +528,11 @@ final class Thumbnails {
     private static let width = 384
     private static let idleTimeout: TimeInterval = 45
     nonisolated private static let quality = 0.75
+    /// The background pass: one 10-second step per pace interval, at most this many, only once the file is proven readable.
+    private static let sweepStepMs: Int64 = 10_000
+    private static let sweepMax = 900
+    /// How far apart the background pass takes its steps.
+    private static let sweepPaceSeconds: TimeInterval = 10
     /// A position given no picture is tried again this long after.
     private static let retrySeconds: TimeInterval = 1
     /// A position is given up after this many tries.
@@ -400,29 +560,107 @@ final class Thumbnails {
     }
 }
 
-/// The JPEGs the page was sent paths for, the newest 256, as the desktop and Android apps keep.
+/**
+ * The JPEGs made for the seek bar, on disk. Kept between launches (`Caches`, which the system may
+ * purge under pressure), capped at `maxBytes` with oldest-first eviction. Keyed by the stream's
+ * address, so a stream whose address is stable across launches — a direct link, a kept file —
+ * shows kept pictures without reading anything; an engine's address usually rotates with the host,
+ * so its pictures persist only as long as the address lasts (normally within a launch).
+ */
 enum ThumbnailStore {
-    static let prefix = "/thumbnail/"
-    private static let kept = 256
+    private static let maxBytes: Int64 = 2 << 30
     private static let lock = NSLock()
-    private static var images: [String: Data] = [:]
-    private static var order: [String] = []
+    /// Loaded once, with a total to evict by.
+    private static var loaded = false
+    private static var total: Int64 = 0
+    private static let dir: URL = FileManager.default
+        .urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("AIOStreamsThumbnails/v1", isDirectory: true)
+
+    private static func ensureLoaded() {
+        guard !loaded else { return }
+        loaded = true
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var files: [(url: URL, size: Int64, mtime: Date)] = []
+        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
+        if let enumerator = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) {
+            for case let file as URL in enumerator {
+                guard let values = try? file.resourceValues(forKeys: Set(keys)) else { continue }
+                files.append((file, Int64(values.fileSize ?? 0), values.contentModificationDate ?? .distantPast))
+            }
+        }
+        let sum = files.reduce(Int64(0)) { $0 + $1.size }
+        // Oldest out first when a previous run left the budget spent.
+        if sum > maxBytes {
+            var rest = sum
+            for file in files.sorted(by: { $0.mtime < $1.mtime }) {
+                try? FileManager.default.removeItem(at: file.url)
+                rest -= file.size
+                if rest <= maxBytes { break }
+            }
+            total = max(rest, 0)
+        } else {
+            total = sum
+        }
+    }
+
+    private static func target(_ key: String) -> URL {
+        dir.appendingPathComponent(key)
+    }
 
     static func keep(_ path: String, _ jpeg: Data) {
         lock.lock()
         defer { lock.unlock() }
-        if images.updateValue(jpeg, forKey: path) == nil { order.append(path) }
-        while order.count > kept { images.removeValue(forKey: order.removeFirst()) }
+        ensureLoaded()
+        let dest = target(path)
+        if let size = try? dest.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 {
+            total -= Int64(size)
+        }
+        do {
+            try jpeg.write(to: dest, options: .atomic)
+        } catch {
+            return
+        }
+        total += Int64(jpeg.count)
+        if total > maxBytes { evictOldest() }
     }
 
-    /// A kept picture, by its path.
+    /// A kept picture, by its key. The scheme handler asks by its `/thumbnail/` path; the store keeps plain keys.
     static func image(_ path: String) -> Data? {
         lock.lock()
         defer { lock.unlock() }
-        return images[path]
+        ensureLoaded()
+        let key = path.hasPrefix("/thumbnail/") ? String(path.dropFirst("/thumbnail/".count)) : path
+        let url = target(key)
+        if let data = try? Data(contentsOf: url) { return data }
+        return nil
     }
 
+    /// A kept picture, by its key.
     static func has(_ path: String) -> Bool {
-        image(path) != nil
+        lock.lock()
+        defer { lock.unlock() }
+        ensureLoaded()
+        return FileManager.default.fileExists(atPath: target(path).path)
+    }
+
+    /// Oldest first until the budget is met again; called with the lock held.
+    private static func evictOldest() {
+        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
+        guard let enumerator = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { return }
+        var files: [(url: URL, size: Int64, mtime: Date)] = []
+        for case let file as URL in enumerator {
+            guard let values = try? file.resourceValues(forKeys: Set(keys)) else { continue }
+            files.append((file, Int64(values.fileSize ?? 0), values.contentModificationDate ?? .distantPast))
+        }
+        // From the truth on disk, not from the running total: the system purges `Caches` whenever it likes.
+        var rest = files.reduce(Int64(0)) { $0 + $1.size }
+        total = rest
+        for file in files.sorted(by: { $0.mtime < $1.mtime }) {
+            if rest <= maxBytes { break }
+            try? FileManager.default.removeItem(at: file.url)
+            rest -= file.size
+        }
+        total = max(rest, 0)
     }
 }
