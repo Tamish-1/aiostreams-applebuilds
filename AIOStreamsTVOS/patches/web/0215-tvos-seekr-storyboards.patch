@@ -1,0 +1,483 @@
+diff --git a/packages/web/rsbuild.config.ts b/packages/web/rsbuild.config.ts
+index a9b859b8..6d05c81a 100644
+--- a/packages/web/rsbuild.config.ts
++++ b/packages/web/rsbuild.config.ts
+@@ -174,6 +174,9 @@ export default defineConfig(async ({ envMode }) => {
+     __USAGE_STATS__: JSON.stringify(usageStats(standalone)),
+     // Set by the TV apps' build: they have no bridge to tell the page.
+     __APP_VERSION__: JSON.stringify(process.env.APP_VERSION || null),
++    // Seekr.tv storyboard key: a personal build bakes SEEKR_API_KEY in from the
++    // environment (never the repository); null everywhere else, where previews keep today's behavior.
++    __SEEKR_API_KEY__: JSON.stringify(process.env.SEEKR_API_KEY || null),
+   };
+   const pageIcons = process.env.PAGE_ICONS === 'true';
+   const source = {
+diff --git a/packages/web/src/app/player/page.tsx b/packages/web/src/app/player/page.tsx
+index a1ba5ab8..54e64e78 100644
+--- a/packages/web/src/app/player/page.tsx
++++ b/packages/web/src/app/player/page.tsx
+@@ -67,6 +67,7 @@ import {
+ } from '@/lib/playback/transcoding';
+ import { mayConvert } from '@/lib/playback/quality';
+ import { serverChapters, trickplayFeed } from '@/lib/playback/trickplay';
++import { seekrFeed, useSeekrStoryboard } from '@/lib/playback/seekr';
+ import { useNowPlaying } from '@/lib/playback/now-playing';
+ import { usePlayingAnime } from '@/lib/playback/upscaling';
+ import {
+@@ -979,15 +980,21 @@ function Player({
+     !youTube &&
+     !engine &&
+     !launched;
++  // Seekr matches episodes against the show's ids, not the episode's; disabled otherwise.
++  const show = useItem(item.Type === 'Episode' ? (item.SeriesId ?? '') : '');
++  const { storyboard, invalidate } = useSeekrStoryboard(item, show.data, source);
+   // A download plays offline, and a YouTube video has none of these.
+   const fromServer = React.useMemo(() => {
+     if (local?.local || youTube) return {};
+     const chapters = serverChapters(item);
+     return {
+       chapters: chapters.length ? chapters : undefined,
+-      pictures: trickplayFeed(client, item, source),
++      // Seekr where it covers the title; the server's trickplay otherwise (AIOStreamsTVOS).
++      pictures:
++        (storyboard ? seekrFeed(storyboard, invalidate) : undefined) ??
++        trickplayFeed(client, item, source),
+     };
+-  }, [local, youTube, client, item, source]);
++  }, [local, youTube, client, item, source, storyboard, invalidate]);
+   const laterSubtitles = useLaterSubtitles(item.Id!, source, !local?.local);
+   const own = usePlayer(engines, {
+     client,
+diff --git a/packages/web/src/env.d.ts b/packages/web/src/env.d.ts
+index 3f7c734a..20a8caee 100644
+--- a/packages/web/src/env.d.ts
++++ b/packages/web/src/env.d.ts
+@@ -17,6 +17,9 @@ declare const __WEBGPU_PLAYER_MODULE__: string;
+ /** The version of the app this page ships in, where the app can't say it; null otherwise. */
+ declare const __APP_VERSION__: string | null;
+ 
++/** The seekr.tv key a personal build baked in for storyboard previews; null in builds without one. */
++declare const __SEEKR_API_KEY__: string | null;
++
+ /** Where the apps send their usage statistics, or null for a build that sends none. */
+ declare const __USAGE_STATS__: { appKey: string; host: string } | null;
+ 
+diff --git a/packages/web/src/lib/playback/seekr.ts b/packages/web/src/lib/playback/seekr.ts
+new file mode 100644
+index 00000000..4a344f9a
+--- /dev/null
++++ b/packages/web/src/lib/playback/seekr.ts
+@@ -0,0 +1,413 @@
++import React from 'react';
++import { useQuery, useQueryClient } from '@tanstack/react-query';
++import type { BaseItemDto, SourceInfo } from '@/lib/jellyfin/types';
++import type { Thumbnail } from './engine';
++import type { Open } from './thumbnails';
++import { TICKS_PER_MS } from '@/lib/format';
++
++/**
++ * Seekr.tv storyboard previews (AIOStreamsTVOS).
++ *
++ * Where seekr knows the title, the seek bar's previews come from its sprite
++ * sheets. The chain is seekr → the server's trickplay → the app's own pictures:
++ * this module produces the first link only; the page picks between them before
++ * rendering (`storyboard ? seekrFeed(...) : trickplayFeed(...)`), so a title
++ * seekr doesn't cover — or a build without a key — behaves exactly as it did
++ * before.
++ *
++ * The key is baked in at build time (`SEEKR_API_KEY`, read in rsbuild.config.ts)
++ * and is never committed to the repository. Without it every query is disabled
++ * and nothing changes anywhere else in the app.
++ *
++ * Lookups follow the SDK's contract: one `/sprites` request per title (movie:
++ * imdb/tmdb + duration; episode: the SHOW's imdb/tmdb + season + episode), then
++ * a signature-only fetch of the returned WebVTT (`&st=1`, cue times already on
++ * this player's timeline). Tiles are signature-only too — no key is ever sent
++ * to the sprites host. A slow lookup never blocks playback: the pictures hold
++ * the previous answer (today's trickplay) until one arrives.
++ */
++const KEY =
++  typeof __SEEKR_API_KEY__ === 'string' && __SEEKR_API_KEY__
++    ? __SEEKR_API_KEY__
++    : null;
++
++const API = 'https://api.seekr.tv';
++/** The lookup answer is re-read hourly, so signed URLs never age into 403s mid-session. */
++const STALE_MS = 60 * 60_000;
++/** Kept far longer than fresh, so a remount doesn't pay a second lookup. */
++const GC_MS = 6 * 60 * 60_000;
++/** How many sprite sheets stay decoded at once; sheets are ~3 MB decoded, so this is bounded on purpose. */
++const MAX_SHEETS = 8;
++/** How many tile pictures stay in memory; the oldest are revoked past this. */
++const MAX_PICTURES = 60;
++
++/** One sprite tile, as the manifest points at it. */
++export interface SeekrCue {
++  startMs: number;
++  endMs: number;
++  sheetUrl: string;
++  x: number;
++  y: number;
++  w: number;
++  h: number;
++}
++
++/** A title seekr matched, ready to draw from. */
++export interface SeekrStoryboard {
++  cues: SeekrCue[];
++  /** The served version's duration in ms, or 0 where the backend omits it. Diagnostic only. */
++  sourceDurationMs: number;
++  /** The served version is within the server's exact window (10 s) of the requested duration. */
++  exact: boolean;
++}
++
++type SeekrParams =
++  | { kind: 'movie'; imdb?: string; tmdb?: string; durationMs: number }
++  | {
++      kind: 'episode';
++      showImdb?: string;
++      showTmdb?: string;
++      season: number;
++      episode: number;
++      durationMs: number;
++    };
++
++/*
++ * Jellyfin's ProviderIds keys vary in case across metadata providers, so they are matched
++ * case-insensitively rather than by the usual spellings.
++ */
++function providerId(
++  item: BaseItemDto | undefined,
++  name: 'imdb' | 'tmdb'
++): string | undefined {
++  const ids = item?.ProviderIds;
++  if (!ids) return undefined;
++  for (const key of Object.keys(ids)) {
++    if (key.toLowerCase() === name) {
++      const value = ids[key];
++      if (typeof value === 'string' && value) return value;
++    }
++  }
++  return undefined;
++}
++
++/** The parts of a title seekr matches on, or null where it can't cover it. */
++function storyboardParams(
++  item: BaseItemDto,
++  show: BaseItemDto | undefined,
++  durationMs: number
++): SeekrParams | null {
++  if (!Number.isFinite(durationMs) || durationMs <= 0) return null;
++  const duration = Math.round(durationMs);
++  if (item.Type === 'Episode') {
++    const season = item.ParentIndexNumber;
++    const episode = item.IndexNumber;
++    if (season == null || episode == null) return null;
++    // Seekr matches episodes against the SHOW's ids, never the episode's.
++    const showImdb = providerId(show, 'imdb');
++    const showTmdb = providerId(show, 'tmdb');
++    if (!showImdb && !showTmdb) return null;
++    return { kind: 'episode', showImdb, showTmdb, season, episode, durationMs: duration };
++  }
++  if (item.Type === 'Movie') {
++    const imdb = providerId(item, 'imdb');
++    const tmdb = providerId(item, 'tmdb');
++    if (!imdb && !tmdb) return null;
++    return { kind: 'movie', imdb, tmdb, durationMs: duration };
++  }
++  return null;
++}
++
++const paramsKey = (params: SeekrParams) =>
++  params.kind === 'movie'
++    ? ['m', params.imdb ?? '', params.tmdb ?? '', params.durationMs]
++    : ['e', params.showImdb ?? '', params.showTmdb ?? '', params.season, params.episode, params.durationMs];
++
++function parseTime(time: string): number {
++  const parts = time.replace(',', '.').split(':');
++  const num = (part: string) => {
++    const n = Number(part);
++    return Number.isFinite(n) ? n : 0;
++  };
++  if (parts.length === 3)
++    return num(parts[0]) * 3_600_000 + num(parts[1]) * 60_000 + Math.round(num(parts[2]) * 1000);
++  if (parts.length === 2) return num(parts[0]) * 60_000 + Math.round(num(parts[1]) * 1000);
++  return Number.NaN;
++}
++
++function parseTile(
++  payload: string
++): Pick<SeekrCue, 'sheetUrl' | 'x' | 'y' | 'w' | 'h'> | null {
++  const hash = payload.lastIndexOf('#');
++  if (hash < 0) return null;
++  const fragment = payload.slice(hash + 1);
++  if (!fragment.startsWith('xywh=')) return null;
++  const coords = fragment
++    .slice('xywh='.length)
++    .split(',')
++    .map((part) => Number(part.trim()));
++  if (coords.length < 4 || coords.some((n) => !Number.isFinite(n))) return null;
++  const [x, y, w, h] = coords;
++  if (w <= 0 || h <= 0) return null;
++  return { sheetUrl: payload.slice(0, hash), x, y, w, h };
++}
++
++/** Cues sorted by their start, as the SDK guarantees; lookup binary-searches them. */
++export function parseVtt(vtt: string): SeekrCue[] {
++  const cues: SeekrCue[] = [];
++  const lines = vtt.split(/\r?\n/);
++  for (let i = 0; i < lines.length; i++) {
++    const line = lines[i].trim();
++    const arrow = line.indexOf('-->');
++    if (arrow < 0) continue;
++    const startMs = parseTime(line.slice(0, arrow).trim().split(/\s+/)[0]);
++    // WebVTT allows cue settings after the end timestamp, so the token ends at whitespace.
++    const endMs = parseTime(
++      line.slice(arrow + 3).trim().split(/\s+/)[0]
++    );
++    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) continue;
++    let j = i + 1;
++    while (j < lines.length && !lines[j].trim()) j++;
++    const tile = lines[j] ? parseTile(lines[j].trim()) : null;
++    if (tile) cues.push({ startMs, endMs, ...tile });
++  }
++  cues.sort((a, b) => a.startMs - b.startMs);
++  return cues;
++}
++
++interface LookupAnswer {
++  vttUrl: string;
++  sourceDurationMs: number;
++  scale: number;
++  exact: boolean;
++}
++
++async function lookup(params: SeekrParams): Promise<LookupAnswer | null> {
++  const query = new URLSearchParams();
++  query.set('duration_ms', String(params.durationMs));
++  if (params.kind === 'movie') {
++    if (params.imdb) query.set('imdb_id', params.imdb);
++    if (params.tmdb) query.set('tmdb_id', params.tmdb);
++  } else {
++    if (params.showImdb) query.set('show_imdb_id', params.showImdb);
++    if (params.showTmdb) query.set('show_tmdb_id', params.showTmdb);
++    query.set('season', String(params.season));
++    query.set('episode', String(params.episode));
++  }
++  const ask = () =>
++    fetch(`${API}/sprites?${query.toString()}`, {
++      headers: { 'X-API-Key': KEY as string },
++    });
++  // One retry, and only when the server says when: seekr rate-limits per key.
++  let res = await ask();
++  if (res.status === 429) {
++    const retryAfter = Number(res.headers.get('Retry-After'));
++    const wait = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter, 60) : 5;
++    await new Promise((resolve) => setTimeout(resolve, wait * 1000));
++    res = await ask();
++  }
++  if (!res.ok) return null;
++  try {
++    const body = (await res.json()) as Record<string, unknown>;
++    if (typeof body.vtt_url !== 'string' || !body.vtt_url) return null;
++    return {
++      vttUrl: body.vtt_url,
++      sourceDurationMs:
++        typeof body.source_duration_ms === 'number' ? body.source_duration_ms : 0,
++      scale: typeof body.scale === 'number' && body.scale > 0 ? body.scale : 1,
++      exact: body.exact === true,
++    };
++  } catch {
++    return null;
++  }
++}
++
++/** One lookup plus its manifest; null wherever seekr can't or won't serve the title. */
++async function fetchStoryboard(
++  params: SeekrParams
++): Promise<SeekrStoryboard | null> {
++  try {
++    const answer = await lookup(params);
++    if (!answer) return null;
++    // Signature-only, and `st=1` puts cue times on this player's timeline.
++    const res = await fetch(`${answer.vttUrl}&st=1`);
++    if (!res.ok) return null;
++    const cues = parseVtt(await res.text());
++    if (!cues.length) return null;
++    return { cues, sourceDurationMs: answer.sourceDurationMs, exact: answer.exact };
++  } catch {
++    // Never let a lookup failure take previews down — the caller falls back.
++    return null;
++  }
++}
++
++/**
++ * Whether seekr covers this title, and its storyboard when it does.
++ * `undefined` while the answer is in flight (the page keeps today's pictures),
++ * `null` when seekr can't serve it (the caller falls back to the current behavior).
++ * `invalidate` forces a fresh lookup, which also re-signs the URLs.
++ */
++export function useSeekrStoryboard(
++  item: BaseItemDto | undefined,
++  show: BaseItemDto | undefined,
++  source: SourceInfo | undefined
++): { storyboard: SeekrStoryboard | null | undefined; invalidate: () => void } {
++  const queryClient = useQueryClient();
++  const durationMs = source?.RunTimeTicks
++    ? source.RunTimeTicks / TICKS_PER_MS
++    : item?.RunTimeTicks
++      ? item.RunTimeTicks / TICKS_PER_MS
++      : 0;
++  const params = item ? storyboardParams(item, show, durationMs) : null;
++  const key = params ? paramsKey(params) : null;
++  // The key's JSON, as a primitive, so the callback below stays one identity.
++  const keyString = key ? JSON.stringify(key) : null;
++  const { data } = useQuery({
++    queryKey: key ? ['seekr-storyboard', key] : ['seekr-storyboard', 'off'],
++    queryFn: () => fetchStoryboard(params as SeekrParams),
++    // Without a key, or without the ids seekr matches on, the query never runs.
++    enabled: !!KEY && !!key,
++    staleTime: STALE_MS,
++    gcTime: GC_MS,
++    retry: false,
++  });
++  const invalidate = React.useCallback(() => {
++    if (keyString)
++      void queryClient.invalidateQueries({
++        queryKey: ['seekr-storyboard', JSON.parse(keyString) as unknown[]],
++      });
++  }, [queryClient, keyString]);
++  return { storyboard: data, invalidate };
++}
++
++/**
++ * The seek bar's pictures from seekr's sprite sheets, in the same shape as the
++ * server's trickplay feed: newest ask wins, `prepare` warms the first sheet,
++ * `stop` releases every object URL and decoded sheet. The signed URLs carry
++ * their own expiry — a sheet the server rejects with 401/403/410 reports it
++ * through `onExpired` (the page invalidates the lookup, which re-signs).
++ */
++export function seekrFeed(
++  storyboard: SeekrStoryboard,
++  onExpired?: () => void
++): Open {
++  const { cues } = storyboard;
++  // Never found a cue to show: an inert feed rather than a crash.
++  if (!cues.length)
++    return () => ({ want: () => {}, prepare: () => {}, stop: () => {} });
++  return (onThumbnail: (thumbnail: Thumbnail | null) => void) => {
++    const images = new Map<string, Promise<ImageBitmap>>();
++    const pictures = new Map<number, string>();
++    let stopped = false;
++    let wanted = -1;
++    let expiredNotified = false;
++    const sheet = (url: string): Promise<ImageBitmap> => {
++      const cached = images.get(url);
++      if (cached) return cached;
++      const loading = fetch(url)
++        .then((res) => {
++          if (!res.ok) {
++            const status = res.status;
++            if (
++              (status === 401 || status === 403 || status === 410) &&
++              !expiredNotified
++            ) {
++              expiredNotified = true;
++              onExpired?.();
++            }
++            throw new Error(String(status));
++          }
++          return res.blob();
++        })
++        .then((blob) => createImageBitmap(blob));
++      images.set(url, loading);
++      if (images.size > MAX_SHEETS) {
++        const oldest = images.keys().next().value as string;
++        const evicted = images.get(oldest);
++        images.delete(oldest);
++        void evicted?.then((bitmap) => bitmap.close(), () => {});
++      }
++      return loading;
++    };
++    // The containing cue, clamped to the ends; frames are captured at cue starts.
++    const cueAt = (ms: number): number => {
++      let lo = 0;
++      let hi = cues.length - 1;
++      let index = 0;
++      while (lo <= hi) {
++        const mid = (lo + hi) >> 1;
++        if (cues[mid].startMs <= ms) {
++          index = mid;
++          lo = mid + 1;
++        } else {
++          hi = mid - 1;
++        }
++      }
++      return index;
++    };
++    const picture = async (index: number): Promise<string> => {
++      const made = pictures.get(index);
++      if (made) return made;
++      const cue = cues[index];
++      const sheetBitmap = await sheet(cue.sheetUrl);
++      const canvas = document.createElement('canvas');
++      canvas.width = cue.w;
++      canvas.height = cue.h;
++      canvas
++        .getContext('2d')
++        ?.drawImage(
++          sheetBitmap,
++          cue.x,
++          cue.y,
++          cue.w,
++          cue.h,
++          0,
++          0,
++          cue.w,
++          cue.h
++        );
++      const blob = await new Promise<Blob | null>((resolve) =>
++        canvas.toBlob(resolve, 'image/jpeg', 0.85)
++      );
++      if (!blob) throw new Error('no picture');
++      const src = URL.createObjectURL(blob);
++      pictures.set(index, src);
++      if (pictures.size > MAX_PICTURES) {
++        const oldest = pictures.keys().next().value as number;
++        URL.revokeObjectURL(pictures.get(oldest) as string);
++        pictures.delete(oldest);
++      }
++      return src;
++    };
++    return {
++      want(ms: number, showingMs?: number) {
++        const index = cueAt(ms);
++        const positionMs = cues[index].startMs;
++        wanted = index;
++        if (positionMs === showingMs) return;
++        picture(index).then(
++          (src) => {
++            if (!stopped && wanted === index) onThumbnail({ positionMs, src });
++          },
++          () => {
++            if (!stopped && wanted === index) onThumbnail(null);
++          }
++        );
++      },
++      prepare() {
++        void sheet(cues[0].sheetUrl).catch(() => {});
++      },
++      stop() {
++        stopped = true;
++        for (const src of pictures.values()) URL.revokeObjectURL(src);
++        pictures.clear();
++        for (const loading of images.values())
++          void loading.then(
++            (bitmap) => bitmap.close(),
++            () => {}
++          );
++        images.clear();
++      },
++    };
++  };
++}
