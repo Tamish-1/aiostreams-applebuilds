@@ -74,6 +74,11 @@ final class PlayerChannel {
     /// The page's Speakers choice under it: nil renders the default 7.1.4, "9.1.6" renders into that bed
     /// (the two beds DTS:X renders into; patches/web/0012, ported).
     private var objectAudio916 = false
+    /// The peaks the page's HDR10 tone mapping offers (`HDR_TONE_MAPS`; patches/web/0072, ported).
+    private static let hdrToneMapPeaks: Set<Double> = [200, 300, 400, 600, 800, 1000, 1500, 2000]
+    /// The page's HDR10 tone mapping: the display peak in nits an HDR10 video brighter than it is tone
+    /// mapped to (BT.2390), 0 for off (patches/web/0072, ported).
+    private var hdrToneMapNits = 0.0
     /// The page's Hardware decoding switch: off decodes on the engine's software player.
     private var hardwareDecoding = true
     /// The page's Live TV rewind: how far back a live channel is kept, in minutes, read at the next live
@@ -1498,6 +1503,7 @@ final class PlayerChannel {
             if let on = JSON.flag(message["dolbyVisionFel"]) { dolbyVisionFel = on }
             if let on = JSON.flag(message["objectAudio"]) { objectAudio = on }
             if let text = message["objectAudioLayout"] as? String { objectAudio916 = text == "9.1.6" }
+            if let n = JSON.number(message["hdrToneMapNits"]) { hdrToneMapNits = Self.hdrToneMapPeaks.contains(n) ? n : 0 }
             if let on = JSON.flag(message["hardwareDecoding"]) { hardwareDecoding = on }
             // Before the switch, which a playing video's rebuild reads the scaler from.
             if let on = JSON.flag(message["upscalingAnime"]) { upscalingAnime = on }
@@ -1745,6 +1751,12 @@ final class PlayerChannel {
         // the page's TrueHD Atmos and DTS:X heights switch on and Channels on Automatic: a channel cap shapes the
         // sound, which the engine would put ahead of the render anyway.
         if objectAudio && shaping.maxChannels == nil { options.objectAudioRendering = .render(objectAudio916 ? .l916 : .l714) }
+        // The page's HDR10 tone mapping (patches/web/0072, ported), off by default: an HDR10 video whose
+        // declared peak is above the chosen one plays on the engine's software player, tone mapped to it.
+        // A trailer plays as it is: a muted preview in a card.
+        if hdrToneMapNits > 0 && !trailer {
+            options.videoProcessing = VideoProcessingOptions(targetPeakNits: hdrToneMapNits)
+        }
         // The page's Dolby Vision switch: off plays Dolby Vision as its HDR10 / HLG base layer. Profile 5 has
         // no base layer and keeps Dolby Vision either way.
         if !dolbyVision { options.dolbyVisionHandling = .baseLayerOnly }
