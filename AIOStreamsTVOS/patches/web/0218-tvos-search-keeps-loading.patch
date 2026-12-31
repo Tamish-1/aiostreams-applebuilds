@@ -1,0 +1,328 @@
+diff --git a/packages/web/src/app/search/page.tsx b/packages/web/src/app/search/page.tsx
+index 18a8fa1..f59419a 100644
+--- a/packages/web/src/app/search/page.tsx
++++ b/packages/web/src/app/search/page.tsx
+@@ -71,6 +71,22 @@ const channelTerm = (query: string) =>
+ /** A channel's number, where nothing else is searched for by one character. */
+ const isDigit = (query: string) => /^\d$/.test(query);
+ 
++/** The items across a search's pages so far, and how its row pages as focus nears the end (AIOStreamsTVOS). */
++function useSearchPages(search: ReturnType<typeof useSearch>) {
++  const items = React.useMemo(
++    () =>
++      search.isPlaceholderData
++        ? []
++        : (search.data?.pages.flatMap((page) => page.Items ?? []) ?? []),
++    [search.isPlaceholderData, search.data]
++  );
++  const { hasNextPage, isFetchingNextPage, fetchNextPage } = search;
++  const more = React.useCallback(() => {
++    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
++  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
++  return { items, loadingMore: isFetchingNextPage, more };
++}
++
+ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+   const { client, user } = useSession();
+   const [term, setTerm] = React.useState(initialTerm);
+@@ -97,12 +113,16 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+   const { stock } = useServerInfo();
+   const collections = useSearch(query, 'BoxSet', stock);
+   const episodes = useSearch(query, 'Episode', stock);
+-  const collectionItems = collections.isPlaceholderData
+-    ? []
+-    : (collections.data?.Items ?? []);
+-  const episodeItems = episodes.isPlaceholderData
+-    ? []
+-    : (episodes.data?.Items ?? []);
++  // A search's every page, as a row pages for more as focus nears its end (AIOStreamsTVOS).
++  const pagedMixed = useSearchPages(mixed);
++  const pagedMovies = useSearchPages(movies);
++  const pagedShows = useSearchPages(shows);
++  const pagedPeople = useSearchPages(people);
++  const pagedChannels = useSearchPages(channels);
++  const pagedCollections = useSearchPages(collections);
++  const pagedEpisodes = useSearchPages(episodes);
++  const collectionItems = pagedCollections.items;
++  const episodeItems = pagedEpisodes.items;
+   const suggesting = typed !== chosen && !link;
+   const suggestions = useSearchSuggestions(
+     useDebounce(typed, 200),
+@@ -135,13 +155,13 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+   useKeyboardCompletions(hints.map((h) => h.Name ?? '').filter(Boolean));
+   const searching = query.length >= 2 || isDigit(query);
+   // The kinds answer at different speeds, so a row never shows the last term.
+-  const movieItems = movies.isPlaceholderData ? [] : (movies.data?.Items ?? []);
+-  const showItems = shows.isPlaceholderData ? [] : (shows.data?.Items ?? []);
++  const movieItems = pagedMovies.items;
++  const showItems = pagedShows.items;
+   const moviesLoading = movies.isLoading || movies.isPlaceholderData;
+   const showsLoading = shows.isLoading || shows.isPlaceholderData;
+   // Only people the term names; a search also matches aliases and near spellings.
+   const queryWords = nameWords(query);
+-  const named = (people.isPlaceholderData ? [] : (people.data?.Items ?? []))
++  const named = pagedPeople.items
+     .map((person) => ({ person, words: nameWords(person.Name ?? '') }))
+     .filter(({ words }) =>
+       queryWords.every((q) => words.some((w) => w.startsWith(q)))
+@@ -153,6 +173,8 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+     <PeopleRow
+       id="search:people"
+       title={t`People`}
++      loadingMore={pagedPeople.loadingMore}
++      onEndReached={pagedPeople.more}
+       people={named.map(({ person }) => ({
+         person: {
+           Id: person.Id,
+@@ -162,16 +184,14 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+       }))}
+     />
+   );
+-  const channelItems = channels.isPlaceholderData
+-    ? []
+-    : (channels.data?.Items ?? []);
++  const channelItems = pagedChannels.items;
+   const loading =
+     (combine ? mixed.isLoading : moviesLoading || showsLoading) ||
+     people.isLoading ||
+     people.isPlaceholderData;
+   const found =
+     (combine
+-      ? !!mixed.data?.Items?.length || !!named.length
++      ? !!pagedMixed.items.length || !!named.length
+       : !!movieItems.length || !!showItems.length || !!named.length) ||
+     !!channelItems.length ||
+     !!collectionItems.length ||
+@@ -261,9 +281,11 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+             {peopleFirst && peopleRow}
+             {combine ? (
+               <MixedGrid
+-                items={mixed.data?.Items ?? []}
++                items={pagedMixed.items}
+                 client={client}
+                 loading={mixed.isLoading}
++                loadingMore={pagedMixed.loadingMore}
++                onEndReached={pagedMixed.more}
+               />
+             ) : (
+               <>
+@@ -272,6 +294,8 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+                   title={t`Movies`}
+                   items={movieItems}
+                   loading={moviesLoading}
++                  loadingMore={pagedMovies.loadingMore}
++                  onEndReached={pagedMovies.more}
+                   client={client}
+                 />
+                 <ResultRow
+@@ -279,6 +303,8 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+                   title={t`Shows`}
+                   items={showItems}
+                   loading={showsLoading}
++                  loadingMore={pagedShows.loadingMore}
++                  onEndReached={pagedShows.more}
+                   client={client}
+                 />
+               </>
+@@ -289,6 +315,8 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+                 title={t`Collections`}
+                 items={collectionItems}
+                 loading={false}
++                loadingMore={pagedCollections.loadingMore}
++                onEndReached={pagedCollections.more}
+                 client={client}
+               />
+             )}
+@@ -298,6 +326,8 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+                 title={t`Episodes`}
+                 items={episodeItems}
+                 loading={false}
++                loadingMore={pagedEpisodes.loadingMore}
++                onEndReached={pagedEpisodes.more}
+                 client={client}
+               />
+             )}
+@@ -306,6 +336,8 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+               <ChannelRow
+                 items={channelItems}
+                 loading={channels.isLoading || channels.isPlaceholderData}
++                loadingMore={pagedChannels.loadingMore}
++                onEndReached={pagedChannels.more}
+               />
+             )}
+           </CardPreviewHost>
+@@ -323,9 +355,13 @@ export function SearchPage({ initialTerm }: { initialTerm: string }) {
+ function ChannelRow({
+   items,
+   loading,
++  loadingMore,
++  onEndReached,
+ }: {
+   items: BaseItemDto[];
+   loading: boolean;
++  loadingMore?: boolean;
++  onEndReached?: () => void;
+ }) {
+   const schedules = useSchedules([items.slice(0, BATCH).map((c) => c.Id!)]);
+   const now = useNow();
+@@ -335,6 +371,8 @@ function ChannelRow({
+       title={t`Channels`}
+       shape="wide"
+       loading={loading}
++      loadingMore={loadingMore}
++      onEndReached={onEndReached}
+     >
+       {items.map((channel) => (
+         <ChannelCard
+@@ -438,12 +476,16 @@ function ResultRow({
+   title,
+   items,
+   loading,
++  loadingMore,
++  onEndReached,
+   client,
+ }: {
+   id: string;
+   title: string;
+   items: BaseItemDto[];
+   loading: boolean;
++  loadingMore?: boolean;
++  onEndReached?: () => void;
+   client: JellyfinClient;
+ }) {
+   const landscape =
+@@ -455,6 +497,8 @@ function ResultRow({
+       title={title}
+       shape={landscape ? 'wide' : 'poster'}
+       loading={loading}
++      loadingMore={loadingMore}
++      onEndReached={onEndReached}
+     >
+       {items.map((item) => (
+         <ItemMenu key={item.Id} item={item}>
+diff --git a/packages/web/src/components/media/mixed-grid.tsx b/packages/web/src/components/media/mixed-grid.tsx
+index c5a5e2a..793d5cb 100644
+--- a/packages/web/src/components/media/mixed-grid.tsx
++++ b/packages/web/src/components/media/mixed-grid.tsx
+@@ -11,6 +11,7 @@ import { CardPreviewHost } from './card-preview';
+ import { CardGrid } from './card-grid';
+ import { fadeIn } from './fade-in';
+ import { NearCell } from './near-cell';
++import { useInView } from '@/hooks/use-in-view';
+ 
+ const FIRST_DRAWN = 30;
+ 
+@@ -19,12 +20,23 @@ export function MixedGrid({
+   items,
+   client,
+   loading,
++  loadingMore,
++  onEndReached,
+ }: {
+   items: BaseItemDto[];
+   client: JellyfinClient;
+   loading?: boolean;
++  loadingMore?: boolean;
++  /** Asked for the grid's next page as the end nears the screen. */
++  onEndReached?: () => void;
+ }) {
+   const height = React.useRef(0);
++  // Re-armed with the items, so a sentinel still in view after a page loads asks for the next.
++  const end = useInView<HTMLDivElement>(
++    () => onEndReached?.(),
++    '400px',
++    [items.length]
++  );
+   const landscape =
+     items.length > 0 &&
+     items.filter((i) => cardShape(i) === 'landscape').length > items.length / 2;
+@@ -70,6 +82,16 @@ export function MixedGrid({
+             </ItemMenu>
+           </NearCell>
+         ))}
++        {loadingMore &&
++          Array.from({ length: 6 }, (_, i) => (
++            <Skeleton
++              key={`more-${i}`}
++              className="aspect-[2/3] h-auto w-full rounded-lg"
++            />
++          ))}
++        {onEndReached && (
++          <div ref={end} aria-hidden="true" className="col-span-full h-px" />
++        )}
+       </CardGrid>
+     </CardPreviewHost>
+   );
+diff --git a/packages/web/src/components/media/people.tsx b/packages/web/src/components/media/people.tsx
+index aa6dfc0..519992c 100644
+--- a/packages/web/src/components/media/people.tsx
++++ b/packages/web/src/components/media/people.tsx
+@@ -83,13 +83,24 @@ export function PeopleRow({
+   id,
+   title,
+   people,
++  loadingMore,
++  onEndReached,
+ }: {
+   id: string;
+   title: string;
+   people: { person: BaseItemPerson; detail?: string | null }[];
++  loadingMore?: boolean;
++  onEndReached?: () => void;
+ }) {
+   return (
+-    <MediaRow id={id} title={title} shape="square" itemClass={PERSON_WIDTH}>
++    <MediaRow
++      id={id}
++      title={title}
++      shape="square"
++      itemClass={PERSON_WIDTH}
++      loadingMore={loadingMore}
++      onEndReached={onEndReached}
++    >
+       {people.map(({ person, detail }) => (
+         <PersonCard
+           key={person.Id ?? person.Name}
+diff --git a/packages/web/src/lib/jellyfin/queries.ts b/packages/web/src/lib/jellyfin/queries.ts
+index 24e5795..8d68fe0 100644
+--- a/packages/web/src/lib/jellyfin/queries.ts
++++ b/packages/web/src/lib/jellyfin/queries.ts
+@@ -358,23 +358,35 @@ export function defaultGenre(
+   );
+ }
+ 
++/** A search's page, first and after; a search shows every match, paged as focus nears a row's end (AIOStreamsTVOS). */
++const SEARCH_PAGE = 48;
++
+ export function useSearch(
+   term: string,
+   types = 'Movie,Series',
+   enabled = true
+ ) {
+   const { client, user } = useSession();
+-  return useQuery({
++  return useInfiniteQuery({
+     queryKey: [...useKey(), 'search', types, term],
+     meta: { cache: 'search' },
+-    queryFn: () =>
++    initialPageParam: 0,
++    queryFn: ({ pageParam }) =>
+       client.get<BaseItemDtoQueryResult>('/Items', {
+         userId: user.Id,
+         SearchTerm: term,
+         Recursive: true,
+         IncludeItemTypes: types,
+-        Limit: 48,
++        StartIndex: pageParam,
++        Limit: SEARCH_PAGE,
++        EnableTotalRecordCount: true,
+       }),
++    getNextPageParam: (last, pages) => {
++      const loaded = pages.reduce((n, p) => n + (p.Items?.length ?? 0), 0);
++      return last.Items?.length && loaded < (last.TotalRecordCount ?? 0)
++        ? loaded
++        : undefined;
++    },
+     enabled:
+       enabled &&
+       // A channel's number can be one digit (AIOStreamsTVOS).
