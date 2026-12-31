@@ -1,12 +1,68 @@
-# Codemagic workflow for the Apple TV app (AIOStreamsTVOS/), mirroring the `tvos` job in
-# .github/workflows/build-ipa.yml. It builds the web app with its patches, builds the
-# torrent/usenet engine, builds the app unsigned, ad-hoc signs it inside-out (what the
-# Top Shelf needs) and zips it into an unsigned IPA, for sideloading onto an Apple TV.
-# Siri's play action ("Play Dune in AIOStreams") is switched on in the generated project when
-# the build SDK is tvOS 27.3 or later (scripts/siri-play.sh), as upstream's workflow does.
+# Codemagic workflows for the iPhone and iPad app and the Apple TV app (AIOStreamsTVOS/),
+# mirroring the `build` and `tvos` jobs in .github/workflows/build-ipa.yml.
+# The iPhone and iPad app: the web app with web/ios-host.patch and web/tvos-ports.patch, the
+# engine from native/engine, the unsigned app built with make-ipa.sh and packed into an
+# unsigned IPA (build/AIOStreams.ipa), for sideloading onto an iPhone or iPad. The Apple TV
+# app is built unsigned, ad-hoc signed inside-out (what the Top Shelf needs) and zipped into
+# an unsigned IPA, for sideloading onto an Apple TV; Siri's play action ("Play Dune in
+# AIOStreams") is switched on in the generated project when the build SDK is tvOS 27.3 or
+# later (scripts/siri-play.sh), as upstream's workflow does.
 #
-# Start it from the Codemagic UI (Start new build). No events are wired, so nothing runs on push.
+# Start them from the Codemagic UI (Start new build). No events are wired, so nothing runs on push.
 workflows:
+  ios:
+    name: AIOStreams for iPhone and iPad
+    # Apple silicon Mac. mac_mini_m2 fits the free plan; mac_mini_m4 is faster but needs billing.
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    # Cache of the engine's build (~/.cargo, native/engine/target) and of the Swift packages, so
+    # later builds skip recompiling Rust and re-cloning. Applied from the second build on.
+    cache:
+      cache_paths:
+        - ~/.cargo/registry
+        - ~/.cargo/git
+        - native/engine/target
+        - native/engine/vendor
+    environment:
+      # iOS 27's SDK is what the app builds against; `latest` is as new as Codemagic's images;
+      # if that isn't 27 or newer, pin the newest 27.x here (e.g. xcode: 27.1).
+      xcode: latest
+      node: 22
+    scripts:
+      # The version comes from the release tags and the build number from the commit count, so the
+      # build needs the full history. Codemagic clones shallow in some setups; fetch all of it.
+      - name: Fetch the full history and tags
+        script: |
+          git fetch --unshallow origin '+refs/tags/*:refs/tags/*' 2>/dev/null || true
+          git fetch --tags origin || true
+          echo "commits: $(git rev-list --count HEAD)"
+
+      - name: Check the pins
+        script: python3 scripts/pins.py --check
+
+      # The web app with web/ios-host.patch and web/tvos-ports.patch, copied into
+      # AIOStreams/Resources/web, which the app's renderer draws from.
+      - name: Build the web app
+        script: |
+          corepack enable
+          scripts/build-web.sh
+
+      - name: Build the engine for iOS
+        script: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          fi
+          export PATH="$HOME/.cargo/bin:$PATH"
+          scripts/build-engine.sh ios
+
+      - name: Build the iOS IPA
+        script: |
+          brew install xcodegen
+          scripts/make-ipa.sh
+    artifacts:
+      - build/AIOStreams.ipa
+    # No publishing wired: the IPA is downloadable from the build page's Artifacts tab. Add an
+    # `email:` publishing section (or your own) to have it mailed after builds.
   tvos:
     name: AIOStreams for Apple TV
     # Apple silicon Mac. mac_mini_m2 fits the free plan; mac_mini_m4 is faster but needs billing.

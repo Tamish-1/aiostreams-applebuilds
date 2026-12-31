@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds the AIOStreams web app's standalone bundle with the iOS host patch and copies it into
-# AIOStreams/Resources/web, where the app's renderer draws it from.
+# Builds the AIOStreams web app's standalone bundle with the iOS host patch and the ported tvOS
+# series (web/tvos-ports.patch) and copies it into AIOStreams/Resources/web, where the app's
+# renderer draws it from.
 #
 #   scripts/build-web.sh              # the pinned commit (pins.env)
 #   AIOSTREAMS_REF=main scripts/build-web.sh
@@ -20,6 +21,7 @@ git -C "$src" fetch --depth 1 origin "$ref"
 git -C "$src" checkout --force FETCH_HEAD
 git -C "$src" clean -fdq packages/web/src
 git -C "$src" apply --3way "$here/web/ios-host.patch"
+git -C "$src" apply --3way "$here/web/tvos-ports.patch"
 
 (
   cd "$src"
