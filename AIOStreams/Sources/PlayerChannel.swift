@@ -1508,6 +1508,7 @@ final class PlayerChannel {
             // Before the switch, which a playing video's rebuild reads the scaler from.
             if let on = JSON.flag(message["upscalingAnime"]) { upscalingAnime = on }
             if let on = JSON.flag(message["upscalingLive"]) { upscalingLive = on }
+            if let on = JSON.flag(message["upscalingFullHD"]) { upscalingFullHD = on }
             if let on = JSON.flag(message["upscaling"]) { setUpscaling(on) }
             if let minutes = JSON.number(message["liveRewindMinutes"]) { liveRewindMinutes = max(minutes, 0) }
             if let cache = message["softwareCache"] as? String {
@@ -1782,6 +1783,12 @@ final class PlayerChannel {
         options.upscalesLowResolutionVideo = (channel ? upscalingLive && !onAVPlayer : upscaling) && !trailer
         let lineArt = !channel && upscalingAnime
         options.upscaleScaler = lineArt ? .lineArt : .automatic
+        // The page's Upscale 1080p video (patches/web/0107, ported), off by default: SDR 1080p (anything above
+        // 720p up to 1920x1080, cropped rips included) to a screen with it, with Lanczos-3, which the engine
+        // measured at VMAF 94.0 against 85.5 for its own bilinear scaling. It moves the video onto the software
+        // player, as the stage below 1080p does: HDR, Dolby Vision and a screen no larger than the video keep
+        // their route, and AirPlay does too. A trailer plays as it is.
+        options.upscalesFullHDVideo = (channel ? upscalingLive && !onAVPlayer : upscalingFullHD) && !trailer
         // AV1, VP9, VC-1 and the rest the device decodes itself reach an AirPlay TV as sound alone;
         // with this, they're re-encoded with the hardware encoder so the picture goes too.
         options.transcodesVideoForAirPlayReceiver = true
@@ -1854,6 +1861,7 @@ final class PlayerChannel {
         nudging = false
         positionHeld = false
         playingUpscaled = nil
+        playingFullHD = false
         ended = false
         restarted = false
         lastStatus = nil
@@ -1942,6 +1950,7 @@ final class PlayerChannel {
                 self.reopenedFrom = nil
                 self.playingUpscaled = options.upscalesLowResolutionVideo
                 self.playingLineArt = lineArt
+                self.playingFullHD = options.upscalesFullHDVideo
                 if let within = self.landWithin {
                     // Paused at the minute's start until the read holds the place asked for.
                     self.landWithin = nil
@@ -2029,11 +2038,15 @@ final class PlayerChannel {
     private var upscalingAnime = false
     /// The page's Upscale live channels, read at each load of a channel or catch-up.
     private var upscalingLive = false
+    /// The page's Upscale 1080p video, read at each load (patches/web/0107, ported). A channel or catch-up
+    /// goes by Upscale live channels.
+    private var upscalingFullHD = false
     /// What plays was loaded as a channel or catch-up, which a change of `upscaling` leaves alone.
     private var loadedChannel = false
     /// What the title playing was loaded or last rebuilt with; nil until a load finishes.
     private var playingUpscaled: Bool?
     private var playingLineArt = false
+    private var playingFullHD = false
 
     private func setUpscaling(_ on: Bool) {
         upscaling = on
@@ -2045,9 +2058,11 @@ final class PlayerChannel {
         guard !loadedChannel, let current = playingUpscaled else { return }
         let on = upscaling
         let lineArt = upscalingAnime
-        guard current != on || (on && lineArt != playingLineArt) else { return }
+        let fullHD = upscalingFullHD
+        guard current != on || (on && lineArt != playingLineArt) || fullHD != playingFullHD else { return }
         playingUpscaled = on
         playingLineArt = lineArt
+        playingFullHD = fullHD
         // The engine's reload where it is can't pick up a straight read partway: a catch-up's archive again
         // from here, which reads the setting afresh.
         if catchUpReadsStraight { return reopenArchive(at: shownSeconds) }
@@ -2057,6 +2072,7 @@ final class PlayerChannel {
                 try await self.engine.reloadAtCurrentPosition {
                     $0.upscalesLowResolutionVideo = on
                     $0.upscaleScaler = lineArt ? .lineArt : .automatic
+                    $0.upscalesFullHDVideo = fullHD
                 }
             } catch {
                 AppLog.warn("player", "upscaling not changed: \(error)")
@@ -2164,6 +2180,7 @@ final class PlayerChannel {
         catchUpRecovery = nil
         pageURL = nil
         playingUpscaled = nil
+        playingFullHD = false
         loadedHeaders = [:]
         indexTask?.cancel()
         indexTask = nil
