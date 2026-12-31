@@ -1,0 +1,20 @@
+diff --git a/packages/web/src/lib/jellyfin/queries.ts b/packages/web/src/lib/jellyfin/queries.ts
+index 8d68fe0..a8d83bd 100644
+--- a/packages/web/src/lib/jellyfin/queries.ts
++++ b/packages/web/src/lib/jellyfin/queries.ts
+@@ -382,10 +382,11 @@ export function useSearch(
+         EnableTotalRecordCount: true,
+       }),
+     getNextPageParam: (last, pages) => {
+-      const loaded = pages.reduce((n, p) => n + (p.Items?.length ?? 0), 0);
+-      return last.Items?.length && loaded < (last.TotalRecordCount ?? 0)
+-        ? loaded
+-        : undefined;
++      // A full page means there may be more; a short page is the end. AIOStreams answers
++      // TotalRecordCount with the size of the page it scanned, not the catalog's total, so
++      // the total can't decide this (AIOStreamsTVOS).
++      if ((last.Items?.length ?? 0) < SEARCH_PAGE) return undefined;
++      return pages.reduce((n, p) => n + (p.Items?.length ?? 0), 0);
+     },
+     enabled:
+       enabled &&
