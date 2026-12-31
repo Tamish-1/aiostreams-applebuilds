@@ -1,0 +1,122 @@
+diff --git a/packages/web/src/lib/settings/index.ts b/packages/web/src/lib/settings/index.ts
+index 3cb4545..e477022 100644
+--- a/packages/web/src/lib/settings/index.ts
++++ b/packages/web/src/lib/settings/index.ts
+@@ -791,10 +791,14 @@ export const settings = {
+     clock: device<boolean>('aiostreams-web-controls-clock', true),
+   },
+   player: {
+-    /** `app`, a player's id, or `custom` for `link`. */
+-    choice: device<string>('aiostreams-web-player-choice', 'app', undefined, [
+-      'aiostreams-web-player',
+-    ]),
++    /** `app`, a player's id, or `custom` for `link`. Kept per server, as one instance can want the built-in player and another a different one (AIOStreamsTVOS). */
++    choice: device<string>(
++      'aiostreams-web-player-choice',
++      'app',
++      undefined,
++      ['aiostreams-web-player'],
++      true
++    ),
+     link: local(device<string>('aiostreams-web-player-link', '')),
+     engine: device<PlayerEngine>(
+       'aiostreams-web-player-engine',
+diff --git a/packages/web/src/lib/settings/store.ts b/packages/web/src/lib/settings/store.ts
+index a44c290..2707629 100644
+--- a/packages/web/src/lib/settings/store.ts
++++ b/packages/web/src/lib/settings/store.ts
+@@ -90,6 +90,22 @@ const DEVICE_KEYS = new Set<string>();
+ /** Everyone's document holds a device setting's default under this key. */
+ const deviceDefaultKey = (key: string) => `d:${key}`;
+ 
++/**
++ * Device settings kept per server (AIOStreamsTVOS), hashed out of its base while
++ * signed in. One instance can keep the built-in player, another Infuse; a device
++ * setting they share stays shared. Seeded from the shared key on the first run.
++ */
++const SERVER_SCOPED = new Set<string>();
++let serverScope: string | null = null;
++function serverKeyOf(base: string): string {
++  let hash = 5381;
++  for (let i = 0; i < base.length; i++)
++    hash = ((hash << 5) + hash + base.charCodeAt(i)) | 0;
++  return (hash >>> 0).toString(36);
++}
++/** The key a device setting is kept under while signed in; the shared one when not. */
++const scopedKey = (key: string) => (serverScope ? `${key}@${serverScope}` : key);
++
+ /** Stored over a default for everyone, to keep the built-in one. */
+ const BUILT_IN = '~';
+ 
+@@ -194,6 +210,15 @@ export function syncPreferences(
+ ): () => void {
+   const mine = ++generation;
+   session = { client, userId, everyoneId };
++  serverScope = serverKeyOf(client.base);
++  // A per-server setting the shared key already holds starts with it (AIOStreamsTVOS).
++  for (const key of SERVER_SCOPED) {
++    const own = scopedKey(key);
++    if (storage.get(own) === null) {
++      const shared = storage.get(key);
++      if (shared !== null) storage.set(own, shared);
++    }
++  }
+   const folded = storage.get<unknown>(movedKey(userId));
+   const older = Object.fromEntries(
+     Object.entries(fromDevice()).filter(
+@@ -233,6 +258,7 @@ export function syncPreferences(
+     if (mine === generation) {
+       session = null;
+       everyoneDoc = {};
++      serverScope = null;
+       publish({});
+     }
+   };
+@@ -446,15 +472,21 @@ type Valid<T> = readonly T[] | ((value: T) => boolean);
+ 
+ /**
+  * A setting kept on this device, over a default everyone's settings may set;
+- * `fallback` is the built-in one, and a function's is read when needed.
++ * `fallback` is the built-in one, and a function's is read when needed. With
++ * `perServer` (AIOStreamsTVOS) it is kept per server, as one instance can want
++ * a different value than another; everyone's default still comes from that
++ * server, and the shared key only seeds it the first time.
+  */
+ export function device<T extends string | number | boolean>(
+   key: string,
+   fallback: T | (() => T),
+   valid?: Valid<T>,
+-  was: Was<T>[] = []
++  was: Was<T>[] = [],
++  perServer = false
+ ): Setting<T> {
+   DEVICE_KEYS.add(key);
++  if (perServer) SERVER_SCOPED.add(key);
++  const storageKey = () => (perServer ? scopedKey(key) : key);
+   const initial = () =>
+     typeof fallback === 'function' ? fallback() : fallback;
+   const ok = (value: unknown): value is T =>
+@@ -478,7 +510,7 @@ export function device<T extends string | number | boolean>(
+     kind: 'device',
+     read(layer = live) {
+       if (layer.everyone) return defaultIn(layer.own()) ?? initial();
+-      const stored = storage.get<unknown>(key);
++      const stored = storage.get<unknown>(storageKey());
+       const value = stored === null ? readWas(was)?.value : stored;
+       return ok(value) ? value : (defaultIn(everyoneDoc) ?? initial());
+     },
+@@ -494,8 +526,12 @@ export function device<T extends string | number | boolean>(
+       // Another profile's settings hold none of this device's.
+       if (layer !== live) return;
+       forget(was);
+-      if (value === (defaultIn(everyoneDoc) ?? initial())) storage.remove(key);
+-      else storage.set(key, value);
++      if (value === (defaultIn(everyoneDoc) ?? initial()))
++        // Per server the choice is kept explicitly, so picking the default doesn't
++        // drop back to the shared key it was seeded from (AIOStreamsTVOS).
++        if (perServer) storage.set(storageKey(), initial());
++        else storage.remove(storageKey());
++      else storage.set(storageKey(), value);
+       announce();
+     },
+   };
