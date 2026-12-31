@@ -71,6 +71,9 @@ final class PlayerChannel {
     private var dolbyVisionFel = false
     /// The page's TrueHD Atmos and DTS:X heights switch.
     private var objectAudio = true
+    /// The page's Speakers choice under it: nil renders the default 7.1.4, "9.1.6" renders into that bed
+    /// (the two beds DTS:X renders into; patches/web/0012, ported).
+    private var objectAudio916 = false
     /// The page's Hardware decoding switch: off decodes on the engine's software player.
     private var hardwareDecoding = true
     /// The page's Live TV rewind: how far back a live channel is kept, in minutes, read at the next live
@@ -1494,6 +1497,7 @@ final class PlayerChannel {
             if let on = JSON.flag(message["dolbyVision"]) { dolbyVision = on }
             if let on = JSON.flag(message["dolbyVisionFel"]) { dolbyVisionFel = on }
             if let on = JSON.flag(message["objectAudio"]) { objectAudio = on }
+            if let text = message["objectAudioLayout"] as? String { objectAudio916 = text == "9.1.6" }
             if let on = JSON.flag(message["hardwareDecoding"]) { hardwareDecoding = on }
             // Before the switch, which a playing video's rebuild reads the scaler from.
             if let on = JSON.flag(message["upscalingAnime"]) { upscalingAnime = on }
@@ -1740,7 +1744,7 @@ final class PlayerChannel {
         // TrueHD Atmos and DTS:X with their heights, which iOS plays as Spatial Audio (OS 26 and later), with
         // the page's TrueHD Atmos and DTS:X heights switch on and Channels on Automatic: a channel cap shapes the
         // sound, which the engine would put ahead of the render anyway.
-        if objectAudio && shaping.maxChannels == nil { options.objectAudioRendering = .render(.l714) }
+        if objectAudio && shaping.maxChannels == nil { options.objectAudioRendering = .render(objectAudio916 ? .l916 : .l714) }
         // The page's Dolby Vision switch: off plays Dolby Vision as its HDR10 / HLG base layer. Profile 5 has
         // no base layer and keeps Dolby Vision either way.
         if !dolbyVision { options.dolbyVisionHandling = .baseLayerOnly }
